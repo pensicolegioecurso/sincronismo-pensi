@@ -113,6 +113,8 @@ function construirRanking(porUnidade, users) {
       if (!uid) return;
 
       const usuario = usuariosPorId.get(uid);
+      const cargos = [...(Array.isArray(usuario?.cargos) ? usuario.cargos : []), usuario?.cargo].map(normalizarTexto);
+      if (!cargos.includes("professor")) return;
       const nome =
         registro.responsavel ||
         usuario?.nome ||
@@ -195,6 +197,12 @@ export default function OverviewReportsModal({
   }, []);
 
   const porUnidade = dadosFiltrados?.porUnidade || [];
+  const usuariosPorId = useMemo(() => new Map(users.map((usuario) => [usuario.uid || usuario.id, usuario])), [users]);
+  const ehProfessor = (usuario) => {
+    const cargos = [...(Array.isArray(usuario?.cargos) ? usuario.cargos : []), usuario?.cargo]
+      .map(normalizarTexto);
+    return cargos.includes("professor");
+  };
   const total = dadosFiltrados?.total || { concluidas: 0, pendentes: 0, justificadas: 0 };
   const totalGeral = total.concluidas + total.pendentes + total.justificadas;
   const percentual = totalGeral ? Math.round((total.concluidas / totalGeral) * 100) : 0;
@@ -205,9 +213,8 @@ export default function OverviewReportsModal({
     return porUnidade
       .flatMap((unidade) =>
         (unidade.historico || []).map((registro) => {
-          const usuario = users.find(
-            (user) => (user.uid || user.id) === registro.responsavelUid
-          );
+          const usuario = usuariosPorId.get(registro.responsavelUid);
+          if (!ehProfessor(usuario)) return null;
 
           return {
             id: registro.id,
@@ -233,8 +240,9 @@ export default function OverviewReportsModal({
           };
         })
       )
+      .filter(Boolean)
       .sort((a, b) => String(b.data).localeCompare(String(a.data)));
-  }, [porUnidade, users]);
+  }, [porUnidade, usuariosPorId]);
 
   const pendencias = useMemo(() => {
     return registros

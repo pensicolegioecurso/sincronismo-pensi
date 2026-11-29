@@ -118,7 +118,7 @@ export default function DashboardPage({ onNavigate, perfilAtivo }) {
             perfilAtivo={perfilAtivo}
             currentUser={user}
             onProfileOpen={(profile) => profile?.id ? setTeacherProfile(profile) : setProfileOpen(true)}
-            onDirects={isAdmin ? undefined : () => abrirDirects()}
+            onDirects={() => abrirDirects()}
           />
         )}
 
