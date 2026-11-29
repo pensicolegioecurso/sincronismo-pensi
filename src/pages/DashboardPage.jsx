@@ -152,7 +152,7 @@ export default function DashboardPage({ onNavigate, perfilAtivo }) {
             perfilAtivo={perfilAtivo}
             unidadeFoco={unidadeFoco}
             unidadesEscopo={unidadesEscopo}
-            onProfileOpen={() => setProfileOpen(true)}
+            onProfileOpen={(profile) => profile?.id ? setTeacherProfile(profile) : setProfileOpen(true)}
             onDirects={() => abrirDirects()}
           />
         )}

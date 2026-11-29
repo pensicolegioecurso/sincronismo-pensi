@@ -11,6 +11,7 @@ import UsersPagination from "./users/UsersPagination";
 
 import StatusModal from "./users/StatusModal";
 import PermissionsModal from "./users/PermissionsModal";
+import SubjectsModal from "./users/SubjectsModal";
 import DeleteModal from "./users/DeleteModal";
 import CadastrarUsuario from "./users/CadastrarUsuario";
 import TeacherProfileModal from "./TeacherProfileModal";
@@ -83,11 +84,12 @@ export default function AdminUsers({
   const [paginaAtual, setPaginaAtual] = useState(1);
 
   const [modalPermissoes, setModalPermissoes] = useState(null);
+  const [modalMaterias, setModalMaterias] = useState(null);
   const [modalStatus, setModalStatus] = useState(null);
   const [deleteUser, setDeleteUser] = useState(null);
   const [perfilProfessor, setPerfilProfessor] = useState(null);
 
-  const isAdminOrNucleo = ["admin", "nucleo"].includes(perfilAtivo);
+  const isAdminOrNucleo = ["admin", "administrador", "nucleo"].includes(perfilAtivo);
   const podeGerenciar = ["admin", "nucleo", "regional"].includes(perfilAtivo);
   const ehRegional = perfilAtivo === "regional";
   const ehDirecao = ["diretor", "coordenador"].includes(perfilAtivo);
@@ -248,6 +250,20 @@ export default function AdminUsers({
     }
   };
 
+  const confirmarMaterias = async (disciplinas) => {
+    if (!modalMaterias) return;
+    setProcessando(true);
+    try {
+      const normalizadas = [...new Set(disciplinas.filter(Boolean))];
+      await updateDoc(doc(db, "users", modalMaterias.id), { disciplinas: normalizadas });
+      setUsers((prev) => prev.map((u) => u.id === modalMaterias.id ? { ...u, disciplinas: normalizadas } : u));
+      setModalMaterias(null);
+    } catch (error) {
+      console.error("Erro ao atualizar matérias do professor:", error);
+      alert("Não foi possível salvar as matérias do professor.");
+    } finally { setProcessando(false); }
+  };
+
   const confirmarExclusao = async () => {
     setProcessando(true);
     try {
@@ -272,8 +288,11 @@ export default function AdminUsers({
       setModalStatus((prev) =>
         prev ? { ...prev, unidade: novasUnidades, turmas: novaStringTurmas } : prev
       );
-    } catch {
-      alert("Erro ao adicionar unidade.");
+      return true;
+    } catch (error) {
+      console.error("Erro ao vincular unidade ou turma ao usuÃ¡rio:", error);
+      alert("NÃ£o foi possÃ­vel salvar a unidade ou turma deste usuÃ¡rio.");
+      return false;
     }
   };
 
@@ -310,8 +329,9 @@ export default function AdminUsers({
           podeGerenciar={podeGerenciar}
           ehDirecao={ehDirecao}
           onOpenStatus={setModalStatus}
-          onOpenPermissions={setModalPermissoes}
+          onOpenPermissions={isAdminOrNucleo ? setModalPermissoes : undefined}
           onOpenProfile={setPerfilProfessor}
+          onOpenSubjects={isAdminOrNucleo ? setModalMaterias : undefined}
           onDelete={setDeleteUser}
         />
 
@@ -341,7 +361,7 @@ export default function AdminUsers({
         />
       )}
 
-      {modalPermissoes && podeGerenciar && (
+      {modalPermissoes && isAdminOrNucleo && (
         <PermissionsModal
           user={modalPermissoes}
           processando={processando}
@@ -349,6 +369,8 @@ export default function AdminUsers({
           onSave={confirmarCargos}
         />
       )}
+
+      {modalMaterias && isAdminOrNucleo && <SubjectsModal user={modalMaterias} processando={processando} onClose={() => setModalMaterias(null)} onSave={confirmarMaterias}/>}
 
       {deleteUser && (
         <DeleteModal

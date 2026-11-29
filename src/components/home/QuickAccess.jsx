@@ -1,33 +1,22 @@
 import { useState, useMemo, useEffect } from "react";
-import { useAuth } from "../../hooks/useAuth";
 import { DISCIPLINAS_POR_ANO } from "../../utils/disciplinas";
 import { collection, onSnapshot } from "firebase/firestore";
 import { db } from "../../services/firebase";
 import { useMaterias } from "../../hooks/useMaterias";
-import { obterTurmasAtivas } from "../../utils/turmasAtivas";
-import { extrairSerieTurma, normalizarTurma } from "../../utils/turmas";
 import SubjectCard from "../SubjectCard";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 const ITENS_DESKTOP = 6;
-const ANOS_BASE = Object.keys(DISCIPLINAS_POR_ANO);
 
 export default function QuickAccess({ onNavigate }) {
-  const { user } = useAuth();
-  const [ano, setAno] = useState(String(new Date().getFullYear()));
+  const [ano, setAno] = useState("");
   const [pagina, setPagina] = useState(1);
   const [isMobile, setIsMobile] = useState(false);
   const [sincronismos, setSincronismos] = useState([]);
   const [erroSincronismos, setErroSincronismos] = useState(false);
   const { materias } = useMaterias();
-  const turmasAtivas = useMemo(() => Object.values(obterTurmasAtivas(user)).flat(), [user]);
 
   useEffect(() => {
-    if (!user?.uid) {
-      setSincronismos([]);
-      setErroSincronismos(false);
-      return undefined;
-    }
     return onSnapshot(collection(db, "sincronismos"), (snapshot) => {
       setErroSincronismos(false);
       setSincronismos(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })).filter((item) => item.ativo !== false));
@@ -35,11 +24,18 @@ export default function QuickAccess({ onNavigate }) {
       console.error("Erro ao carregar sincronismos:", error);
       setErroSincronismos(true);
     });
-  }, [user?.uid]);
+  }, []);
 
-  const anos = useMemo(() => [...new Set([...ANOS_BASE, String(new Date().getFullYear()), String(new Date().getFullYear() + 1), ...sincronismos.map((item) => String(item.ano))])].sort((a, b) => Number(a) - Number(b)), [sincronismos]);
-  const cargosGestao = ["admin", "administrador", "nucleo", "regional", "diretor", "direcao", "coordenador"];
-  const ehGestor = user?.cargos?.some((cargo) => cargosGestao.includes(String(cargo).toLowerCase())) || cargosGestao.includes(String(user?.cargo || "").toLowerCase());
+  const anos = useMemo(
+    () => [...new Set(sincronismos.map((item) => String(item.ano || "").trim()).filter(Boolean))]
+      .sort((a, b) => Number(a) - Number(b)),
+    [sincronismos]
+  );
+
+  useEffect(() => {
+    if (anos.length && !anos.includes(ano)) setAno(anos[anos.length - 1]);
+    else if (!anos.length) setAno("");
+  }, [anos, ano]);
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 639px)");
@@ -52,21 +48,9 @@ export default function QuickAccess({ onNavigate }) {
   const itensPorPagina = isMobile ? 1 : ITENS_DESKTOP;
 
   const disciplinas = useMemo(() => {
-    const materiasValidas = new Set(materias.map((item) => item.key));
-    const sincronismosDoAno = sincronismos.filter((item) => String(item.ano) === String(ano) && materiasValidas.has(item.materia));
-    if (String(ano) === "2026") return [...new Set([...Object.keys(DISCIPLINAS_POR_ANO["2026"] || {}), ...sincronismosDoAno.map((item) => item.materia)])];
-    const serieTurmas = new Set(turmasAtivas.map((turma) => extrairSerieTurma(turma) || normalizarTurma(turma)));
-    const unidadesUsuario = [...new Set([
-      ...String(user?.unidade || "").split(","),
-      ...(Array.isArray(user?.unidadesComando) ? user.unidadesComando : String(user?.unidadesComando || "").split(",")),
-    ].map((item) => String(item).trim().toLocaleLowerCase("pt-BR")).filter(Boolean))];
-    const sincronismosVisiveis = !user || ehGestor ? sincronismosDoAno : sincronismosDoAno.filter((item) => {
-      const unidadeOk = item.todasUnidades !== false || (Array.isArray(item.unidades) && item.unidades.some((unidade) => unidadesUsuario.includes(String(unidade).trim().toLocaleLowerCase("pt-BR"))));
-      const segmentoOk = ehGestor || !turmasAtivas.length || (item.segmentos || []).some((segmento) => serieTurmas.has(extrairSerieTurma(segmento) || normalizarTurma(segmento)));
-      return unidadeOk && segmentoOk;
-    });
-    return [...new Set(sincronismosVisiveis.map((item) => item.materia))];
-  }, [ano, user, ehGestor, sincronismos, materias, turmasAtivas]);
+    const sincronismosDoAno = sincronismos.filter((item) => String(item.ano) === String(ano) && item.materia);
+    return [...new Set(sincronismosDoAno.map((item) => item.materia))];
+  }, [ano, sincronismos]);
 
   const materiasPorChave = useMemo(() => Object.fromEntries(materias.map((item) => [item.key, item.nome])), [materias]);
 
@@ -98,7 +82,7 @@ export default function QuickAccess({ onNavigate }) {
 
         {/* Filtro de ano em pílulas — esquerda no mobile */}
         <div
-          className="flex items-center gap-1 bg-gray-100 rounded-full p-1 self-start md:self-auto"
+          className="flex max-w-full items-center gap-1 overflow-x-auto bg-gray-100 rounded-full p-1 self-start md:self-auto"
           role="group"
           aria-label="Filtrar por ano"
         >
@@ -114,7 +98,6 @@ export default function QuickAccess({ onNavigate }) {
               {a}
             </button>
           ))}
-          <input aria-label="Outro ano" type="number" min="2026" step="1" value={ano} onChange={(event) => { setAno(event.target.value); setPagina(1); }} className="w-20 rounded-full border border-gray-300 bg-white px-3 py-1.5 text-xs font-bold text-center" />
         </div>
       </div>
 

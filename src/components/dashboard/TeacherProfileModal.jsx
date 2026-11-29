@@ -6,6 +6,7 @@ import { collection, query, where, getDocs } from "firebase/firestore";
 import { db } from "../../services/firebase";
 import { useCalendario } from "../../hooks/useCalendario";
 import { parseTurmasPorUnidade, chaveTurma } from "../../utils/turmas";
+import { obterDataAtual, obterLimiteDePendencias } from "../../config/dataAtual";
 import { Loader2 } from "lucide-react";
 
 import ProfileHeader from "./profile/ProfileHeader";
@@ -84,7 +85,7 @@ export default function TeacherProfileModal({ user, onClose, onDirectMessage, on
   }, [user]);
 
   useEffect(() => {
-    if (!user?.id || !calendarios.length) return;
+    if (!user?.id) return;
 
     let cancelado = false;
 
@@ -133,8 +134,9 @@ export default function TeacherProfileModal({ user, onClose, onDirectMessage, on
 
         setChecksReais(listaChecks);
 
-        const agora = new Date();
+        const agora = obterDataAtual();
         agora.setHours(0, 0, 0, 0);
+        const limitePendencias = obterLimiteDePendencias(agora);
 
         let dataCadastro = new Date(0);
 
@@ -158,7 +160,7 @@ export default function TeacherProfileModal({ user, onClose, onDirectMessage, on
           diasUteis.forEach((diaStr) => {
             const dataObj = new Date(diaStr + "T12:00:00");
 
-            if (dataObj < dataCadastro || dataObj > agora) return;
+            if (dataObj < dataCadastro || diaStr > limitePendencias) return;
             if (!isDiaLetivo(dataObj, "", "")) return;
 
             Object.entries(turmasAtivasPorUnidade).forEach(
@@ -167,6 +169,7 @@ export default function TeacherProfileModal({ user, onClose, onDirectMessage, on
                   const checkDoDia = listaChecks.find(
                     (c) =>
                       c.dataReal === diaStr &&
+                      (!c.unidade || normalizarTexto(c.unidade) === normalizarTexto(uni)) &&
                       (
                         normalizarTexto(c.serie) ===
                           normalizarTexto(turma) ||

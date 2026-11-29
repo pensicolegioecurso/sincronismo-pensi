@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { addDoc, collection, doc, getDocs, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
-import { ArrowLeft, MessageCircle, Send, X, Plus, Search } from "lucide-react";
+import { addDoc, arrayRemove, arrayUnion, collection, doc, getDocs, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
+import { ArrowLeft, MessageCircle, Send, X, Plus, Search, Trash2 } from "lucide-react";
 import { db } from "../../services/firebase";
 
 function idDaConversa(a, b) {
@@ -12,6 +12,14 @@ const CARGOS_GESTAO = ["regional", "diretor", "direcao", "coordenador", "nucleo"
 const normalizar = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
 const cargosDe = (u) => [...(Array.isArray(u?.cargos) ? u.cargos : []), u?.cargo].filter(Boolean).map(normalizar);
 const unidadesDe = (u) => [...(Array.isArray(u?.unidadesComando) ? u.unidadesComando : []), ...String(u?.unidade || "").split(",")].map(normalizar).filter(Boolean);
+
+function Avatar({ pessoa, nome, tamanho = "h-10 w-10" }) {
+  const [imagemQuebrou, setImagemQuebrou] = useState(false);
+  const foto = pessoa?.photoURL || pessoa?.fotoURL || pessoa?.photoUrl || pessoa?.avatarURL || pessoa?.imagem || "";
+  useEffect(() => setImagemQuebrou(false), [foto]);
+  const iniciais = String(nome || pessoa?.nome || "?").trim().split(/\s+/).slice(0, 2).map((parte) => parte[0]).join("").toUpperCase();
+  return <span className={`relative inline-flex ${tamanho} shrink-0 items-center justify-center overflow-hidden rounded-full bg-amber-100 text-xs font-black text-amber-900`} aria-hidden="true">{iniciais}{foto && !imagemQuebrou && <img src={foto} alt="" className="absolute inset-0 h-full w-full rounded-full object-cover" onError={() => setImagemQuebrou(true)} />}</span>;
+}
 
 export default function DirectMessagesModal({ user, perfilAtivo, initialContact, onClose }) {
   const [conversas, setConversas] = useState([]);
@@ -24,6 +32,7 @@ export default function DirectMessagesModal({ user, perfilAtivo, initialContact,
   const [buscaContato, setBuscaContato] = useState("");
   const cargoAtual = normalizar(perfilAtivo);
   const podeEnviar = cargoAtual !== "admin" && cargoAtual !== "administrador";
+  const contatosPorId = useMemo(() => new Map(contatos.map((contato) => [contato.id, contato])), [contatos]);
 
   useEffect(() => {
     if (!podeEnviar || !user?.uid) return;
@@ -63,6 +72,7 @@ export default function DirectMessagesModal({ user, perfilAtivo, initialContact,
         participants: [user.uid, contato.id].sort(),
         names: { [user.uid]: user.nome || user.email || "Voc\u00ea", [contato.id]: contato.nome || contato.email || "Pessoa" },
         updatedAt: serverTimestamp(),
+        hiddenFor: arrayRemove(user.uid),
       }, { merge: true });
       setConversaAtiva({ id, otherUid: contato.id, otherName: contato.nome || contato.email || "Pessoa" });
       setErro("");
@@ -88,7 +98,20 @@ export default function DirectMessagesModal({ user, perfilAtivo, initialContact,
   const listaConversas = useMemo(() => conversas.map((conversa) => {
     const otherUid = conversa.participants?.find((uid) => uid !== user?.uid);
     return { ...conversa, otherUid, otherName: conversa.names?.[otherUid] || "Conversa direta" };
-  }).filter((conversa) => contatos.some((contato) => contato.id === conversa.otherUid)), [conversas, user?.uid, contatos]);
+  }).filter((conversa) => !(conversa.hiddenFor || []).includes(user?.uid) && contatos.some((contato) => contato.id === conversa.otherUid)), [conversas, user?.uid, contatos]);
+
+  async function removerConversa(conversa, event) {
+    event?.stopPropagation();
+    if (!user?.uid || !conversa?.id) return;
+    try {
+      await updateDoc(doc(db, "direct_chats", conversa.id), { hiddenFor: arrayUnion(user.uid) });
+      if (conversaAtiva?.id === conversa.id) setConversaAtiva(null);
+      setErro("");
+    } catch (error) {
+      console.error("Erro ao remover conversa direta:", error);
+      setErro("N\u00e3o foi poss\u00edvel remover esta conversa.");
+    }
+  }
 
   async function enviar(event) {
     event.preventDefault();
@@ -116,12 +139,16 @@ export default function DirectMessagesModal({ user, perfilAtivo, initialContact,
             <div className="flex items-center gap-1"><button type="button" onClick={() => { setNovoContato((v) => !v); setBuscaContato(""); }} aria-label="Nova mensagem" title="Nova mensagem" className="rounded-full p-2 text-gray-600 hover:bg-amber-50"><Plus size={18} /></button><button type="button" onClick={onClose} aria-label="Fechar directs" className="rounded-full p-2 text-gray-500 hover:bg-gray-100"><X size={18} /></button></div>
           </header>
           {novoContato && <div className="border-b border-gray-100 p-3"><label className="relative block"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"/><input autoFocus value={buscaContato} onChange={(e) => setBuscaContato(e.target.value)} placeholder="Com quem você quer falar?" className="w-full rounded-full bg-gray-100 py-2.5 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-amber-300"/></label><div className="mt-2 max-h-40 overflow-y-auto">{contatos.filter((p) => normalizar(p.nome || p.email).includes(normalizar(buscaContato))).slice(0, 12).map((p) => <button key={p.id} type="button" onClick={() => { setNovoContato(false); abrirContato(p); }} className="block w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-amber-50"><span className="block font-semibold">{p.nome || p.email || "Pessoa"}</span><span className="text-xs text-gray-500">{cargosDe(p).filter((c) => CARGOS_GESTAO.includes(c)).join(", ")}</span></button>)}{!contatos.length && <p className="p-3 text-center text-xs text-gray-500">Nenhum contato disponível.</p>}</div></div>}
+          {erro && <p role="alert" className="px-4 pt-2 text-xs font-semibold text-rose-600">{erro}</p>}
           <div className="flex-1 overflow-y-auto p-2">
             {listaConversas.map((conversa) => (
-              <button key={conversa.id} type="button" onClick={() => setConversaAtiva(conversa)} className={`w-full rounded-2xl px-3 py-3 text-left hover:bg-gray-50 ${conversaAtiva?.id === conversa.id ? "bg-amber-50" : ""}`}>
-                <span className="block truncate text-sm font-bold">{conversa.otherName}</span>
-                <span className="mt-1 block truncate text-xs text-gray-500">{conversa.lastMessage || "Comece a conversa"}</span>
-              </button>
+              <div key={conversa.id} className={`flex items-center gap-2 rounded-2xl px-2 hover:bg-gray-50 ${conversaAtiva?.id === conversa.id ? "bg-amber-50" : ""}`}>
+                <button type="button" onClick={() => setConversaAtiva(conversa)} className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left">
+                  <Avatar pessoa={contatosPorId.get(conversa.otherUid)} nome={conversa.otherName}/>
+                  <span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold">{conversa.otherName}</span><span className="mt-1 block truncate text-xs text-gray-500">{conversa.lastMessage || "Comece a conversa"}</span></span>
+                </button>
+                <button type="button" onClick={(event) => removerConversa(conversa, event)} title="Remover conversa" aria-label={`Remover conversa com ${conversa.otherName}`} className="rounded-full p-2 text-gray-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 size={16}/></button>
+              </div>
             ))}
             {!listaConversas.length && <p className="px-4 py-8 text-center text-sm text-gray-500">Suas conversas diretas aparecerão aqui.</p>}
           </div>
@@ -131,11 +158,21 @@ export default function DirectMessagesModal({ user, perfilAtivo, initialContact,
             <>
               <header className="flex items-center gap-3 border-b border-gray-100 px-4 py-4">
                 <button type="button" className="rounded-full p-2 text-gray-500 hover:bg-gray-100 sm:hidden" onClick={() => setConversaAtiva(null)} aria-label="Voltar"><ArrowLeft size={18} /></button>
+                <Avatar pessoa={contatosPorId.get(conversaAtiva.otherUid)} nome={conversaAtiva.otherName}/>
                 <h3 className="min-w-0 flex-1 truncate font-black">{conversaAtiva.otherName}</h3>
                 <button type="button" onClick={onClose} aria-label="Fechar directs" className="rounded-full p-2 text-gray-500 hover:bg-gray-100"><X size={18} /></button>
               </header>
               <div className="flex-1 space-y-2 overflow-y-auto bg-gray-50 p-4">
-                {mensagens.map((mensagem) => <div key={mensagem.id} className={`max-w-[80%] rounded-2xl px-4 py-2 text-sm ${mensagem.senderUid === user?.uid ? "ml-auto bg-black text-white" : "bg-white text-gray-900 shadow-sm"}`}>{mensagem.text}</div>)}
+                {mensagens.map((mensagem) => {
+                  const minhaMensagem = mensagem.senderUid === user?.uid;
+                  const pessoa = minhaMensagem ? user : contatosPorId.get(conversaAtiva.otherUid);
+                  const nome = minhaMensagem ? user?.nome : conversaAtiva.otherName;
+                  return <div key={mensagem.id} className={`flex items-end gap-2 ${minhaMensagem ? "justify-end" : "justify-start"}`}>
+                    {!minhaMensagem && <Avatar pessoa={pessoa} nome={nome} tamanho="h-8 w-8"/>}
+                    <div className={`max-w-[80%] rounded-2xl px-4 py-2 text-sm ${minhaMensagem ? "bg-black text-white" : "bg-white text-gray-900 shadow-sm"}`}>{mensagem.text}</div>
+                    {minhaMensagem && <Avatar pessoa={pessoa} nome={nome} tamanho="h-8 w-8"/>}
+                  </div>;
+                })}
               </div>
               {erro && <p role="alert" className="px-4 pt-2 text-xs font-semibold text-rose-600">{erro}</p>}
               <form onSubmit={enviar} className="flex gap-2 border-t border-gray-100 p-3">

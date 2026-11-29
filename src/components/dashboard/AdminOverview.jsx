@@ -3,6 +3,7 @@ import { collection, getDocs } from "firebase/firestore";
 import { db } from "../../services/firebase";
 import { getRegionalDaUnidade } from "../../data/unidades";
 import { parseTurmasPorUnidade } from "../../utils/turmas";
+import { obterDataAtual, obterLimiteDePendencias } from "../../config/dataAtual";
 import { ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
 
 
@@ -141,18 +142,6 @@ function checkFoiCancelado(check) {
   );
 }
 
-function obterLimiteDePendencias(hoje) {
-  const data = new Date(hoje);
-  data.setHours(12, 0, 0, 0);
-  const diaSemana = data.getDay();
-  if (diaSemana === 6 || diaSemana === 0) {
-    return dataLocalString(data);
-  }
-  const diasDesdeSegunda = diaSemana - 1;
-  data.setDate(data.getDate() - diasDesdeSegunda - 3);
-  return dataLocalString(data);
-}
-
 function obterDataInicioCadastro(professor) {
   if (!professor?.criadoEm) return "1970-01-01";
   return dataLocalString(professor.criadoEm);
@@ -240,7 +229,7 @@ export default function AdminOverview({
   const [filtroRegional, setFiltroRegional] = useState([]);
   const [filtroUnidade, setFiltroUnidade] = useState([]);
   const [filtroPeriodo, setFiltroPeriodo] = useState("mes");
-  const [mesFiltro, setMesFiltro] = useState(new Date());
+  const [mesFiltro, setMesFiltro] = useState(() => obterDataAtual());
   const [dataInicioCustom, setDataInicioCustom] = useState("");
   const [dataFimCustom, setDataFimCustom] = useState("");
   const [busca, setBusca] = useState("");
@@ -369,7 +358,7 @@ export default function AdminOverview({
     const vazio = { total: { concluidas: 0, pendentes: 0, justificadas: 0 }, porUnidade: [] };
     if (carregando) return vazio;
 
-    const hoje = new Date();
+    const hoje = obterDataAtual();
     hoje.setHours(0, 0, 0, 0);
     const hojeString = dataLocalString(hoje);
     const limitePendencias = obterLimiteDePendencias(hoje);
@@ -579,7 +568,7 @@ export default function AdminOverview({
 
   const rankingProfessores = useMemo(() => {
     if (carregando) return [];
-    const hoje = dataLocalString(new Date());
+    const hoje = dataLocalString(obterDataAtual());
     const inicioMes = dataLocalString(new Date(mesFiltro.getFullYear(), mesFiltro.getMonth(), 1));
     const fimMes = dataLocalString(new Date(mesFiltro.getFullYear(), mesFiltro.getMonth() + 1, 0));
 

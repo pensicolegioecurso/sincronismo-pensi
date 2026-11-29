@@ -6,7 +6,7 @@ import {
   carregarLinhasGuia,
   obterGuiasSincronismo,
   obterGuiasPorSegmento,
-  obterSincronismosDaMateria,
+  obterSincronismosDoAno,
 } from "../services/sincronismos";
 
 export function useCalendarData() {
@@ -21,20 +21,33 @@ export function useCalendarData() {
   const abasRequestsRef = useRef(new Map());
   const linhasCacheRef = useRef(new Map());
   const linhasRequestsRef = useRef(new Map());
+  const sincronismoVisivelNaUnidade = (item, unidadesUsuario) => {
+    if (!unidadesUsuario.length) return true;
+    const nomes = unidadesUsuario.map((unidade) => String(unidade).trim().toLocaleLowerCase("pt-BR"));
+    const excluidas = (item.unidadesExcluidas || []).map((unidade) => String(unidade).trim().toLocaleLowerCase("pt-BR"));
+    const permitidas = item.todasUnidades !== false || (item.unidades || []).some((unidade) => nomes.includes(String(unidade).trim().toLocaleLowerCase("pt-BR")));
+    return permitidas && !excluidas.some((unidade) => nomes.includes(unidade));
+  };
+  const normalizarMateria = (valor) => String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR").replace(/[^a-z0-9]+/g, "");
+  const sincronismosDaMateria = async (ano, key, disc) => {
+    const candidatos = await obterSincronismosDoAno(ano);
+    const chaves = new Set([normalizarMateria(key), normalizarMateria(disc?.nome)]);
+    return candidatos.filter((item) => chaves.has(normalizarMateria(item.materia)) || chaves.has(normalizarMateria(item.materiaNome)));
+  };
 
   const fetchAbas = useCallback(async (disc, ano, key, unidadesUsuario = []) => {
     const cacheKey = `${ano}:${key}:${unidadesUsuario.join(",")}`;
     if (abasCacheRef.current.has(cacheKey)) return abasCacheRef.current.get(cacheKey);
     if (abasRequestsRef.current.has(cacheKey)) return abasRequestsRef.current.get(cacheKey);
     const request = (async () => {
-      const legado2026 = String(ano) === "2026" && Boolean(DISCIPLINAS_POR_ANO["2026"]?.[key]);
-      const sincronismos = legado2026 ? [] : (await obterSincronismosDaMateria(ano, key)).filter((item) => !unidadesUsuario.length || item.todasUnidades !== false || item.unidades?.some((unidade) => unidadesUsuario.some((permitida) => String(unidade).trim().toLocaleLowerCase("pt-BR") === String(permitida).trim().toLocaleLowerCase("pt-BR"))));
+      const sincronismos = (await sincronismosDaMateria(ano, key, disc)).filter((item) => sincronismoVisivelNaUnidade(item, unidadesUsuario));
       let lista;
       if (sincronismos.length) {
         const guias = await Promise.all(sincronismos.map((sync) => obterGuiasSincronismo(sync.id)));
         lista = sincronismos.flatMap((sync, index) => guias[index].flatMap((guia) => (guia.segmentos || (guia.segmento ? [guia.segmento] : [])).map((segmento) => ({ id: JSON.stringify({ syncId: sync.id, guiaId: guia.id, segmento }), segmento, rotulo: `${segmento} · ${sync.nome || "Sincronismo"} / ${guia.nome || "Guia"}` }))));
       } else if (disc.abas) lista = disc.abas;
       else {
+        if (!disc.id) throw new Error("Não foi encontrado um sincronismo cadastrado para esta matéria e ano.");
         const json = await getAbas(disc.id);
         if (!json || json.status !== "success") throw new Error(json?.message || "Falha ao ler abas.");
         lista = json.abas.filter((n) => norm(n).indexOf("orienta") === -1);
@@ -51,8 +64,8 @@ export function useCalendarData() {
     if (linhasCacheRef.current.has(cacheKey)) return linhasCacheRef.current.get(cacheKey);
     if (linhasRequestsRef.current.has(cacheKey)) return linhasRequestsRef.current.get(cacheKey);
     const request = (async () => {
-      const legado2026 = String(anoAtual) === "2026" && Boolean(DISCIPLINAS_POR_ANO["2026"]?.[key]);
-      const sincronismos = legado2026 ? [] : (await obterSincronismosDaMateria(anoAtual, key)).filter((item) => !unidadesUsuario.length || item.todasUnidades !== false || item.unidades?.some((unidade) => unidadesUsuario.some((permitida) => String(unidade).trim().toLocaleLowerCase("pt-BR") === String(permitida).trim().toLocaleLowerCase("pt-BR"))));
+      const disc = discOverride || DISCIPLINAS_POR_ANO[anoAtual]?.[key] || DISCIPLINAS_POR_ANO["2026"]?.[key];
+      const sincronismos = (await sincronismosDaMateria(anoAtual, key, disc)).filter((item) => sincronismoVisivelNaUnidade(item, unidadesUsuario));
       let rows;
       if (sincronismos.length) {
         const selecionada = (() => { try { return JSON.parse(sheetName); } catch { return null; } })();
@@ -68,7 +81,6 @@ export function useCalendarData() {
           }
         }
       } else {
-        const disc = discOverride || DISCIPLINAS_POR_ANO[anoAtual]?.[key] || DISCIPLINAS_POR_ANO["2026"]?.[key];
         if (!disc) return [];
         if (disc.fonte === "script") {
           try {

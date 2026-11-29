@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { GraduationCap, Plus, Building2, Check, LockKeyhole, Users } from "lucide-react";
-import { parseTurmasPorUnidade, chaveTurma } from "../../../utils/turmas";
+import { parseTurmasPorUnidade, chaveTurma, normalizarTurma, normalizarUnidade } from "../../../utils/turmas";
 import ModalShell from "./ModalShell";
 import { btnPrimary, btnSecondary, inputClass, panelClass } from "./ui";
 
@@ -35,15 +35,23 @@ export default function StatusModal({
     ehRegional ? (unidadesEscopo || []).includes(u) : true
   );
 
+  const turmasDoUsuarioNaUnidade = (unidade) => {
+    const unidadeNormalizada = normalizarUnidade(unidade);
+    return Object.entries(turmasDoUsuario).find(
+      ([nome]) => normalizarUnidade(nome) === unidadeNormalizada
+    )?.[1] || [];
+  };
+
+  // Professores têm vínculo individual em users.turmas. Diretores,
+  // coordenadores e regionais herdam as turmas do catálogo da unidade.
   const turmasPorUnidade = Object.fromEntries(
     unidadesVisiveis.map((unidade) => [
       unidade,
-      [
-        ...new Set([
-          ...(turmasDoUsuario[unidade] || []),
-          ...todasTurmasDb.filter((i) => i.unidade === unidade).map((i) => i.turma),
-        ]),
-      ],
+      [...new Set(turmasHerdadas
+        ? todasTurmasDb
+          .filter((item) => item.ativo !== false && normalizarUnidade(item.unidade) === normalizarUnidade(unidade))
+          .map((item) => item.turma)
+        : turmasDoUsuarioNaUnidade(unidade))],
     ])
   );
 
@@ -51,8 +59,11 @@ export default function StatusModal({
 
   const turmasDisponiveis = todasTurmasDb.filter(
     (i) =>
-      i.unidade === unidadeDaTurmaNova &&
-      !(turmasDoUsuario[unidadeDaTurmaNova] || []).includes(i.turma)
+      i.ativo !== false &&
+      normalizarUnidade(i.unidade) === normalizarUnidade(unidadeDaTurmaNova) &&
+      !turmasDoUsuarioNaUnidade(unidadeDaTurmaNova).some(
+        (turma) => normalizarTurma(turma) === normalizarTurma(i.turma)
+      )
   );
 
   const totalTurmas = Object.values(turmasPorUnidade).reduce((t, l) => t + l.length, 0);
@@ -68,23 +79,31 @@ export default function StatusModal({
     const mapa = parseTurmasPorUnidade(user.turmas);
     const novasUnidades = [...unidadesDoUser, unidadeParaAdicionar].join(",");
 
-    mapa[unidadeParaAdicionar] = [
+    const chaveUnidade = Object.keys(mapa).find(
+      (nome) => normalizarUnidade(nome) === normalizarUnidade(unidadeParaAdicionar)
+    ) || unidadeParaAdicionar;
+    mapa[chaveUnidade] = [
       ...new Set([
-        ...(mapa[unidadeParaAdicionar] || []),
-        ...todasTurmasDb.filter((i) => i.unidade === unidadeParaAdicionar).map((i) => i.turma),
+        ...(mapa[chaveUnidade] || []),
+        ...todasTurmasDb.filter((i) => i.ativo !== false && normalizarUnidade(i.unidade) === normalizarUnidade(unidadeParaAdicionar)).map((i) => i.turma),
       ]),
     ];
 
-    await onAddUnit(user.id, novasUnidades, mapaParaString(mapa));
+    const salvo = await onAddUnit(user.id, novasUnidades, mapaParaString(mapa));
+    if (!salvo) return;
     setUnidadeParaAdicionar("");
   };
 
   const adicionarTurma = async () => {
     if (!turmaParaAdicionar || !unidadeDaTurmaNova) return;
     const mapa = parseTurmasPorUnidade(user.turmas);
-    mapa[unidadeDaTurmaNova] = [...new Set([...(mapa[unidadeDaTurmaNova] || []), turmaParaAdicionar])];
+    const chaveUnidade = Object.keys(mapa).find(
+      (nome) => normalizarUnidade(nome) === normalizarUnidade(unidadeDaTurmaNova)
+    ) || unidadeDaTurmaNova;
+    mapa[chaveUnidade] = [...new Set([...(mapa[chaveUnidade] || []), turmaParaAdicionar])];
 
-    await onAddUnit(user.id, user.unidade, mapaParaString(mapa));
+    const salvo = await onAddUnit(user.id, user.unidade, mapaParaString(mapa));
+    if (!salvo) return;
     setTurmaParaAdicionar("");
   };
 

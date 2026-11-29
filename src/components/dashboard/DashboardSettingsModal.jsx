@@ -4,8 +4,10 @@ import { doc, updateDoc } from "firebase/firestore";
 import { Check, Settings, X } from "lucide-react";
 import { db } from "../../services/firebase";
 
-export default function DashboardSettingsModal({ user, navItems, onClose, onSave }) {
-  const [itensNav, setItensNav] = useState(user?.navbarItens || navItems.map((item) => item.key));
+export default function DashboardSettingsModal({ user, navItems, roleKey = "professor", multipleRoles = false, onClose, onSave }) {
+  const preferenciasDoPerfil = user?.navbarItensPorCargo?.[roleKey];
+  const preferenciasLegadas = multipleRoles ? null : user?.navbarItens;
+  const [itensNav, setItensNav] = useState(preferenciasDoPerfil || preferenciasLegadas || navItems.map((item) => item.key));
   const [atalhos, setAtalhos] = useState(user?.atalhosInicio || []);
   const [atalhosPessoa, setAtalhosPessoa] = useState(user?.atalhosPessoa || []);
   const [saving, setSaving] = useState(false);
@@ -27,8 +29,12 @@ export default function DashboardSettingsModal({ user, navItems, onClose, onSave
     setSaving(true);
     setErro("");
     try {
-      await updateDoc(doc(db, "users", user.uid), { navbarItens: itensNav, atalhosInicio: atalhos, atalhosPessoa });
-      onSave({ navbarItens: itensNav, atalhosInicio: atalhos, atalhosPessoa });
+      const navbarItensPorCargo = {
+        ...(user.navbarItensPorCargo || {}),
+        [roleKey]: itensNav,
+      };
+      await updateDoc(doc(db, "users", user.uid), { navbarItensPorCargo, atalhosInicio: atalhos, atalhosPessoa });
+      onSave({ navbarItens: itensNav, navbarItensPorCargo, atalhosInicio: atalhos, atalhosPessoa });
       onClose();
     } catch (error) {
       console.error("Erro ao salvar atalhos:", error);

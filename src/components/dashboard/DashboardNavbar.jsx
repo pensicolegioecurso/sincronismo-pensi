@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Users, MessageSquare, Home, Plus, LogOut, Settings,
 } from "lucide-react";
@@ -15,7 +15,16 @@ export default function DashboardNavbar({
 }) {
   const [maisAberto, setMaisAberto] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [navbarItens, setNavbarItens] = useState(user?.navbarItens || null);
+  const cargoAtivo = String(perfilAtivo?.cargo || "professor").toLowerCase();
+  const cargosDaConta = [...new Set([...(Array.isArray(user?.cargos) ? user.cargos : []), user?.cargo].filter(Boolean).map((cargo) => String(cargo).toLowerCase()))];
+  const multiplosPerfis = cargosDaConta.length > 1;
+  const itensSalvosDoPerfil = user?.navbarItensPorCargo?.[cargoAtivo];
+  const itensLegados = multiplosPerfis ? null : user?.navbarItens || null;
+  const [navbarItens, setNavbarItens] = useState(itensSalvosDoPerfil || itensLegados);
+
+  useEffect(() => {
+    setNavbarItens(user?.navbarItensPorCargo?.[cargoAtivo] || (multiplosPerfis ? null : user?.navbarItens || null));
+  }, [user?.uid, user?.navbarItens, user?.navbarItensPorCargo, cargoAtivo, multiplosPerfis]);
 
   const cargosPerfil = [
     ...(Array.isArray(perfilAtivo?.cargos) ? perfilAtivo.cargos : []),
@@ -91,6 +100,8 @@ export default function DashboardNavbar({
         <DashboardSettingsModal
           user={user}
           navItems={itens}
+          roleKey={cargoAtivo}
+          multipleRoles={multiplosPerfis}
           onClose={() => setSettingsOpen(false)}
           onSave={(preferences) => {
             setNavbarItens(preferences.navbarItens);

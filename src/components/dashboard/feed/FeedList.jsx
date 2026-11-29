@@ -5,12 +5,13 @@ import {
 } from "lucide-react";
 import { collection, addDoc, onSnapshot, query, orderBy, serverTimestamp } from "firebase/firestore";
 import { db } from "../../../services/firebase";
+import { obterDataAtual } from "../../../config/dataAtual";
 
 function formatarHorario(timestamp) {
   if (!timestamp) return "";
   const data = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
   if (Number.isNaN(data.getTime())) return "";
-  const diffMin = Math.floor((new Date() - data) / 60000);
+  const diffMin = Math.floor((obterDataAtual() - data) / 60000);
   if (diffMin < 60) return `${diffMin}m`;
   const diffHoras = Math.floor(diffMin / 60);
   if (diffHoras < 24) return `${diffHoras}h`;

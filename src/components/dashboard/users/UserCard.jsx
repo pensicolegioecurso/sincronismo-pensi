@@ -1,5 +1,5 @@
 import {
-  GraduationCap, Building2, ClipboardList, Users, Globe, UserRound,
+  GraduationCap, Building2, ClipboardList, Users, Globe, UserRound, BookOpen,
   SlidersHorizontal, Eye, ShieldCheck, Trash2,
 } from "lucide-react";
 import { CARGOS } from "./ui";
@@ -29,6 +29,7 @@ export default function UserCard({
   onOpenStatus,
   onOpenPermissions,
   onOpenProfile,
+  onOpenSubjects,
   onDelete,
 }) {
   const unidades = (user.unidade || "").split(",").map((i) => i.trim()).filter(Boolean);
@@ -84,9 +85,10 @@ export default function UserCard({
           )}
 
           {cargos.includes("professor") && (
-            <button type="button" onClick={onOpenProfile} title="Perfil" aria-label="Perfil" className={acao}>
-              <Eye size={14} />
-            </button>
+            <>
+              {onOpenSubjects && <button type="button" onClick={onOpenSubjects} title="Editar matérias" aria-label="Editar matérias" className={acao}><BookOpen size={14}/></button>}
+              <button type="button" onClick={onOpenProfile} title="Perfil" aria-label="Perfil" className={acao}><Eye size={14} /></button>
+            </>
           )}
 
           {podeGerenciar && (

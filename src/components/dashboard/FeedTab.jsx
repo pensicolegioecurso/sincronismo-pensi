@@ -7,6 +7,7 @@ import FeedList from "./feed/FeedList";
 import FeedPagination from "./feed/FeedPagination";
 import { ChatModal } from "../../features/chat/components/ChatModal";
 import { useChatModal } from "../../features/chat/hooks/useChatModal";
+import { obterDataAtual } from "../../config/dataAtual";
 
 const ITENS_POR_PAGINA = 50;
 
@@ -41,7 +42,7 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
   const [filtroFavoritos, setFiltroFavoritos] = useState(false);
   
   const [filtroPeriodo, setFiltroPeriodo] = useState("mes");
-  const [mesFiltro, setMesFiltro] = useState(() => new Date());
+  const [mesFiltro, setMesFiltro] = useState(() => obterDataAtual());
   const [dataInicioCustom, setDataInicioCustom] = useState("");
   const [dataFimCustom, setDataFimCustom] = useState("");
   
@@ -189,7 +190,7 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
   }, [feedPosts]);
 
   const postsFiltrados = useMemo(() => {
-    const base = mesFiltro instanceof Date ? mesFiltro : new Date();
+    const base = mesFiltro instanceof Date ? mesFiltro : obterDataAtual();
     const inicioMesFiltro = new Date(base.getFullYear(), base.getMonth(), 1);
     const fimMesFiltro = new Date(base.getFullYear(), base.getMonth() + 1, 0);
     const inicioMesString = inicioMesFiltro.toISOString().split("T")[0];

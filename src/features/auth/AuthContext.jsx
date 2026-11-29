@@ -14,6 +14,7 @@ import {
 import {
   doc,
   getDoc,
+  onSnapshot,
   setDoc,
   updateDoc,
   serverTimestamp,
@@ -98,6 +99,16 @@ export function AuthProvider({ children }) {
     });
 
     return () => unsubscribe();
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (!user?.uid) return undefined;
+    return onSnapshot(doc(db, "users", user.uid), (snapshot) => {
+      if (!snapshot.exists()) return;
+      setUser((atual) => atual?.uid === user.uid
+        ? { ...atual, ...snapshot.data(), uid: user.uid, email: atual.email }
+        : atual);
+    }, (error) => console.error("Erro ao atualizar o perfil em tempo real:", error));
   }, [user?.uid]);
 
   const register = useCallback(async ({

@@ -23,6 +23,7 @@ import {
   PlusCircle,
   CheckCircle2,
 } from "lucide-react";
+import { obterDataAtual } from "../../../config/dataAtual";
 
 const OPCOES = [
   {
@@ -298,7 +299,7 @@ export default function OverviewReportsModal({
 
   const periodoLabel = useMemo(() => {
     if (filtroPeriodo === "anual") {
-      return `Ano ${mesFiltro?.getFullYear() || new Date().getFullYear()}`;
+      return `Ano ${mesFiltro?.getFullYear() || obterDataAtual().getFullYear()}`;
     }
     if (filtroPeriodo === "custom") {
       return `${formatarData(dataInicioCustom)} até ${formatarData(dataFimCustom)}`;

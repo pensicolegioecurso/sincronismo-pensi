@@ -129,6 +129,13 @@ export async function obterSincronismosDaMateria(ano, materia) {
     .filter((item) => item.ativo !== false && String(item.ano) === String(ano));
 }
 
+export async function obterSincronismosDoAno(ano) {
+  const snapshot = await getDocs(collection(db, "sincronismos"));
+  return snapshot.docs
+    .map((item) => ({ id: item.id, ...item.data() }))
+    .filter((item) => item.ativo !== false && String(item.ano) === String(ano));
+}
+
 export async function obterGuiasSincronismo(sincronismoId) {
   const snapshot = await getDocs(collection(db, "sincronismos", sincronismoId, "guias"));
   return snapshot.docs

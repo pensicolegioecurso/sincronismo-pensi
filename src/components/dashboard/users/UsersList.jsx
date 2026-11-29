@@ -55,6 +55,7 @@ export default function UsersList({
   onOpenStatus,
   onOpenPermissions,
   onOpenProfile,
+  onOpenSubjects,
   onDelete,
 }) {
   const grupos = useMemo(() => {
@@ -119,8 +120,9 @@ export default function UsersList({
                 podeGerenciar={podeGerenciar}
                 ehDirecao={ehDirecao}
                 onOpenStatus={() => onOpenStatus(user)}
-                onOpenPermissions={() => onOpenPermissions(user)}
+                onOpenPermissions={onOpenPermissions ? () => onOpenPermissions(user) : undefined}
                 onOpenProfile={() => onOpenProfile(user)}
+                onOpenSubjects={onOpenSubjects ? () => onOpenSubjects(user) : undefined}
                 onDelete={() => onDelete(user)}
               />
             ))}

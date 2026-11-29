@@ -1,4 +1,5 @@
 import { COLUNAS_DIAS, pad2 } from "../../utils/formatters";
+import { obterDataAtual } from "../../config/dataAtual";
 
 export default function CalendarGrid({
   weeks, mesSelecionado, onDayClick, diaSelecionado,
@@ -12,7 +13,7 @@ export default function CalendarGrid({
     );
   }
 
-  const hoje = new Date();
+  const hoje = obterDataAtual();
   hoje.setHours(0, 0, 0, 0);
 
   const visiveis = weeks.filter((sem) => {

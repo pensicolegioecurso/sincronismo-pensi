@@ -7,8 +7,8 @@ import {
 import { useAuth } from "../../hooks/useAuth";
 import { DISCIPLINAS_POR_ANO } from "../../utils/disciplinas";
 import { useMaterias } from "../../hooks/useMaterias";
-import { obterTurmasAtivas } from "../../utils/turmasAtivas";
-import { extrairSerieTurma, normalizarTurma } from "../../utils/turmas";
+import { useTurmasDoProfessor } from "../../hooks/useTurmasDoProfessor";
+import { segmentoCorrespondeATurma } from "../../utils/turmas";
 import { collection, onSnapshot } from "firebase/firestore";
 import { db } from "../../services/firebase";
 
@@ -53,74 +53,80 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
     setSincronismos(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })).filter((item) => item.ativo !== false));
   }, (error) => console.error("Erro ao carregar sincronismos:", error)), []);
 
-  const turmasPorUnidade = useMemo(() => obterTurmasAtivas(user), [user]);
+  const turmasPorUnidade = useTurmasDoProfessor(user);
 
   const disciplinas = useMemo(() => {
     if (!user) return [];
-    const disciplinasDoUsuario = Array.isArray(user.disciplinas) ? user.disciplinas : [];
+    const disciplinasDoUsuario = new Set(Array.isArray(user.disciplinas) ? user.disciplinas : []);
     const base = Object.fromEntries(materias.map((item) => [item.key, item]));
-    const serieTurmas = new Set(Object.values(turmasPorUnidade).flat().map((turma) => extrairSerieTurma(turma) || normalizarTurma(turma)));
-    const sincronismosVisiveis = sincronismos.filter((item) => (item.segmentos || []).some((segmento) => serieTurmas.has(extrairSerieTurma(segmento) || normalizarTurma(segmento))));
-    const chaves = new Set([...disciplinasDoUsuario.filter((key) => key && base[key]), ...sincronismosVisiveis.map((item) => item.materia).filter((key) => base[key])]);
-    return [...chaves].flatMap((key) => {
-      const anos = new Set(sincronismosVisiveis.filter((item) => item.materia === key).map((item) => String(item.ano)));
-      Object.entries(DISCIPLINAS_POR_ANO).forEach(([ano, lista]) => {
-        if (lista[key] && disciplinasDoUsuario.includes(key) && !sincronismos.some((item) => item.materia === key && String(item.ano) === ano)) anos.add(ano);
+    const normalizarUn = (valor) => String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR").trim();
+    const cards = new Map();
+
+    sincronismos.forEach((sync) => {
+      const segmentos = sync.segmentos || [];
+      if (!segmentos.length) return;
+      Object.entries(turmasPorUnidade).forEach(([unidade, turmas]) => {
+        const unidadeNormalizada = normalizarUn(unidade);
+        const unidadePermitida = sync.todasUnidades !== false || (sync.unidades || []).some((item) => normalizarUn(item) === unidadeNormalizada);
+        const unidadeExcluida = (sync.unidadesExcluidas || []).some((item) => normalizarUn(item) === unidadeNormalizada);
+        if (!unidadePermitida || unidadeExcluida) return;
+        // O cadastro antigo de turmas nem sempre tem a série preenchida em
+        // turmas_escolares. Ainda assim, o nome da turma (ex.: "6º ano A - M")
+        // contém a série e precisa ser associado ao segmento do sincronismo.
+        const turmasCompativeis = turmas.filter((turma) =>
+          segmentos.some((segmento) =>
+            [turma.serie, turma.nome].filter(Boolean).some((referencia) =>
+              segmentoCorrespondeATurma(segmento, referencia)
+            )
+          )
+        );
+        if (!turmasCompativeis.length) return;
+        const chave = `${sync.materia}:${sync.ano}:${unidadeNormalizada}`;
+        const anterior = cards.get(chave);
+        cards.set(chave, {
+          key: sync.materia,
+          ano: String(sync.ano),
+          nome: base[sync.materia]?.nome || sync.materiaNome || sync.materia,
+          unidade,
+          turmas: [...new Set([...(anterior?.turmas || []), ...turmasCompativeis.map((turma) => turma.nome)])],
+        });
       });
-      return [...anos].map((ano) => ({ key, ano, nome: base[key]?.nome || key }));
     });
+
+    Object.entries(DISCIPLINAS_POR_ANO).forEach(([ano, lista]) => {
+      disciplinasDoUsuario.forEach((key) => {
+        if (!lista[key] || sincronismos.some((item) => item.materia === key && String(item.ano) === ano)) return;
+        Object.entries(turmasPorUnidade).forEach(([unidade, turmas]) => {
+          if (!turmas.length) return;
+          const chave = `${key}:${ano}:${normalizarUn(unidade)}`;
+          if (!cards.has(chave)) cards.set(chave, { key, ano, nome: base[key]?.nome || lista[key].nome || key, unidade, turmas: turmas.map((turma) => turma.nome) });
+        });
+      });
+    });
+
+    return [...cards.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR") || Number(a.ano) - Number(b.ano) || a.unidade.localeCompare(b.unidade, "pt-BR"));
   }, [user, sincronismos, materias, turmasPorUnidade]);
 
   const cardsMateria = useMemo(() => {
-    const lista = [];
-    disciplinas.forEach((d) => {
-      Object.entries(turmasPorUnidade).forEach(([unidade, turmas]) => {
-        const syncsDoAno = sincronismos.filter((item) => item.materia === d.key && String(item.ano) === d.ano);
-        const segmentos = syncsDoAno.flatMap((item) => item.segmentos || []).map((item) => extrairSerieTurma(item) || normalizarTurma(item));
-        if (syncsDoAno.length && !turmas.some((turma) => segmentos.includes(extrairSerieTurma(turma) || normalizarTurma(turma)))) return;
-        lista.push({
-          id: `${d.key}-${d.ano}-${unidade}`,
-          nome: d.nome,
-          unidade,
-          turma: null,
-          qtdTurmas: turmas.length,
-          key: d.key,
-          ano: d.ano,
-        });
-      });
-    });
-    return lista;
-  }, [disciplinas, turmasPorUnidade, sincronismos]);
+    return disciplinas.map((d) => ({ ...d, id: `${d.key}-${d.ano}-${d.unidade}`, turma: null, qtdTurmas: d.turmas.length }));
+  }, [disciplinas]);
 
   const cardsTurma = useMemo(() => {
-    const lista = [];
-    disciplinas.forEach((d) => {
-      Object.entries(turmasPorUnidade).forEach(([unidade, turmas]) => {
-        turmas.forEach((turma) => {
-          const syncsDoAno = sincronismos.filter((item) => item.materia === d.key && String(item.ano) === d.ano);
-          const segmentos = syncsDoAno.flatMap((item) => item.segmentos || []).map((item) => extrairSerieTurma(item) || normalizarTurma(item));
-          if (syncsDoAno.length && !segmentos.includes(extrairSerieTurma(turma) || normalizarTurma(turma))) return;
-          lista.push({
-            id: `${d.key}-${d.ano}-${unidade}-${turma}`,
-            nome: d.nome,
-            unidade,
-            turma,
-            qtdTurmas: null,
-            key: d.key,
-            ano: d.ano,
-          });
-        });
-      });
-    });
-    return lista;
-  }, [disciplinas, turmasPorUnidade, sincronismos]);
+    return disciplinas.flatMap((d) => d.turmas.map((turma) => ({ ...d, id: `${d.key}-${d.ano}-${d.unidade}-${turma}`, turma, qtdTurmas: null })));
+  }, [disciplinas]);
 
   const unidades = useMemo(
-    () =>
-      Object.entries(turmasPorUnidade)
-        .map(([nome, turmas]) => ({ nome, qtd: turmas.length }))
-        .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
-    [turmasPorUnidade]
+    () => {
+      const lista = new Map(Object.entries(turmasPorUnidade).map(([nome, turmas]) => [nome, turmas.length]));
+      const perfilUnidades = Array.isArray(user?.unidade) ? user.unidade : String(user?.unidade || "").split(",");
+      perfilUnidades.map((nome) => String(nome).trim()).filter(Boolean).forEach((nome) => {
+        if (!lista.has(nome)) lista.set(nome, 0);
+      });
+      return [...lista.entries()]
+        .map(([nome, qtd]) => ({ nome, qtd }))
+        .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    },
+    [turmasPorUnidade, user?.unidade]
   );
 
   const termo = busca.trim().toLocaleLowerCase("pt-BR");
@@ -222,7 +228,7 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
                   key={c.id}
                   icon={BookOpen}
                   titulo={c.nome}
-                  subtitulo={`${c.unidade} · ${c.qtdTurmas} ${c.qtdTurmas === 1 ? "turma" : "turmas"}`}
+                  subtitulo={`${c.ano} · ${c.unidade} · ${c.qtdTurmas} ${c.qtdTurmas === 1 ? "turma" : "turmas"}`}
                   onClick={() => abrir(c)}
                 />
               ))}
@@ -237,7 +243,7 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
                   key={c.id}
                   icon={GraduationCap}
                   titulo={c.turma}
-                  subtitulo={`${c.nome} · ${c.unidade}`}
+                  subtitulo={`${c.nome} · ${c.ano} · ${c.unidade}`}
                   onClick={() => abrir(c)}
                 />
               ))}

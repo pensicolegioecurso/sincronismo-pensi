@@ -1,10 +1,12 @@
+import { obterDataAtual } from "../../../config/dataAtual";
+
 const MESES = {
   janeiro: 1, fevereiro: 2, marco: 3, abril: 4, maio: 5, junho: 6,
   julho: 7, agosto: 8, setembro: 9, outubro: 10, novembro: 11, dezembro: 12,
 };
 
 export function hoje() {
-  const d = new Date();
+  const d = obterDataAtual();
   return {
     dia: d.getDate(),
     mes: d.getMonth() + 1,
@@ -37,7 +39,7 @@ export function parseData(texto) {
 
   if (texto.includes("hoje")) return hoje();
   if (texto.includes("ontem")) {
-    const d = new Date();
+    const d = obterDataAtual();
     d.setDate(d.getDate() - 1);
     return {
       dia: d.getDate(),
@@ -46,7 +48,7 @@ export function parseData(texto) {
     };
   }
   if (texto.includes("amanha")) {
-    const d = new Date();
+    const d = obterDataAtual();
     d.setDate(d.getDate() + 1);
     return {
       dia: d.getDate(),

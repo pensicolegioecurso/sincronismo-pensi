@@ -1,5 +1,6 @@
 import { mesmaData, hoje } from "../dateParser";
 import { normalizar } from "../normalizer";
+import { obterDataAtual } from "../../../../config/dataAtual";
 
 const fmtBR = (d) => {
   if (!d) return "—";
@@ -141,7 +142,7 @@ export function checksHoje({ ctx }) {
 }
 
 export function checksOntem({ ctx }) {
-  const d = new Date();
+  const d = obterDataAtual();
   d.setDate(d.getDate() - 1);
   const alvo = { dia: d.getDate(), mes: d.getMonth() + 1 };
   const filtrados = ctx.checks.filter((c) => mesmaData(c.dataReal || c.dataHora, alvo));
@@ -246,7 +247,7 @@ export function resumoChecks({ ctx }) {
 }
 
 export function checksSemana({ ctx }) {
-  const hojeD = new Date();
+  const hojeD = obterDataAtual();
   const inicio = new Date(hojeD);
   inicio.setDate(hojeD.getDate() - hojeD.getDay());
   const fim = new Date(inicio);

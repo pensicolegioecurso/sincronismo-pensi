@@ -18,6 +18,7 @@ function normalizarTexto(valor) {
  */
 export function normalizarTurma(turma) {
   return normalizarTexto(turma)
+    .replace(/a[ºª°]/g, " ")
     .replace(/[ºª°.,_-]/g, " ")
     .replace(/\s+/g, " ")
     .replace(/\b(ano|serie)\s*([a-z])\b/g, "$1 $2")
@@ -45,9 +46,35 @@ export function normalizarUnidade(unidade) {
 export function parseTurmasPorUnidade(turmasStr) {
   if (!turmasStr) return {};
 
-  const blocos = Array.isArray(turmasStr)
-    ? turmasStr
-    : String(turmasStr).split(/[|\n]+/);
+  let blocos;
+  if (Array.isArray(turmasStr)) {
+    blocos = turmasStr.flatMap((item) => {
+      if (typeof item === "string") return [item];
+      if (!item || typeof item !== "object") return [];
+      const unidade = item.unidade || item.unidadeNome || item.nomeUnidade;
+      const turmas = item.turmas ?? item.turma ?? item.nome;
+      if (!unidade || !turmas) return [];
+      return [`${unidade}: ${Array.isArray(turmas) ? turmas.join(", ") : turmas}`];
+    });
+  } else if (typeof turmasStr === "object") {
+    blocos = Object.entries(turmasStr).flatMap(([unidade, valor]) => {
+      const turmas = valor && typeof valor === "object" && !Array.isArray(valor)
+        ? valor.turmas ?? valor.turma ?? valor.nomes
+        : valor;
+      if (!unidade || !turmas) return [];
+      return [`${unidade}: ${Array.isArray(turmas) ? turmas.join(", ") : turmas}`];
+    });
+  } else {
+    const texto = String(turmasStr).trim();
+    if (texto.startsWith("{") || texto.startsWith("[")) {
+      try {
+        return parseTurmasPorUnidade(JSON.parse(texto));
+      } catch {
+        // Mantém compatibilidade com os formatos textuais antigos.
+      }
+    }
+    blocos = texto.split(/[|\n]+/);
+  }
 
   const mapa = {};
 
@@ -116,6 +143,10 @@ export function chaveTurmaNormalizada(unidade, turma) {
 export function extrairSerieTurma(turma) {
   const texto = normalizarTexto(turma);
 
+  const ordinalNormalizado = texto.replace(/a[ºª°]/g, " ").replace(/[ºª°]/g, " ");
+  const serieNormalizada = ordinalNormalizado.match(/(\d+)\s*(ano|serie|efaf|em)/);
+  if (serieNormalizada) return `${serieNormalizada[1]} ${serieNormalizada[2]}`;
+
   const match = texto.match(
     /(\d+)\s*º?\s*(ano|serie|efaf|em)/
   );
@@ -145,4 +176,28 @@ export function extrairSerieTurma(turma) {
   }
 
   return null;
+}
+
+/** Associa um segmento do sincronismo ao nome de uma turma cadastrada. */
+export function segmentoCorrespondeATurma(segmento, turma) {
+  const segmentoNormalizado = normalizarTurma(segmento);
+  const turmaNormalizada = normalizarTurma(turma);
+  if (!segmentoNormalizado || !turmaNormalizada) return false;
+  if (segmentoNormalizado === turmaNormalizada) return true;
+
+  const serieSegmento = extrairSerieTurma(segmento);
+  const serieTurma = extrairSerieTurma(turma);
+  if (serieSegmento && serieTurma && normalizarTurma(serieSegmento) === normalizarTurma(serieTurma)) {
+    const qualificadoresSegmento = segmentoNormalizado.replace(normalizarTurma(serieSegmento), "").trim();
+    const qualificadoresTurma = turmaNormalizada.replace(normalizarTurma(serieTurma), "")
+      .replace(/\s+[a-z]\s+(?=[mt]$)/, " ").replace(/^\s*[a-z](?:\s+|$)/, "")
+      .replace(/\s*[mt]$/, "").replace(/\s+/g, " ").trim();
+    return qualificadoresSegmento === qualificadoresTurma;
+  }
+
+  const turmaSemDivisao = turmaNormalizada
+    .replace(/\s+[a-z]\s+[mt]$/, "")
+    .replace(/\s+[a-z]$/, "")
+    .trim();
+  return turmaSemDivisao === segmentoNormalizado;
 }

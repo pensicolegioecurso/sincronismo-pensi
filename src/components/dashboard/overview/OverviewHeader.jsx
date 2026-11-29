@@ -1,5 +1,6 @@
 import { ArrowLeft, MessageCircle, MessagesSquare, FileSpreadsheet, Search, Filter, ChevronDown, X, CalendarDays, Menu } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
+import { obterDataAtual } from "../../../config/dataAtual";
 
 const meses = [
   "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
@@ -93,7 +94,7 @@ export default function OverviewHeader({
                     {[{id:"mes", l:"Mensal"}, {id:"anual", l:"Anual"}, {id:"custom", l:"Custom"}].map(p => (
                       <button 
                         key={p.id} 
-                        onClick={() => { setFiltroPeriodo(p.id); if(p.id !== 'custom') setMesFiltro(new Date()); }} 
+                        onClick={() => { setFiltroPeriodo(p.id); if(p.id !== 'custom') setMesFiltro(obterDataAtual()); }}
                         className={`flex-1 text-xs font-bold py-2 rounded-lg transition-all ${
                           filtroPeriodo === p.id ? 'bg-white text-gray-900 shadow-sm ring-1 ring-black/5' : 'text-gray-500 hover:text-gray-900'
                         }`}

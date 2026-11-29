@@ -1,25 +1,32 @@
 import { useState } from "react";
 import * as XLSX from "xlsx";
 import { serverTimestamp } from "firebase/firestore";
+import { BookOpen, FileSpreadsheet, MapPin, Upload } from "lucide-react";
 import { salvarSincronismo } from "../../../services/sincronismos";
 import { useMaterias } from "../../../hooks/useMaterias";
 import { useSegmentos } from "../../../hooks/useSegmentos";
+import { useUnidades } from "../../../hooks/useUnidades";
 import Modal from "./Modal";
-import Field from "./Field";
 
 const SERIES = ["1º ano", "2º ano", "3º ano", "4º ano", "5º ano", "6º ano", "7º ano", "8º ano", "9º ano", "1ª Série", "2ª Série", "3ª Série"];
 const normalizar = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+const field = "w-full rounded-2xl bg-[#f2f2f2] px-4 py-3 text-sm font-semibold outline-none transition focus:bg-yellow-50";
 
 export default function SyncModal({ onClose, unidades = [] }) {
   const [nome, setNome] = useState("");
   const [ano, setAno] = useState("2027");
   const [materia, setMateria] = useState("");
   const [guias, setGuias] = useState([]);
-  const [unidadesSelecionadas, setUnidadesSelecionadas] = useState(null);
+  const [modoUnidades, setModoUnidades] = useState("todas");
+  const [unidadeUnica, setUnidadeUnica] = useState("");
+  const [unidadeExcluida, setUnidadeExcluida] = useState("");
+  const [unidadesSelecionadas, setUnidadesSelecionadas] = useState([]);
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
   const { materias, carregandoMaterias } = useMaterias();
   const { segmentos } = useSegmentos();
+  const { todasUnidades: unidadesDoBanco } = useUnidades();
+  const listaUnidades = unidadesDoBanco.length ? unidadesDoBanco : unidades;
   const opcoesSegmento = segmentos.length ? segmentos.map((item) => item.nome) : SERIES;
 
   async function lerArquivo(event) {
@@ -28,13 +35,12 @@ export default function SyncModal({ onClose, unidades = [] }) {
     setErro("");
     try {
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: false });
-      const novasGuias = workbook.SheetNames.map((sheetName) => ({
+      setGuias(workbook.SheetNames.map((sheetName) => ({
         nome: sheetName,
         segmentos: opcoesSegmento.filter((serie) => normalizar(serie) === normalizar(sheetName)),
         rows: XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: "", raw: false }),
-      }));
+      })));
       setNome((atual) => atual || file.name.replace(/\.[^.]+$/, ""));
-      setGuias(novasGuias);
     } catch (error) {
       console.error(error);
       setErro("Não foi possível ler a planilha. Envie um arquivo .xlsx ou .xls.");
@@ -45,62 +51,57 @@ export default function SyncModal({ onClose, unidades = [] }) {
     event.preventDefault();
     setErro("");
     if (!nome.trim() || !materia || !guias.length || guias.some((g) => !g.segmentos?.length) || !Number.isInteger(Number(ano)) || Number(ano) < 2026) {
-      setErro("Informe o nome, a matéria e atribua cada guia a um segmento.");
+      setErro("Informe o nome, a matéria e atribua cada guia a pelo menos um segmento.");
       return;
     }
+    if (modoUnidades === "uma" && !unidadeUnica) { setErro("Escolha a unidade deste sincronismo."); return; }
+    if (modoUnidades === "todasMenos" && !unidadeExcluida) { setErro("Escolha a unidade que ficará de fora."); return; }
+    if (modoUnidades === "selecionadas" && !unidadesSelecionadas.length) { setErro("Selecione pelo menos uma unidade."); return; }
     setSalvando(true);
     try {
       const materiaInfo = materias.find((item) => item.key === materia);
-      await salvarSincronismo({ nome: nome.trim(), ano: String(ano), materia, materiaNome: materiaInfo?.nome || materia, unidades: unidadesSelecionadas || [], todasUnidades: unidadesSelecionadas === null, ativo: true, criadoEm: serverTimestamp() }, guias);
+      const lista = modoUnidades === "uma" ? [unidadeUnica] : modoUnidades === "selecionadas" ? unidadesSelecionadas : [];
+      await salvarSincronismo({ nome: nome.trim(), ano: String(ano), materia, materiaNome: materiaInfo?.nome || materia, unidades: lista, unidadesExcluidas: modoUnidades === "todasMenos" ? [unidadeExcluida] : [], todasUnidades: modoUnidades !== "uma" && modoUnidades !== "selecionadas", ativo: true, criadoEm: serverTimestamp() }, guias);
       onClose();
     } catch (error) {
       console.error(error);
-      setErro("Não foi possível armazenar a planilha. Tente novamente.");
-    } finally {
-      setSalvando(false);
-    }
+      setErro("Não foi possível salvar o sincronismo. Tente novamente.");
+    } finally { setSalvando(false); }
   }
 
-  return <Modal titulo="Cadastrar sincronismo" tamanho="max-w-3xl" cabecalhoClaro onClose={onClose}>
-    <form onSubmit={salvar} className="space-y-5 p-6">
-      <p className="text-xs text-gray-600">Envie a planilha de planejamento, escolha a matéria e associe cada guia ao segmento que verá o conteúdo.</p>
-      {erro && <p className="rounded-lg border-2 border-red-300 bg-red-50 p-2 text-xs font-bold text-red-700">{erro}</p>}
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Ano"><input type="number" min="2026" step="1" required value={ano} onChange={(e) => setAno(e.target.value)} className="w-full rounded-xl border-2 border-black bg-white px-3 py-2.5 text-sm font-semibold" /></Field>
-        <Field label="Matéria"><select required value={materia} onChange={(e) => setMateria(e.target.value)} disabled={carregandoMaterias} className="w-full rounded-xl border-2 border-black bg-white px-3 py-2.5 text-sm font-semibold"><option value="">{carregandoMaterias ? "Carregando..." : "Selecione"}</option>{materias.map((item) => <option key={item.key} value={item.key}>{item.nome}</option>)}</select></Field>
-      </div>
-      <Field label="Nome do sincronismo"><input required value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Química 2027" className="w-full rounded-xl border-2 border-black bg-white px-3 py-2.5 text-sm font-semibold" /></Field>
-      <fieldset className="rounded-2xl border border-gray-200 bg-white p-4">
-        <legend className="px-1 text-[10px] font-black uppercase tracking-wider text-gray-600">Unidades que verão este sincronismo</legend>
-        <label className={`mb-2 flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-bold ${unidadesSelecionadas === null ? "border-amber-300 bg-amber-50" : "border-gray-200 bg-white"}`}>
-          <input type="checkbox" checked={unidadesSelecionadas === null} onChange={() => setUnidadesSelecionadas((atual) => atual === null ? [] : null)} className="accent-black" /> Todas as unidades
-        </label>
-        <div className="grid max-h-40 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
-          {unidades.map((unidade) => <label key={unidade} className="flex cursor-pointer items-center gap-2 rounded-xl border border-gray-200 bg-white p-3 text-xs font-semibold">
-            <input type="checkbox" checked={unidadesSelecionadas === null || unidadesSelecionadas.includes(unidade)} onChange={() => setUnidadesSelecionadas((atual) => { const base = atual === null ? [...unidades] : atual; return base.includes(unidade) ? base.filter((item) => item !== unidade) : [...base, unidade]; })} className="accent-black" />{unidade}
-          </label>)}
-        </div>
-      </fieldset>
-      <Field label="Planilha (.xlsx ou .xls)"><input required type="file" accept=".xlsx,.xls" onChange={lerArquivo} className="w-full rounded-xl border-2 border-black bg-white px-3 py-2.5 text-sm font-semibold" /></Field>
-      {!!guias.length && (
-        <div className="max-h-96 space-y-3 overflow-y-auto rounded-2xl border-2 border-black bg-gray-50 p-4">
-          <p className="text-xs font-black uppercase">Atribua um ou mais segmentos a cada guia</p>
-          {guias.map((guia, index) => (
-            <div key={`${guia.nome}-${index}`} className="rounded-xl border-2 border-black bg-white p-3">
-              <p className="mb-2 truncate text-sm font-bold" title={guia.nome}>{guia.nome}</p>
-              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-                {opcoesSegmento.map((segmento) => {
-                  const marcado = guia.segmentos.includes(segmento);
-                  return <label key={segmento} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-xs font-semibold ${marcado ? "border-black bg-yellow-100" : "border-gray-200 bg-white"}`}>
-                    <input type="checkbox" checked={marcado} onChange={() => setGuias((atuais) => atuais.map((item, i) => i === index ? { ...item, segmentos: marcado ? item.segmentos.filter((s) => s !== segmento) : [...item.segmentos, segmento] } : item))} className="accent-black" />
-                    <span>{segmento}</span>
-                  </label>;
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}      <button type="submit" disabled={salvando} className="w-full rounded-xl border-2 border-black bg-pensi-yellow px-4 py-3 text-xs font-black uppercase shadow-[3px_3px_0_#000] disabled:opacity-50">{salvando ? "Salvando..." : "Salvar sincronismo"}</button>
-    </form>
-  </Modal>;
+  return <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/50 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={onClose}>
+    <div className="max-h-[92dvh] w-full max-w-2xl overflow-hidden rounded-t-[28px] bg-white sm:rounded-[28px]" onClick={(event) => event.stopPropagation()}>
+      <header className="flex items-center gap-3 px-5 pb-4 pt-5 sm:px-7">
+        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-pensi-yellow"><BookOpen size={21} /></div>
+        <div className="min-w-0 flex-1"><h2 className="text-lg font-black">Novo sincronismo</h2><p className="text-xs text-gray-500">Cadastre uma ementa e escolha onde ela ficará disponível.</p></div>
+        <button type="button" onClick={onClose} className="rounded-full bg-[#f2f2f2] px-3 py-2 text-xs font-bold">Fechar</button>
+      </header>
+      <form onSubmit={salvar} className="max-h-[calc(92dvh-76px)] space-y-5 overflow-y-auto px-5 pb-6 sm:px-7">
+        {erro && <p role="alert" className="rounded-2xl bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700">{erro}</p>}
+        <section className="space-y-3 rounded-3xl bg-[#f8f8f8] p-4 sm:p-5">
+          <h3 className="text-xs font-black uppercase tracking-wide">Identificação</h3>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1 text-xs font-bold text-gray-600">Ano<input type="number" min="2026" step="1" required value={ano} onChange={(e) => setAno(e.target.value)} className={field} /></label>
+            <label className="space-y-1 text-xs font-bold text-gray-600">Matéria<select required value={materia} onChange={(e) => setMateria(e.target.value)} disabled={carregandoMaterias} className={field}><option value="">{carregandoMaterias ? "Carregando…" : "Selecione"}</option>{materias.map((item) => <option key={item.key} value={item.key}>{item.nome}</option>)}</select></label>
+          </div>
+          <label className="block space-y-1 text-xs font-bold text-gray-600">Nome do sincronismo<input required value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Química 2027" className={field} /></label>
+        </section>
+
+        <section className="space-y-3 rounded-3xl bg-[#f8f8f8] p-4 sm:p-5">
+          <div className="flex items-center gap-2"><MapPin size={17} /><h3 className="text-xs font-black uppercase tracking-wide">Unidades disponíveis</h3></div>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {[["todas", "Todas"], ["uma", "Somente uma"], ["selecionadas", "Escolher várias"], ["todasMenos", "Todas menos uma"]].map(([value, label]) => <label key={value} className={`flex cursor-pointer items-center gap-2 rounded-2xl px-3 py-3 text-xs font-bold ${modoUnidades === value ? "bg-pensi-yellow" : "bg-white"}`}><input type="radio" name="modo-unidades" checked={modoUnidades === value} onChange={() => setModoUnidades(value)} className="accent-black" />{label}</label>)}
+          </div>
+          {modoUnidades === "uma" && <select value={unidadeUnica} onChange={(e) => setUnidadeUnica(e.target.value)} className={field}><option value="">Selecione a unidade</option>{listaUnidades.map((u) => <option key={u} value={u}>{u}</option>)}</select>}
+          {modoUnidades === "todasMenos" && <select value={unidadeExcluida} onChange={(e) => setUnidadeExcluida(e.target.value)} className={field}><option value="">Unidade que ficará de fora</option>{listaUnidades.map((u) => <option key={u} value={u}>{u}</option>)}</select>}
+          {modoUnidades === "selecionadas" && <div className="grid max-h-40 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">{listaUnidades.map((unidade) => <label key={unidade} className="flex cursor-pointer items-center gap-2 rounded-xl bg-white px-3 py-2.5 text-xs font-semibold"><input type="checkbox" checked={unidadesSelecionadas.includes(unidade)} onChange={() => setUnidadesSelecionadas((atual) => atual.includes(unidade) ? atual.filter((item) => item !== unidade) : [...atual, unidade])} className="accent-black" />{unidade}</label>)}</div>}
+          {!listaUnidades.length && <p className="text-xs text-amber-800">Nenhuma unidade foi carregada. Confira a permissão de leitura da coleção unidades_db.</p>}
+        </section>
+
+        <label className="flex cursor-pointer items-center gap-3 rounded-3xl bg-[#f8f8f8] p-4"><span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white"><Upload size={18} /></span><span className="min-w-0 flex-1"><span className="block text-xs font-black uppercase">Planilha de planejamento</span><span className="block text-xs text-gray-500">Arquivo .xlsx ou .xls</span></span><input required type="file" accept=".xlsx,.xls" onChange={lerArquivo} className="w-40 text-[10px]" /></label>
+        {!!guias.length && <section className="space-y-3 rounded-3xl bg-[#f8f8f8] p-4 sm:p-5"><div className="flex items-center gap-2"><FileSpreadsheet size={17} /><h3 className="text-xs font-black uppercase">Atribua segmentos às guias</h3></div><div className="max-h-64 space-y-3 overflow-y-auto pr-1">{guias.map((guia, index) => <div key={`${guia.nome}-${index}`} className="rounded-2xl bg-white p-3"><p className="mb-2 truncate text-sm font-bold">{guia.nome}</p><div className="grid grid-cols-1 gap-1 sm:grid-cols-2">{opcoesSegmento.map((segmento) => { const marcado = guia.segmentos.includes(segmento); return <label key={segmento} className={`flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold ${marcado ? "bg-yellow-100" : "bg-[#f7f7f7]"}`}><input type="checkbox" checked={marcado} onChange={() => setGuias((atuais) => atuais.map((item, i) => i === index ? { ...item, segmentos: marcado ? item.segmentos.filter((s) => s !== segmento) : [...item.segmentos, segmento] } : item))} className="accent-black" />{segmento}</label>; })}</div></div>)}</div></section>}
+        <button type="submit" disabled={salvando} className="w-full rounded-2xl bg-pensi-yellow px-4 py-4 text-xs font-black uppercase disabled:opacity-50">{salvando ? "Salvando…" : "Salvar sincronismo"}</button>
+      </form>
+    </div>
+  </div>;
 }

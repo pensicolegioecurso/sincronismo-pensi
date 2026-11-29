@@ -3,14 +3,20 @@ import { useState, useMemo, useEffect } from "react";
 import { useAuth } from "../../hooks/useAuth";
 import { useCalendario } from "../../hooks/useCalendario";
 import { useMaterias } from "../../hooks/useMaterias";
+import { collection, onSnapshot } from "firebase/firestore";
+import { db } from "../../services/firebase";
+import { DISCIPLINAS_POR_ANO } from "../../utils/disciplinas";
+import { useTurmasDoProfessor, segmentosIguais } from "../../hooks/useTurmasDoProfessor";
 import {
   extrairSerieTurma,
   normalizarTurma,
   normalizarUnidade,
 } from "../../utils/turmas";
 import { obterTurmasAtivas } from "../../utils/turmasAtivas";
+import { obterDataAtual, obterLimiteDePendencias } from "../../config/dataAtual";
 
 import StartHeader from "./start/StartHeader";
+import StartCards from "./start/StartCards";
 import StartStats from "./start/StartStats";
 import { ChatModal } from "../../features/chat/components/ChatModal";
 import { useChatModal } from "../../features/chat/hooks/useChatModal";
@@ -44,13 +50,6 @@ function formatarDataLocal(data) {
   return `${ano}-${mes}-${dia}`;
 }
 
-function obterSabadoDaSemana(data) {
-  const sabado = new Date(data.getFullYear(), data.getMonth(), data.getDate());
-  sabado.setDate(sabado.getDate() + (6 - sabado.getDay()));
-  sabado.setHours(0, 0, 0, 0);
-  return sabado;
-}
-
 function pertenceAoPeriodo(data, filtroTempo, hoje) {
   if (filtroTempo === "hoje") return data.getTime() === hoje.getTime();
   if (filtroTempo === "mes") {
@@ -66,6 +65,7 @@ export default function StartTab({
   onDirects,
   onOpenProfile,
   onOpenTab,
+  onNavigate,
   atalhosInicio = [],
   atalhosPessoa = [],
   onOpenPerson,
@@ -78,10 +78,15 @@ export default function StartTab({
   const { isDiaLetivo, calendarios } = useCalendario();
   const chat = useChatModal();
 
+  useEffect(() => onSnapshot(collection(db, "sincronismos"), (snapshot) => {
+    setSincronismos(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })).filter((item) => item.ativo !== false));
+  }, (error) => console.error("Erro ao carregar sincronismos do professor:", error)), []);
+
   const [viewMode, setViewMode] = useState("materias");
   const [filtroUnidade, setFiltroUnidade] = useState("Todas");
   const [filtroTempo, setFiltroTempo] = useState("geral");
   const [busca, setBusca] = useState("");
+  const [sincronismos, setSincronismos] = useState([]);
 
   const [statsReais, setStatsReais] = useState({
     concluidas: 0,
@@ -94,6 +99,7 @@ export default function StartTab({
 
   // Turmas ativas, respeitando as unidades e turmas inativas.
   const turmasAtivasPorUnidade = useMemo(() => obterTurmasAtivas(user), [user]);
+  const turmasComSeriePorUnidade = useTurmasDoProfessor(user);
   const userTurmas = useMemo(() => Object.values(turmasAtivasPorUnidade).flat(), [turmasAtivasPorUnidade]);
 
   const userDisciplinas = useMemo(() => {
@@ -115,8 +121,9 @@ export default function StartTab({
     async function calcularStats() {
       setCarregandoStats(true);
       try {
-        const agora = new Date();
+        const agora = obterDataAtual();
         agora.setHours(0, 0, 0, 0);
+        const limitePendencias = obterLimiteDePendencias(agora);
 
         let dataCadastro = new Date(0);
         if (user.criadoEm) {
@@ -153,7 +160,7 @@ export default function StartTab({
           if (!dataObj) return false;
           if (dataObj < dataCadastro) return false;
           if (dataObj > agora) return false;
-          if (obterSabadoDaSemana(dataObj) > agora) return false;
+          if (diaStr > limitePendencias) return false;
           if (!pertenceAoPeriodo(dataObj, filtroTempo, agora)) return false;
 
           const existeTurmaComAula = unidadesTurmas.some(([unidade, turmas]) =>
@@ -221,8 +228,9 @@ export default function StartTab({
 
     async function calcularPorTurma() {
       try {
-        const agora = new Date();
+        const agora = obterDataAtual();
         agora.setHours(0, 0, 0, 0);
+        const limitePendencias = obterLimiteDePendencias(agora);
 
         let dataCadastro = new Date(0);
         if (user.criadoEm) {
@@ -257,7 +265,7 @@ export default function StartTab({
                   if (
                     dataObj >= dataCadastro &&
                     dataObj <= agora &&
-                    obterSabadoDaSemana(dataObj) <= agora &&
+                    diaStr <= limitePendencias &&
                     pertenceAoPeriodo(dataObj, filtroTempo, agora) &&
                     isDiaLetivo(dataObj, turma, serie, unidade)
                   ) {
@@ -320,8 +328,9 @@ export default function StartTab({
 
     async function calcularPorUnidade() {
       try {
-        const agora = new Date();
+        const agora = obterDataAtual();
         agora.setHours(0, 0, 0, 0);
+        const limitePendencias = obterLimiteDePendencias(agora);
 
         let dataCadastro = new Date(0);
         if (user.criadoEm) {
@@ -356,7 +365,7 @@ export default function StartTab({
                   if (
                     dataObj >= dataCadastro &&
                     dataObj <= agora &&
-                    obterSabadoDaSemana(dataObj) <= agora &&
+                    diaStr <= limitePendencias &&
                     pertenceAoPeriodo(dataObj, filtroTempo, agora) &&
                     isDiaLetivo(dataObj, turma, serie, unidade)
                   ) {
@@ -414,27 +423,55 @@ export default function StartTab({
   const minhasDisciplinas = useMemo(() => {
     if (!user) return [];
     const base = Object.fromEntries(materias.map((item) => [item.key, item]));
-    const lista = [];
+    const lista = new Map();
+    const unidadesDoProfessor = Object.entries(turmasComSeriePorUnidade);
 
-    userDisciplinas.forEach((key) => {
-      if (!base[key]) return;
-      const nome = base[key].nome;
-      Object.entries(turmasAtivasPorUnidade).forEach(([unidade, turmas]) => {
-        if (!turmas.length) return;
-        lista.push({ key, nome, ano: "2026", unidade, turmas });
+    sincronismos.forEach((sync) => {
+      const segmentos = sync.segmentos || [];
+      if (!segmentos.length) return;
+      unidadesDoProfessor.forEach(([unidade, turmas]) => {
+        const unidadeNormalizada = normalizarUnidade(unidade);
+        const unidadePermitida = sync.todasUnidades !== false || (sync.unidades || []).some((item) => normalizarUnidade(item) === unidadeNormalizada);
+        const unidadeExcluida = (sync.unidadesExcluidas || []).some((item) => normalizarUnidade(item) === unidadeNormalizada);
+        if (!unidadePermitida || unidadeExcluida) return;
+        const turmasCompativeis = turmas.filter((turma) => turma.serie && segmentos.some((segmento) => segmentosIguais(segmento, turma.serie)));
+        if (!turmasCompativeis.length) return;
+        const chave = `${sync.materia}:${sync.ano}:${unidadeNormalizada}`;
+        const anterior = lista.get(chave);
+        lista.set(chave, {
+          key: sync.materia,
+          nome: base[sync.materia]?.nome || sync.materiaNome || sync.materia,
+          ano: String(sync.ano),
+          unidade,
+          turmas: [...new Set([...(anterior?.turmas || []), ...turmasCompativeis.map((turma) => turma.nome)])],
+        });
       });
     });
 
-    return lista;
-  }, [user, userDisciplinas, turmasAtivasPorUnidade, materias]);
+    userDisciplinas.forEach((key) => {
+      if (!DISCIPLINAS_POR_ANO["2026"]?.[key] || !base[key]) return;
+      if (sincronismos.some((sync) => sync.materia === key && String(sync.ano) === "2026")) return;
+      unidadesDoProfessor.forEach(([unidade, turmas]) => {
+        if (turmas.length) lista.set(`${key}:2026:${normalizarUnidade(unidade)}`, { key, nome: base[key].nome, ano: "2026", unidade, turmas: turmas.map((turma) => turma.nome) });
+      });
+    });
+
+    return [...lista.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR") || Number(a.ano) - Number(b.ano) || a.unidade.localeCompare(b.unidade, "pt-BR"));
+  }, [user, userDisciplinas, turmasComSeriePorUnidade, materias, sincronismos]);
 
   const disciplinasFiltradas = useMemo(
     () =>
       minhasDisciplinas.filter(
-        (disciplina) => filtroUnidade === "Todas" || disciplina.unidade === filtroUnidade
+        (disciplina) => (filtroUnidade === "Todas" || disciplina.unidade === filtroUnidade)
+          && `${disciplina.nome} ${disciplina.ano} ${disciplina.unidade}`.toLocaleLowerCase("pt-BR").includes(busca.trim().toLocaleLowerCase("pt-BR"))
       ),
-    [minhasDisciplinas, filtroUnidade]
+    [minhasDisciplinas, filtroUnidade, busca]
   );
+
+  const cardsInicio = useMemo(() => disciplinasFiltradas.flatMap((disciplina) => {
+    if (viewMode === "turmas") return disciplina.turmas.map((turma) => ({ ...disciplina, id: `${disciplina.key}-${disciplina.ano}-${disciplina.unidade}-${turma}`, turma, nome: `${disciplina.nome} · ${disciplina.ano} · ${turma}` }));
+    return [{ ...disciplina, id: `${disciplina.key}-${disciplina.ano}-${disciplina.unidade}`, nome: `${disciplina.nome} · ${disciplina.ano}` }];
+  }), [disciplinasFiltradas, viewMode]);
 
   useEffect(() => {
     if (filtroUnidade !== "Todas" && !userUnidades.includes(filtroUnidade)) {
@@ -485,6 +522,10 @@ export default function StartTab({
           porTurma={statsPorTurma}
           porUnidade={statsPorUnidade}
         />
+
+        <div className="mt-7">
+          <StartCards viewMode={viewMode} cards={cardsInicio} userUnidadesCount={userUnidades.length} busca={busca} onNavigate={onNavigate} />
+        </div>
 
         <p className="mt-6 text-center text-sm text-gray-400">
           Toque no <b>+</b> para ver suas matérias, turmas e unidades.

@@ -7,6 +7,7 @@ const CARGOS_ATRIBUIVEIS = [
   { id: "diretor", label: "Diretor" },
   { id: "coordenador", label: "Coordenador" },
   { id: "nucleo", label: "Núcleo" },
+  { id: "regional", label: "Regional" },
   { id: "professor", label: "Professor" },
 ];
 
@@ -50,12 +51,6 @@ export default function PermissionsModal({ user, processando, onClose, onSave })
       }
     >
       <div className="space-y-4">
-        <div className="rounded-2xl border border-sky-100 bg-sky-50 p-3">
-          <p className="text-[11px] leading-relaxed text-sky-900">
-            O cargo <strong>Regional</strong> é definido apenas nas Configurações.
-          </p>
-        </div>
-
         <div>
           <div className="mb-2 flex items-center justify-between">
             <h3 className="text-[10px] font-black uppercase tracking-wide text-gray-500">
