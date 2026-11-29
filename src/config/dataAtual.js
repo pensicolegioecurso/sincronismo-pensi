@@ -1,5 +1,5 @@
 // Altere para true e edite DATA_TESTE para simular outra data nas telas e nos checks.
-export const USAR_DATA_TESTE = falseremo;
+export const USAR_DATA_TESTE = false;
 export const DATA_TESTE = "2026-11-29";
 
 export function obterDataAtual() {
