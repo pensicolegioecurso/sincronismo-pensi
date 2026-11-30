@@ -3,11 +3,7 @@ import { useState } from "react";
 import { useAuth } from "../hooks/useAuth";
 
 import {
-  verificarCPFPreCadastrado,
-  salvarUsuarioPublicoComCPF,
-  validarCPF,
   formatarCPF,
-  normalizarCPF,
 } from "../services/cpfService";
 
 import {
@@ -19,7 +15,7 @@ import {
 } from "lucide-react";
 
 export default function CadastroCPF({ onNavigate }) {
-  const { user, logout } = useAuth();
+  const { user, logout, vincularCPF } = useAuth();
 
   const [cpf, setCpf] = useState("");
   const [erro, setErro] = useState("");
@@ -34,24 +30,11 @@ export default function CadastroCPF({ onNavigate }) {
       return;
     }
 
-    const cpfNormalizado = normalizarCPF(cpf);
-
-    if (!validarCPF(cpfNormalizado)) {
-      setErro("Informe um CPF válido.");
-      return;
-    }
-
     setLoading(true);
 
     try {
-      // A consulta só ocorre depois da autenticação.
-      await verificarCPFPreCadastrado(cpfNormalizado);
-
-      // O perfil já existe. Agora vinculamos o CPF.
-      await salvarUsuarioPublicoComCPF(user.uid, {
-        cpf: cpfNormalizado,
-      });
-
+      const resultado = await vincularCPF(cpf);
+      if (!resultado.ok) throw new Error(resultado.message || "Não foi possível vincular o CPF.");
       onNavigate("home");
     } catch (error) {
       console.error("Erro ao vincular CPF:", error);

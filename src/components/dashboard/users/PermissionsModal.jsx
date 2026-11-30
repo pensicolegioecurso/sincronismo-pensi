@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ShieldCheck, Check } from "lucide-react";
 import ModalShell from "./ModalShell";
+import { useBottomSheetClose } from "../../../hooks/useBottomSheet";
 import { btnPrimary, btnSecondary, optionClass } from "./ui";
 
 const CARGOS_ATRIBUIVEIS = [
@@ -12,6 +13,7 @@ const CARGOS_ATRIBUIVEIS = [
 ];
 
 export default function PermissionsModal({ user, processando, onClose, onSave }) {
+  const closeSheet = useBottomSheetClose(onClose);
   const sanitizados = (user.cargos || []).filter((cargo) =>
     CARGOS_ATRIBUIVEIS.some((item) => item.id === cargo)
   );
@@ -20,11 +22,11 @@ export default function PermissionsModal({ user, processando, onClose, onSave })
     sanitizados.length ? sanitizados : ["professor"]
   );
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const naoEditaveis = (user.cargos || []).filter(
       (cargo) => !CARGOS_ATRIBUIVEIS.some((item) => item.id === cargo)
     );
-    onSave([...new Set([...naoEditaveis, ...cargosTemp])]);
+    if (await onSave([...new Set([...naoEditaveis, ...cargosTemp])])) closeSheet();
   };
 
   return (
@@ -33,10 +35,10 @@ export default function PermissionsModal({ user, processando, onClose, onSave })
       subtitle={user.nome}
       icon={ShieldCheck}
       maxWidth="max-w-md"
-      onClose={onClose}
+      onClose={closeSheet}
       footer={
         <div className="flex gap-2">
-          <button type="button" onClick={onClose} className={`${btnSecondary} flex-1`}>
+          <button type="button" onClick={closeSheet} className={`${btnSecondary} flex-1`}>
             Cancelar
           </button>
           <button

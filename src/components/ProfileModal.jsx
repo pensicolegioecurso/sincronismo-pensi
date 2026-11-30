@@ -9,10 +9,10 @@ import {
 } from "firebase/auth";
 import { auth } from "../services/firebase";
 import { useAuth } from "../hooks/useAuth";
-
-const PROFILE_DOTS = ["bg-[#F5B800]", "bg-[#D7E7FF]", "bg-[#F4D5E5]"];
+import { useBottomSheet } from "../hooks/useBottomSheet";
 
 export default function ProfileModal({ open, onClose }) {
+  const { closing, close } = useBottomSheet(onClose, 280, open);
   const { user, logout, atualizarUsername } = useAuth();
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
@@ -167,39 +167,23 @@ export default function ProfileModal({ open, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm animate-fade-in sm:p-5">
-      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-2xl">
-        <div className="shrink-0">
-          <div className="relative h-32 bg-gradient-to-br from-amber-300 via-yellow-400 to-orange-300 sm:h-40">
-            <div className="absolute inset-0 opacity-20" style={{ backgroundImage: "radial-gradient(circle at 1px 1px, #111 1px, transparent 0)", backgroundSize: "18px 18px" }} />
-            <div className="absolute left-5 top-4 flex items-center gap-1.5 rounded-full bg-white/80 px-3 py-1.5 backdrop-blur">
-              {PROFILE_DOTS.map((color, index) => <span key={index} className={`h-2.5 w-2.5 rounded-full border border-black/20 ${color}`} />)}
-              <span className="ml-1 text-[10px] font-black uppercase tracking-wider text-gray-700">Meu perfil</span>
-            </div>
-            <button type="button" onClick={onClose} aria-label="Fechar perfil" className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-gray-700 shadow-sm transition hover:bg-white"><X size={18} /></button>
-          </div>
-          <div className="px-5 pb-5 sm:px-8">
-            <div className="-mt-12 flex items-end justify-between gap-3 sm:-mt-14">
-              <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-full border-4 border-white bg-pensi-yellow text-3xl font-black text-black shadow-md sm:h-28 sm:w-28">{(user.nome || user.email || "?").charAt(0).toUpperCase()}</div>
-              <span className="mb-2 rounded-full bg-gray-100 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide text-gray-600">Perfil pessoal</span>
-            </div>
-            <div className="mt-3 min-w-0">
-              <h3 className="truncate text-2xl font-black tracking-tight text-gray-900">{user.nome || "Meu perfil"}</h3>
-              <p className="mt-0.5 truncate text-sm font-medium text-gray-500">@{user.username || "defina_seu_usuario"}</p>
-              <p className="mt-3 flex items-center gap-2 text-xs text-gray-500"><Mail size={14} />{user.email}</p>
-            </div>
-          </div>
-        </div>
+    <div className={`bottom-sheet-backdrop fixed inset-0 z-[120] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
+      <div className={`bottom-sheet-panel flex max-h-[94dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`} onClick={(event) => event.stopPropagation()}>
+        <header className="flex shrink-0 items-center gap-4 border-b border-gray-100 px-5 py-5 sm:px-8">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-black text-base font-semibold text-white">{(user.nome || user.email || "?").charAt(0).toUpperCase()}</div>
+          <div className="min-w-0 flex-1"><h3 className="truncate text-base font-semibold text-gray-950">{user.nome || "Meu perfil"}</h3><p className="mt-0.5 truncate text-sm text-gray-500">@{user.username || "defina_seu_usuario"}</p><p className="mt-1 flex items-center gap-2 truncate text-xs text-gray-500"><Mail size={13} />{user.email}</p></div>
+          <button type="button" onClick={close} aria-label="Fechar perfil" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100 hover:text-gray-950"><X size={18} /></button>
+        </header>
 
-        <div className="flex-1 space-y-5 overflow-y-auto border-t border-gray-100 bg-gray-50/70 p-4 sm:p-7">
+        <div className="flex-1 space-y-5 overflow-y-auto bg-gray-50/60 p-4 sm:p-7">
           {erro && (
-            <div className="flex items-start gap-2 p-2 bg-red-100 border-2 border-red-400 rounded-md">
+            <div className="flex items-start gap-2 rounded-xl bg-rose-50 p-3">
               <AlertCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
               <p className="text-[10px] font-bold text-red-700">{erro}</p>
             </div>
           )}
           {sucesso && (
-            <div className="flex items-start gap-2 p-2 bg-green-100 border-2 border-green-400 rounded-md">
+            <div className="flex items-start gap-2 rounded-xl bg-emerald-50 p-3">
               <CheckCircle2 className="w-4 h-4 text-green-700 shrink-0 mt-0.5" />
               <p className="text-[10px] font-bold text-green-700">{sucesso}</p>
             </div>
@@ -399,7 +383,7 @@ export default function ProfileModal({ open, onClose }) {
 
           {/* Logout */}
           <div className="pt-3 border-t-2 border-dashed border-gray-200">
-            <button onClick={() => { onClose(); logout(); }}
+            <button onClick={() => { close(); window.setTimeout(logout, 300); }}
               className="w-full flex items-center justify-center gap-2 py-2 bg-red-100 text-red-700 border-2 border-black rounded-md text-[10px] font-black uppercase tracking-wider shadow-[2px_2px_0px_#000] hover:bg-red-200 hover:shadow-none hover:translate-x-[2px] hover:translate-y-[2px] transition-all">
               <LogOut className="w-3.5 h-3.5" /> Sair da conta
             </button>

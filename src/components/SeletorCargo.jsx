@@ -1,6 +1,15 @@
+import { useState } from "react";
 import { Shield, GraduationCap, Building2, UserCog } from "lucide-react";
 
 export default function SeletorCargo({ cargos, onSelect }) {
+  const [closing, setClosing] = useState(false);
+  const [cargoSelecionado, setCargoSelecionado] = useState(null);
+  const selecionar = (cargo) => {
+    if (closing) return;
+    setCargoSelecionado(cargo);
+    setClosing(true);
+    window.setTimeout(() => onSelect(cargo), 280);
+  };
   const obterIcone = (cargo) => {
     switch (cargo) {
       case "admin":
@@ -32,9 +41,9 @@ export default function SeletorCargo({ cargos, onSelect }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in">
+    <div className={`bottom-sheet-backdrop fixed inset-0 z-[9999] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`}>
       
-      <div className="relative z-10 w-full max-w-[460px] bg-white border border-gray-100 rounded-[32px] shadow-[0_30px_60px_-15px_rgba(0,0,0,0.1)] px-8 py-8 sm:px-10 sm:py-10">
+      <div className={`bottom-sheet-panel relative z-10 max-h-[94dvh] w-full max-w-xl overflow-y-auto rounded-t-[28px] border border-gray-100 bg-white px-6 py-7 pb-[max(28px,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,0.12)] sm:px-10 sm:py-9 ${closing ? "is-closing" : ""}`}>
         
         {/* Bolinhas de navegador */}
         <div className="absolute top-5 left-7 flex items-center gap-2" aria-hidden="true">
@@ -61,8 +70,10 @@ export default function SeletorCargo({ cargos, onSelect }) {
             return (
               <button
                 key={cargo}
-                onClick={() => onSelect(cargo)}
-                className="group flex items-center justify-between w-full p-4 bg-gray-50 hover:bg-white border border-gray-200 hover:border-pensi-yellow rounded-2xl transition-colors duration-200 text-left cursor-pointer"
+                onClick={() => selecionar(cargo)}
+                disabled={closing}
+                aria-pressed={cargoSelecionado === cargo}
+                className={`group flex items-center justify-between w-full p-4 border rounded-2xl transition-colors duration-200 text-left cursor-pointer ${cargoSelecionado === cargo ? "border-amber-300 bg-amber-50" : "border-gray-200 bg-gray-50 hover:bg-white hover:border-gray-300"}`}
               >
                 <div className="flex items-center gap-3">
                   <Icon className="w-6 h-6 text-[#111111] shrink-0" strokeWidth={2.5} />

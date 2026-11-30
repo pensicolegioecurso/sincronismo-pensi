@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { COLUNAS_DIAS, extrairAulas, resolverReferencia, pad2, extrairCapitulos } from "../../utils/formatters";
 import { gerarIdCheck } from "../../services/firestoreChecks";
 import { X, CheckCircle2, MessageSquare, AlertCircle, Lock, CalendarX } from "lucide-react";
+import { useBottomSheet } from "../../hooks/useBottomSheet";
+import { informarUsuario } from "../ConfirmSheetProvider";
 
 export default function CalendarDetailPanel({
   semData, diaIdx, currentModelo, currentAulas, currentCaps, currentSemanas,
@@ -18,6 +20,7 @@ export default function CalendarDetailPanel({
   const [obsAula, setObsAula] = useState("");
   const [erroModal, setErroModal] = useState("");
   const [itensVisiveis, setItensVisiveis] = useState(12);
+  const { closing, close: fecharModal } = useBottomSheet(() => { setModalAberto(false); setTipoAcao(null); setAulaSelecionada(null); setErroModal(""); }, 280, modalAberto);
 
   useEffect(() => setItensVisiveis(12), [semData, diaIdx]);
 
@@ -66,13 +69,11 @@ export default function CalendarDetailPanel({
   };
 
   const abrirModal = (tipo, aulaKey) => {
-    if (diaBloqueado) { alert("Não é possível registrar ações em um dia com exceção no calendário."); return; }
-    if (!podeRegistrarChecks) { alert("Não existem turmas ativas nesta unidade. Você pode visualizar o calendário, mas não pode registrar checks."); return; }
-    if (jaTemCheck(aulaKey)) { alert("Ação bloqueada: Esta aula já foi registrada!"); return; }
+    if (diaBloqueado) { informarUsuario("Não é possível registrar ações em um dia com exceção no calendário."); return; }
+    if (!podeRegistrarChecks) { informarUsuario("Não existem turmas ativas nesta unidade. Você pode visualizar o calendário, mas não pode registrar checks."); return; }
+    if (jaTemCheck(aulaKey)) { informarUsuario("Ação bloqueada: Esta aula já foi registrada!"); return; }
     setAulaSelecionada(aulaKey); setTipoAcao(tipo); setModalAberto(true); setErroModal(""); setTextoJustificativa(""); setObsAula(""); setAplicarTodasTurmas(true);
   };
-
-  const fecharModal = () => { setModalAberto(false); setTipoAcao(null); setAulaSelecionada(null); setErroModal(""); };
 
   const handleConfirmarAcao = () => {
     setErroModal("");
@@ -149,8 +150,8 @@ export default function CalendarDetailPanel({
   };
 
   const modalContent = (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in">
-      <div className="bg-white rounded-[32px] shadow-2xl w-full max-w-md overflow-hidden animate-scale-in">
+    <div className={`bottom-sheet-backdrop fixed inset-0 z-[9999] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`} onClick={(event) => { if (event.target === event.currentTarget) fecharModal(); }}>
+      <div className={`bottom-sheet-panel max-h-[94dvh] w-full max-w-xl overflow-y-auto rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`}>
         <div className="flex items-center justify-between p-6 border-b border-gray-100">
           <div className="flex items-center gap-3">
             {tipoAcao === "aula" ? <CheckCircle2 className="w-6 h-6 text-green-600" /> : <AlertCircle className="w-6 h-6 text-amber-500" />}

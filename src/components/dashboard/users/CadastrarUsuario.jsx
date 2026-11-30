@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertCircle, UserRound, FileSpreadsheet, CreditCard, UserPlus } from "lucide-react";
 
 import ModalShell from "./ModalShell";
+import { useBottomSheetClose } from "../../../hooks/useBottomSheet";
 import ManualForm from "./ManualForm";
 import CsvImport from "./CsvImport";
 import CpfOnlyForm from "./CpfOnlyForm";
@@ -13,6 +14,7 @@ const ABAS = [
 ];
 
 export default function CadastrarUsuario({ onClose, onSuccess, perfilAtivo, unidadesEscopo }) {
+  const closeSheet = useBottomSheetClose(onClose);
   const [abaAtiva, setAbaAtiva] = useState("cpf");
   const [erro, setErro] = useState("");
   const cargos = [...(perfilAtivo?.cargos || []), perfilAtivo?.cargo].filter(Boolean).map((cargo) => String(cargo).toLowerCase());
@@ -35,7 +37,7 @@ export default function CadastrarUsuario({ onClose, onSuccess, perfilAtivo, unid
       subtitle="Novo acesso ao sistema Pensi"
       icon={UserPlus}
       maxWidth="max-w-2xl"
-      onClose={onClose}
+      onClose={closeSheet}
     >
       <div className="mb-5 flex rounded-full bg-gray-100 p-1">
         {abasVisiveis.map(({ id, label, icon: Icon }) => (
@@ -60,11 +62,11 @@ export default function CadastrarUsuario({ onClose, onSuccess, perfilAtivo, unid
         </div>
       )}
 
-      {abaAtiva === "cpf" && <CpfOnlyForm onClose={onClose} onSuccess={onSuccess} setErro={setErro} />}
+      {abaAtiva === "cpf" && <CpfOnlyForm onClose={closeSheet} onSuccess={onSuccess} setErro={setErro} />}
 
       {abaAtiva === "manual" && (
         <ManualForm
-          onClose={onClose}
+          onClose={closeSheet}
           onSuccess={onSuccess}
           perfilAtivo={perfilAtivo}
           unidadesEscopo={unidadesEscopo}
@@ -72,7 +74,7 @@ export default function CadastrarUsuario({ onClose, onSuccess, perfilAtivo, unid
         />
       )}
 
-      {abaAtiva === "planilha" && <CsvImport onClose={onClose} onSuccess={onSuccess} setErro={setErro} perfilAtivo={perfilAtivo} unidadesEscopo={unidadesEscopo} />}
+      {abaAtiva === "planilha" && <CsvImport onClose={closeSheet} onSuccess={onSuccess} setErro={setErro} perfilAtivo={perfilAtivo} unidadesEscopo={unidadesEscopo} />}
     </ModalShell>
   );
 }

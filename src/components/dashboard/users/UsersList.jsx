@@ -57,6 +57,8 @@ export default function UsersList({
   onOpenProfile,
   onOpenSubjects,
   onDelete,
+  onUnlock,
+  onUnlockLogin,
 }) {
   const grupos = useMemo(() => {
     const mapa = new Map();
@@ -124,6 +126,8 @@ export default function UsersList({
                 onOpenProfile={() => onOpenProfile(user)}
                 onOpenSubjects={onOpenSubjects ? () => onOpenSubjects(user) : undefined}
                 onDelete={() => onDelete(user)}
+                onUnlock={onUnlock ? () => onUnlock(user) : undefined}
+                onUnlockLogin={onUnlockLogin ? () => onUnlockLogin(user) : undefined}
               />
             ))}
           </div>

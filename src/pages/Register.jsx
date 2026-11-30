@@ -7,18 +7,13 @@ import { validarEmailInstitucional } from "../utils/validators";
 
 import { signInWithPopup, GoogleAuthProvider, signOut } from "firebase/auth";
 import { auth } from "../services/firebase";
+import { doc, getDoc } from "firebase/firestore";
+import { db } from "../services/firebase";
 
-import {
-  verificarCPFPreCadastrado,
-  salvarUsuarioPublicoComCPF,
-  validarCPF,
-  formatarCPF,
-  normalizarCPF,
-} from "../services/cpfService";
 
 import {
   Mail, Lock, User, ArrowRight, Eye, EyeOff, BookOpen, MapPin, Users,
-  ShieldCheck, CheckCircle2, GraduationCap, CreditCard,
+  ShieldCheck, CheckCircle2, GraduationCap,
 } from "lucide-react";
 
 import AuthBackButton from "../components/auth/AuthBackButton";
@@ -34,9 +29,6 @@ import RegisterCountBadge from "../components/register/RegisterCountBadge";
 import RegisterGoogleBanner from "../components/register/RegisterGoogleBanner";
 
 const DOMINIO_PERMITIDO = import.meta.env.VITE_DOMINIO_PERMITIDO || "@pensi.com.br";
-
-const inputCPFClass =
-  "w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-[#111111] outline-none transition-all placeholder:text-gray-400 focus:border-pensi-yellow focus:ring-4 focus:ring-pensi-yellow/20";
 
 function traduzirErro(error, padrao) {
   if (error?.code === "permission-denied") {
@@ -56,7 +48,6 @@ export default function Register({ onNavigate }) {
 
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
-  const [cpf, setCpf] = useState("");
   const [senha, setSenha] = useState("");
   const [senha2, setSenha2] = useState("");
   const [mostrarSenha, setMostrarSenha] = useState(false);
@@ -183,18 +174,9 @@ export default function Register({ onNavigate }) {
     return `Turmas — ${parAtual?.unidade || ""}`;
   })();
 
-  const validarCPFParaContinuar = async () => {
-    const cpfNormalizado = normalizarCPF(cpf);
-    if (!validarCPF(cpfNormalizado)) throw new Error("Informe um CPF válido.");
-    await verificarCPFPreCadastrado(cpfNormalizado);
-    return cpfNormalizado;
-  };
-
   const avancar = async () => {
     setErro("");
     if (baseStep === 1) {
-      if (!cpf.trim()) { setErro("Informe seu CPF."); return; }
-      if (!validarCPF(cpf)) { setErro("Informe um CPF válido."); return; }
       if (!googleUser) {
         if (!nome.trim() || !email.trim() || !senha || !senha2) { setErro("Preencha todos os campos."); return; }
         if (!validarEmailInstitucional(email.trim())) { setErro("E-mail institucional inválido. Use @pensi.com.br."); return; }
@@ -204,15 +186,7 @@ export default function Register({ onNavigate }) {
         setBaseStep(2);
         return;
       }
-      setLoading(true);
-      try {
-        await validarCPFParaContinuar();
-        setBaseStep(2);
-      } catch (error) {
-        setErro(traduzirErro(error, "Não foi possível validar seu CPF."));
-      } finally {
-        setLoading(false);
-      }
+      setBaseStep(2);
       return;
     }
     if (baseStep === 2) {
@@ -270,43 +244,23 @@ export default function Register({ onNavigate }) {
       .map(([unidade, turmas]) => `${unidade}: ${turmas.join(", ")}`)
       .join(" | ");
     if (!turmasString) { setErro("Selecione ao menos uma turma."); return; }
-    const cpfNormalizado = normalizarCPF(cpf);
-    if (!validarCPF(cpfNormalizado)) { setErro("Informe um CPF válido."); return; }
     setLoading(true);
     try {
       const payload = {
         nome: nome.trim() || googleUser?.displayName || "",
         email: (googleUser?.email || email).trim().toLowerCase(),
-        cpf: cpfNormalizado,
         disciplinas,
         unidade: unidades.join(","),
         series: [...todasSeries].join(","),
         turmas: turmasString,
       };
       if (googleUser) {
-        const uid = googleUser.uid || auth.currentUser?.uid;
-        if (!uid) throw new Error("Não foi possível identificar sua conta Google. Entre novamente.");
-        await verificarCPFPreCadastrado(cpfNormalizado);
         const res = await atualizarPerfil(payload);
         if (!res?.ok) throw new Error(res?.message || "Não foi possível salvar os dados.");
-        await salvarUsuarioPublicoComCPF(uid, payload);
         onNavigate("home");
       } else {
         const res = await register({ ...payload, senha });
         if (!res?.ok) throw new Error(res?.message || "Não foi possível criar a conta.");
-        const uid = res.uid || res.user?.uid || auth.currentUser?.uid;
-        if (!uid) throw new Error("A conta foi criada, mas não foi possível identificar o usuário para vincular o CPF. Entre em contato com a administração.");
-        try {
-          await verificarCPFPreCadastrado(cpfNormalizado);
-          await salvarUsuarioPublicoComCPF(uid, payload);
-        } catch (cpfError) {
-          try {
-            if (auth.currentUser) await auth.currentUser.delete();
-          } catch (_) {
-            try { await signOut(auth); } catch (__) { /* ignora */ }
-          }
-          throw cpfError;
-        }
         onNavigate("home");
       }
     } catch (error) {
@@ -324,10 +278,6 @@ export default function Register({ onNavigate }) {
 
   const handleGoogleLogin = async () => {
     setErro("");
-    if (!cpf.trim() || !validarCPF(cpf)) {
-      setErro("Informe um CPF válido antes de continuar com o Google.");
-      return;
-    }
     setGoogleLoading(true);
     try {
       const provider = new GoogleAuthProvider();
@@ -338,12 +288,9 @@ export default function Register({ onNavigate }) {
         setErro(`Acesso negado. Use um e-mail ${DOMINIO_PERMITIDO}.`);
         return;
       }
-      try {
-        await validarCPFParaContinuar();
-      } catch (cpfError) {
-        await signOut(auth);
-        setGoogleUser(null);
-        setErro(traduzirErro(cpfError, "Não foi possível validar seu CPF."));
+      const perfilExistente = await getDoc(doc(db, "users", gUser.uid));
+      if (perfilExistente.exists() && perfilExistente.data().perfilIncompleto !== true && perfilExistente.data().cpfVinculado === true) {
+        onNavigate("home");
         return;
       }
       setGoogleUser(gUser);
@@ -437,29 +384,6 @@ export default function Register({ onNavigate }) {
             <form onSubmit={handleFormSubmit} className="space-y-4">
               {baseStep === 1 && (
                 <div className="space-y-4">
-                  <div>
-                    <label htmlFor="register-cpf" className="mb-2 block text-[11px] font-bold text-[#111111] uppercase tracking-wide">
-                      CPF *
-                    </label>
-                    <div className="relative">
-                      <CreditCard className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-                      <input
-                        id="register-cpf"
-                        type="text"
-                        value={cpf}
-                        onChange={(e) => { setCpf(formatarCPF(e.target.value)); setErro(""); }}
-                        placeholder="000.000.000-00"
-                        inputMode="numeric"
-                        autoComplete="off"
-                        maxLength={14}
-                        className={`${inputCPFClass} pl-11`}
-                      />
-                    </div>
-                    <p className="mt-2 text-[11px] text-gray-500 font-medium">
-                      Seu CPF precisa estar previamente cadastrado pela administração do Pensi.
-                    </p>
-                  </div>
-
                   {!googleUser && (
                     <>
                       <AuthFormField id="register-nome" label="Nome completo" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Seu nome" icon={User} />

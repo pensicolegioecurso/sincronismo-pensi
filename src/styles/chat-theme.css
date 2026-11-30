@@ -340,11 +340,17 @@
 .chat-send:disabled { opacity: .48; }
 .chat-typing span { background: #ca8a04; }
 @media (max-width: 640px) {
-  .chat-modal-overlay { padding: 0; }
+  .chat-modal-overlay { padding: 0; align-items: flex-end; justify-content: center; }
   .chat-modal-panel {
     width: 100vw;
-    height: 100dvh;
-    border: 0;
-    border-radius: 0;
+    height: 94dvh;
+    border: 1px solid rgba(255, 255, 255, 0.78);
+    border-bottom: 0;
+    border-radius: 28px 28px 0 0;
   }
 }
+
+.chat-modal-overlay { align-items: flex-end; justify-content: center; padding: 0; }
+.chat-modal-panel { width: min(1100px, 100%); height: min(94dvh, 900px); border-radius: 28px 28px 0 0; border-bottom: 0; animation: sheet-panel-in 280ms cubic-bezier(.22,.8,.24,1) both; }
+.chat-modal-overlay.is-closing { animation: sheet-backdrop-out 240ms ease-in both; }
+.chat-modal-panel.is-closing { animation: sheet-panel-out 240ms cubic-bezier(.55,.06,.68,.19) both; }

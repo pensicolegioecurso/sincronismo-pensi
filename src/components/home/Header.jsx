@@ -135,35 +135,35 @@ export default function Header({ onReports, onAdmin, onProfile }) {
 
       {/* Menu mobile */}
       <div
-        className={`md:hidden fixed inset-0 bg-white z-40 transition-all duration-300 flex flex-col items-center justify-center gap-9 ${
+        className={`md:hidden fixed inset-x-0 bottom-0 z-40 flex max-h-[82dvh] flex-col items-stretch gap-2 overflow-y-auto rounded-t-[28px] border border-gray-100 bg-white px-6 pb-[max(24px,env(safe-area-inset-bottom))] pt-8 shadow-[0_-12px_40px_rgba(0,0,0,0.12)] transition-transform duration-300 ${
           menuOpen
-            ? "opacity-100 pointer-events-auto"
-            : "opacity-0 pointer-events-none"
+            ? "translate-y-0 pointer-events-auto"
+            : "translate-y-full pointer-events-none"
         }`}
       >
         {!user ? (
           <>
             <button
               onClick={() => scrollToSection("acesso-rapido")}
-              className="text-2xl font-black text-black hover:text-pensi-dark transition"
+              className="rounded-xl px-4 py-3 text-left text-base font-semibold text-gray-900 transition hover:bg-gray-50"
             >
               Sincronismos
             </button>
             <button
               onClick={() => scrollToSection("faq")}
-              className="text-2xl font-black text-black hover:text-pensi-dark transition"
+              className="rounded-xl px-4 py-3 text-left text-base font-semibold text-gray-900 transition hover:bg-gray-50"
             >
               Dúvidas
             </button>
             <button
               onClick={() => scrollToSection("como-funciona")}
-              className="text-2xl font-black text-black hover:text-pensi-dark transition"
+              className="rounded-xl px-4 py-3 text-left text-base font-semibold text-gray-900 transition hover:bg-gray-50"
             >
               Como funciona
             </button>
             <button
               onClick={() => scrollToSection("app-download")}
-              className="mt-4 px-9 py-4 rounded-full bg-black text-white font-bold text-lg"
+              className="mt-3 rounded-xl bg-pensi-yellow px-5 py-3 text-left text-sm font-semibold text-gray-950"
             >
               Baixar Aplicativo
             </button>
@@ -175,7 +175,7 @@ export default function Header({ onReports, onAdmin, onProfile }) {
                 setMenuOpen(false);
                 onReports();
               }}
-              className="text-2xl font-black text-black"
+              className="rounded-xl px-4 py-3 text-left text-base font-semibold text-gray-900 transition hover:bg-gray-50"
             >
               Relatórios
             </button>
@@ -185,7 +185,7 @@ export default function Header({ onReports, onAdmin, onProfile }) {
                   setMenuOpen(false);
                   onAdmin();
                 }}
-                className="text-2xl font-black text-black"
+                className="rounded-xl px-4 py-3 text-left text-base font-semibold text-gray-900 transition hover:bg-gray-50"
               >
                 Painel Admin
               </button>
@@ -195,7 +195,7 @@ export default function Header({ onReports, onAdmin, onProfile }) {
                 setMenuOpen(false);
                 onProfile();
               }}
-              className="text-2xl font-black text-black"
+              className="rounded-xl px-4 py-3 text-left text-base font-semibold text-gray-900 transition hover:bg-gray-50"
             >
               Meu Perfil
             </button>

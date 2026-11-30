@@ -1,36 +1,27 @@
 
 import { X, Mail, MapPin, UserRound, MessageCircle, Star } from "lucide-react";
 
-const DOTS = ["bg-[#F5B800]", "bg-[#D7E7FF]", "bg-[#F4D5E5]"];
-
 export default function ProfileHeader({ user, onClose, onDirectMessage, onAddShortcut }) {
   return (
-    <header className="border-b-2 border-black bg-white px-5 pb-4 pt-4">
-      <div className="mb-4 flex items-center gap-1.5">
-        {DOTS.map((color, index) => (
-          <span
-            key={index}
-            className={`h-3 w-3 rounded-full border border-black/30 ${color}`}
-          />
-        ))}
-
+    <header className="border-b border-gray-100 bg-white px-5 py-4">
+      <div className="flex items-center">
         <button
           type="button"
           onClick={onClose}
           aria-label="Fechar perfil"
-          className="ml-auto flex h-8 w-8 items-center justify-center rounded-lg border border-gray-300 text-gray-600 transition hover:border-black hover:bg-pensi-yellow hover:text-black"
+          className="ml-auto flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100 hover:text-gray-950"
         >
           <X size={17} />
         </button>
       </div>
 
       <div className="flex items-center gap-3">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-black bg-pensi-yellow shadow-[2px_2px_0px_#000]">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-700">
           <UserRound size={21} />
         </div>
 
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-lg font-black uppercase leading-tight tracking-tight text-black">
+          <h2 className="truncate text-base font-semibold leading-tight tracking-tight text-gray-950">
             {user?.nome || "Professor"}
           </h2>
 
@@ -47,7 +38,7 @@ export default function ProfileHeader({ user, onClose, onDirectMessage, onAddSho
           </div>
         </div>
         {onDirectMessage && (
-          <button type="button" onClick={() => onDirectMessage(user)} className="flex shrink-0 items-center gap-2 rounded-full bg-black px-3 py-2 text-xs font-bold text-white hover:bg-gray-800">
+          <button type="button" onClick={() => onDirectMessage(user)} className="flex shrink-0 items-center gap-2 rounded-lg bg-pensi-yellow px-3 py-2 text-xs font-semibold text-gray-950 transition hover:brightness-95">
             <MessageCircle size={15} /> Direct
           </button>
         )}

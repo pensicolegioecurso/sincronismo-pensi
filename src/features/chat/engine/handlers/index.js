@@ -156,8 +156,7 @@ export function totalChecks({ ctx }) {
 export function checksJustificados({ ctx }) {
   const j = ctx.checks.filter(
     (c) =>
-      normalizar(c.status) === "justificado" ||
-      normalizar(c.tipo) === "justificativa"
+      normalizar(c.tipo) === "justificativa" && normalizar(c.decisaoJustificativa) === "aprovada"
   );
   if (!j.length) return { text: "Nenhum check justificado." };
   return {
@@ -175,7 +174,9 @@ export function checksJustificados({ ctx }) {
 }
 
 const checkEhJustificado = (check) =>
-  normalizar(check.status) === "justificado" || normalizar(check.tipo) === "justificativa";
+  normalizar(check.tipo) === "justificativa"
+    ? normalizar(check.decisaoJustificativa) === "aprovada"
+    : normalizar(check.status) === "justificado";
 const checkEhPendente = (check) => normalizar(check.status) === "pendente";
 const checkEhConcluido = (check) =>
   !checkEhJustificado(check) && !checkEhPendente(check) &&

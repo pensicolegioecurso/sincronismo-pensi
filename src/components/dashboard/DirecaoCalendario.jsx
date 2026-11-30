@@ -25,6 +25,7 @@ import { db, auth } from "../../services/firebase";
 import { useAuth } from "../../hooks/useAuth";
 import { useTurmas } from "../../hooks/useTurmas";
 import CalendarExceptionsModal from "./config/CalendarExceptionsModal";
+import { confirmarAcao } from "../ConfirmSheetProvider";
 
 const SERIES_DISPONIVEIS = [
   "Infantil 2", "Infantil 3", "Infantil 4", "Infantil 5",
@@ -400,7 +401,7 @@ export default function DirecaoCalendario({ perfilAtivo }) {
   // ==========================================
 
   const removerExcecao = async (id) => {
-    if (!window.confirm("Remover esta exceção?")) return;
+    if (!(await confirmarAcao({ title: "Remover exceção?", message: "Remover esta exceção?", danger: true, confirmLabel: "Remover" }))) return;
 
     setErro("");
 

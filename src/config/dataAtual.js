@@ -1,10 +1,9 @@
-// Altere para true e edite DATA_TESTE para simular outra data nas telas e nos checks.
 export const USAR_DATA_TESTE = false;
-export const DATA_TESTE = "2026-11-29";
+export const DATA_TESTE = "2027-11-29";
 
 export function obterDataAtual() {
   const agoraReal = new Date();
-  if (!USAR_DATA_TESTE) return agoraReal;
+  if (USAR_DATA_TESTE !== true) return agoraReal;
 
   const correspondencia = String(DATA_TESTE).match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!correspondencia) return agoraReal;

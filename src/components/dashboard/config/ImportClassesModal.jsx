@@ -6,13 +6,14 @@ export default function ImportClassesModal({
   fileInputRef,
   handleFileUpload,
   csvErros,
+  csvIgnoradas = [],
   csvData,
   confirmarImportacao,
   salvando,
   buttonClass,
 }) {
   return (
-    <Modal titulo="Importar turmas por CSV" tamanho="max-w-2xl" onClose={onClose}>
+    <Modal titulo="Importar turmas por planilha" tamanho="max-w-2xl" onClose={onClose}>
       <div className="space-y-4 p-5">
         <div className="rounded-xl border-2 border-yellow-500 bg-yellow-50 p-4">
           <p className="mb-2 flex items-center gap-2 text-xs font-black uppercase text-yellow-900">
@@ -20,17 +21,17 @@ export default function ImportClassesModal({
             Estrutura do arquivo
           </p>
           <p className="text-xs text-yellow-900">
-            O CSV deve conter as colunas nesta ordem:
+            Excel (.xlsx ou .xls) com Unidade, Série, Turno e uma coluna Nome da Turma para cada turma.
           </p>
           <p className="mt-2 text-xs font-black text-yellow-900">
-            Unidade, Série, Turno, Nome da Turma
+            Unidade | Série | Turno | Nome da Turma | Nome da Turma...
           </p>
         </div>
 
         <input
           ref={fileInputRef}
           type="file"
-          accept=".csv"
+          accept=".xlsx,.xls"
           onChange={handleFileUpload}
           className="hidden"
         />
@@ -40,8 +41,10 @@ export default function ImportClassesModal({
           className={`${buttonClass} w-full bg-blue-200`}
         >
           <Upload size={15} />
-          Selecionar arquivo CSV
+          Selecionar arquivo Excel
         </button>
+
+        {!!csvIgnoradas.length && <div className="rounded-xl border border-amber-300 bg-amber-50 p-3"><p className="mb-1 text-xs font-black text-amber-900">Linhas ignoradas e avisos da planilha ({csvIgnoradas.length})</p><div className="max-h-28 overflow-y-auto">{csvIgnoradas.map((item, i) => <p key={i} className="text-xs text-amber-800">{item}</p>)}</div></div>}
 
         {csvErros.length > 0 && (
           <div className="rounded-xl border-2 border-red-400 bg-red-50 p-3">

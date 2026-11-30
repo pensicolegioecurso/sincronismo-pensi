@@ -14,6 +14,7 @@ import CalendarGrid from "../components/calendar/CalendarGrid";
 import CalendarDetailPanel from "../components/calendar/CalendarDetailPanel";
 import { extrairSerieTurma, normalizarTurma, normalizarUnidade, segmentoCorrespondeATurma } from "../utils/turmas";
 import { segmentosIguais, useTurmasDoProfessor } from "../hooks/useTurmasDoProfessor";
+import { informarUsuario } from "../components/ConfirmSheetProvider";
 
 function normalizar(s) {
   return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/\s+/g, " ");
@@ -191,9 +192,9 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
 
   async function handleCheck({ semanaIdx, diaNome, aulaIndex, tipo, justificativa, observacao, turmasParaAplicar }) {
     if (!user) return;
-    if (!unidadeAtiva) { alert("Não foi possível identificar a unidade desta turma."); return; }
+    if (!unidadeAtiva) { informarUsuario("Não foi possível identificar a unidade desta turma."); return; }
     const turmasValidas = (turmasParaAplicar || []).filter((turma) => listaTurmasParaCheck.some((item) => normalizarTurma(item) === normalizarTurma(turma)));
-    if (!turmasValidas.length) { alert("Nenhuma turma ativa disponível para registrar."); return; }
+    if (!turmasValidas.length) { informarUsuario("Nenhuma turma ativa disponível para registrar."); return; }
     const payload = { uid: user.uid, email: user.email, disciplina: disciplinaKey, serie, unidade: unidadeAtiva, turmasParaAplicar: turmasValidas, semanaIdx, diaNome, aulaIndex, tipo, justificativa, observacao };
     const chavesNovas = turmasValidas.map((turma) => gerarIdCheck({ disciplina: disciplinaKey, serie: turma, semanaIdx, diaNome, aulaIndex }));
     setChecksSet((prev) => new Set([...prev, ...chavesNovas]));
@@ -202,7 +203,7 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
     } catch (err) {
       console.error("Erro ao salvar check:", err);
       setChecksSet((prev) => { const novo = new Set(prev); chavesNovas.forEach((chave) => novo.delete(chave)); return novo; });
-      alert("Não foi possível registrar o check. Tente novamente.");
+      informarUsuario("Não foi possível registrar o check. Tente novamente.", "Falha ao registrar");
     }
   }
 

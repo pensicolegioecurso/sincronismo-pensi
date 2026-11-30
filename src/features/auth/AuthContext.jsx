@@ -21,6 +21,8 @@ import {
 } from "firebase/firestore";
 
 import { auth, db } from "../../services/firebase";
+import { httpsCallable } from "firebase/functions";
+import { functions } from "../../services/firebase";
 import { ouvirChecksDoProfessor } from "../../services/firestoreChecks";
 import { normalizarCPF, validarCPF } from "../../services/cpfService";
 
@@ -37,6 +39,7 @@ export function AuthProvider({ children }) {
 
   const cpfPendente =
     !!user &&
+    user?.perfilIncompleto !== true &&
     user?.origem !== "cadastro-manual" &&
     user?.cpfVinculado !== true;
 
@@ -309,12 +312,43 @@ export function AuthProvider({ children }) {
   }, []);
 
   const login = useCallback(async (email, senha) => {
+    const emailNormalizado = String(email || "").trim().toLowerCase();
+    const consultarEstado = httpsCallable(functions, "consultarEstadoLogin");
+    const registrarFalha = httpsCallable(functions, "registrarFalhaLogin");
     try {
-      await signInWithEmailAndPassword(auth, email, senha);
+      // A consulta do bloqueio é complementar: indisponibilidade/CORS da Function
+      // não pode impedir a autenticação normal do Firebase Auth.
+      let estado = null;
+      try {
+        estado = (await consultarEstado({ email: emailNormalizado })).data;
+      } catch (erroEstado) {
+        console.warn("Não foi possível consultar o bloqueio de login:", erroEstado);
+      }
+      if (estado?.bloqueado) return { ok: false, bloqueado: true, tentativas: 5, message: "Acesso bloqueado após 5 tentativas. Peça à direção, coordenação, ao Núcleo ou ao Admin para desbloquear." };
+      await signInWithEmailAndPassword(auth, emailNormalizado, senha);
+      httpsCallable(functions, "limparTentativasLogin")({}).catch((erroReset) => console.warn("Não foi possível zerar as tentativas de login:", erroReset));
       return { ok: true };
     } catch (err) {
       console.error("Erro no login:", err);
-      return { ok: false, message: "E-mail ou senha incorretos." };
+      if (["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found"].includes(err.code)) {
+        try {
+          const resultado = (await registrarFalha({ email: emailNormalizado })).data;
+          if (resultado?.tentativas > 0) {
+            const bloqueio = resultado.bloqueado ? " Acesso bloqueado; procure a direção, coordenação, o Núcleo ou o Admin." : "";
+            return { ok: false, tentativas: resultado.tentativas, bloqueado: resultado.bloqueado, message: `Senha incorreta. Tentativa ${resultado.tentativas} de 5.${bloqueio}` };
+          }
+        } catch (erroContagem) { console.error("Erro ao registrar tentativa de login:", erroContagem); }
+      }
+      const mensagens = {
+        "auth/invalid-credential": "E-mail ou senha incorretos.",
+        "auth/user-not-found": "Não existe uma conta com este e-mail.",
+        "auth/wrong-password": "E-mail ou senha incorretos.",
+        "auth/too-many-requests": "Muitas tentativas. Aguarde alguns minutos ou solicite o desbloqueio à gestão.",
+        "auth/user-disabled": "Acesso bloqueado após 5 tentativas. Peça à direção, coordenação, ao Núcleo ou ao Admin para desbloquear.",
+        "auth/network-request-failed": "Falha de conexão com o Firebase Auth. Verifique sua internet e tente novamente.",
+        "auth/invalid-email": "O formato do e-mail é inválido.",
+      };
+      return { ok: false, message: mensagens[err.code] || "Não foi possível autenticar. Tente novamente." };
     }
   }, []);
 

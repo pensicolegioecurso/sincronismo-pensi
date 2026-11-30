@@ -26,6 +26,7 @@ export default function DashboardPage({ onNavigate, perfilAtivo }) {
   const [teacherProfile, setTeacherProfile] = useState(null);
   const [directOpen, setDirectOpen] = useState(false);
   const [directTarget, setDirectTarget] = useState(null);
+  const [reportRequestPending, setReportRequestPending] = useState(false);
   const [atalhosInicio, setAtalhosInicio] = useState([]);
   const [atalhosPessoa, setAtalhosPessoa] = useState([]);
   const abrirDirects = (contacto = null) => {
@@ -33,6 +34,10 @@ export default function DashboardPage({ onNavigate, perfilAtivo }) {
     setTeacherProfile(null);
     setDirectTarget(contacto);
     setDirectOpen(true);
+  };
+  const abrirRelatorios = () => {
+    setActiveTab("dashboard");
+    setReportRequestPending(true);
   };
   const handleNavigate = (card) => {
     if (!card) return;
@@ -109,6 +114,8 @@ export default function DashboardPage({ onNavigate, perfilAtivo }) {
             onProfileOpen={() => setProfileOpen(true)}
             onDirects={isAdmin ? undefined : () => abrirDirects()}
             atalhosInicio={atalhosInicio}
+            reportRequestPending={reportRequestPending}
+            onReportRequestHandled={() => setReportRequestPending(false)}
           />
         )}
 
@@ -119,6 +126,7 @@ export default function DashboardPage({ onNavigate, perfilAtivo }) {
             currentUser={user}
             onProfileOpen={(profile) => profile?.id ? setTeacherProfile(profile) : setProfileOpen(true)}
             onDirects={() => abrirDirects()}
+            onReports={abrirRelatorios}
           />
         )}
 
@@ -154,6 +162,7 @@ export default function DashboardPage({ onNavigate, perfilAtivo }) {
             unidadesEscopo={unidadesEscopo}
             onProfileOpen={(profile) => profile?.id ? setTeacherProfile(profile) : setProfileOpen(true)}
             onDirects={() => abrirDirects()}
+            onReports={isManager ? abrirRelatorios : undefined}
           />
         )}
       </main>

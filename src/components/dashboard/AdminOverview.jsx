@@ -115,17 +115,18 @@ function obterRegionalDaLista(unidade, regionais) {
 }
 
 function checkEhJustificado(check) {
-  return (
-    normalizarTexto(check?.status) === "justificado" ||
-    normalizarTexto(check?.tipo) === "justificativa"
-  );
+  return normalizarTexto(check?.tipo) === "justificativa"
+    ? normalizarTexto(check?.decisaoJustificativa) === "aprovada"
+    : normalizarTexto(check?.status) === "justificado";
 }
 
 function checkEstaPendente(check) {
-  return normalizarTexto(check?.status) === "pendente";
+  return normalizarTexto(check?.status) === "pendente"
+    || (normalizarTexto(check?.tipo) === "justificativa" && normalizarTexto(check?.decisaoJustificativa) !== "aprovada");
 }
 
 function checkEhConcluido(check) {
+  if (normalizarTexto(check?.tipo) === "justificativa") return false;
   return [
     "concluido",
     "concluida",
@@ -221,10 +222,18 @@ export default function AdminOverview({
   atalhosInicio = [],
   onFamily,
   onDownloadPDF,
+  reportRequestPending = false,
+  onReportRequestHandled,
 }) {
   const [mostrarRelatorios, setMostrarRelatorios] = useState(false);
   const [formatoInicialRelatorio, setFormatoInicialRelatorio] = useState("excel");
   const chat = useChatModal(); // Hook do chat instanciado
+
+  useEffect(() => {
+    if (!reportRequestPending) return;
+    setMostrarRelatorios(true);
+    onReportRequestHandled?.();
+  }, [reportRequestPending, onReportRequestHandled]);
 
   const [filtroRegional, setFiltroRegional] = useState([]);
   const [filtroUnidade, setFiltroUnidade] = useState([]);

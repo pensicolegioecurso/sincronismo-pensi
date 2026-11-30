@@ -61,7 +61,7 @@ export default function OverviewHeader({
     busca !== "";
 
   return (
-    <header className="sticky top-0 mt-[-20px] mb-5 z-40 bg-white/90 backdrop-blur-xl border-b border-gray-200/60 shadow-sm rounded-b-3xl w-full">
+    <header className="sticky top-0 mt-[-20px] mb-5 z-40 w-full rounded-b-2xl border-b border-gray-200 bg-white">
       <div className="flex items-center justify-between px-4 sm:px-6 py-3 gap-3 max-w-7xl mx-auto">
         
         {/* ESQUERDA: Voltar + Filtro */}
@@ -78,15 +78,15 @@ export default function OverviewHeader({
               onClick={() => setIsFilterOpen(!isFilterOpen)}
               className={`flex items-center justify-center w-10 h-10 rounded-full transition-all duration-300 ${
                 hasActiveFilters 
-                  ? "bg-black text-white shadow-md ring-2 ring-black ring-offset-2" 
-                  : "bg-black text-white hover:opacity-80 shadow-sm"
+                  ? "bg-gray-900 text-white shadow-sm ring-2 ring-amber-300 ring-offset-2"
+                  : "bg-gray-100 text-gray-700 hover:bg-gray-200"
               }`}
             >
               <Filter size={18} />
             </button>
 
             {isFilterOpen && (
-              <div className="absolute top-full mt-3 left-0 w-72 bg-white/95 backdrop-blur-xl border border-gray-200 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] z-50 p-4 animate-fade-in max-h-[80vh] overflow-y-auto">
+              <div className="absolute top-full mt-2 left-0 w-72 bg-white border border-gray-200 rounded-xl shadow-lg z-50 p-4 animate-fade-in max-h-[80vh] overflow-y-auto">
                 
                 <div className="mb-4">
                   <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2 block">Período</span>
@@ -172,7 +172,7 @@ export default function OverviewHeader({
             placeholder="Buscar unidade..."
             value={busca || ""}
             onChange={(e) => setBusca(e.target.value)}
-            className="w-full h-10 bg-gray-100/80 hover:bg-gray-100 focus:bg-white border border-transparent focus:border-gray-300 focus:ring-4 focus:ring-gray-100 rounded-full pl-11 pr-10 text-sm font-medium text-gray-900 outline-none transition-all placeholder:text-gray-400"
+            className="w-full h-10 bg-gray-50 hover:bg-gray-100 focus:bg-white border border-gray-200 focus:border-gray-400 rounded-lg pl-11 pr-10 text-sm text-gray-900 outline-none transition placeholder:text-gray-400"
           />
           {busca && (
             <button onClick={() => setBusca("")} className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-200 rounded-full transition-all">
@@ -189,7 +189,7 @@ export default function OverviewHeader({
             onClick={onDirects}
             aria-label="Abrir meus directs"
             title="Meus directs"
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-50 text-gray-600 transition hover:bg-gray-200"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition hover:bg-gray-100 hover:text-gray-950"
           >
             <MessagesSquare size={18} />
           </button>}
@@ -197,25 +197,24 @@ export default function OverviewHeader({
             onClick={onChat}
             aria-label={chatAberto ? "Fechar chat" : "Abrir chat"}
             title="Chat"
-            className={`relative flex h-9 w-9 items-center justify-center rounded-full transition ${
-              chatAberto ? "bg-gradient-to-br from-indigo-500 to-fuchsia-500 text-white shadow-md" : "bg-gray-50 text-gray-600 hover:bg-gray-200"
+            className={`relative flex h-9 w-9 items-center justify-center rounded-lg transition ${
+              chatAberto ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-100 hover:text-gray-950"
             }`}
           >
             <MessageCircle size={18} />
-            {!chatAberto && <span className="absolute right-1.5 top-1.5 h-2 w-2 animate-pulse rounded-full bg-emerald-500 ring-2 ring-white" />}
           </button>
           
           <button
             type="button"
             onClick={onReports}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-50 text-gray-600 hover:bg-yellow-50 hover:text-yellow-700 transition"
+            aria-label="Abrir relatórios"
+            title="Relatórios"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition hover:bg-gray-100 hover:text-gray-950"
           >
             <FileSpreadsheet size={18} />
           </button>
           
-          <div className="w-[1px] h-6 bg-gray-200 mx-1"></div>
-
-          <button type="button" onClick={onProfile} aria-label="Abrir meu perfil" title="Meu perfil" className="w-9 h-9 rounded-full bg-black text-white overflow-hidden flex items-center justify-center font-bold text-sm hover:opacity-80 transition-all">
+          <button type="button" onClick={onProfile} aria-label="Abrir meu perfil" title="Meu perfil" className="w-9 h-9 rounded-full border border-gray-200 bg-gray-100 text-gray-700 overflow-hidden flex items-center justify-center font-semibold text-sm transition hover:bg-gray-200">
             {currentUser?.nome ? currentUser.nome.charAt(0).toUpperCase() : "U"}
           </button>
         </div>

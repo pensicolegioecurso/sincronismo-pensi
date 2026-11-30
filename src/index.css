@@ -105,3 +105,18 @@
     background: radial-gradient(circle at top right, rgba(245, 197, 24, 0.25) 0%, rgba(241, 242, 244, 1) 50%);
   }
 }
+
+@keyframes sheet-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sheet-backdrop-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes sheet-panel-in { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes sheet-panel-out { from { transform: translateY(0); } to { transform: translateY(100%); } }
+
+.bottom-sheet-backdrop { animation: sheet-backdrop-in 220ms ease-out both; }
+.bottom-sheet-backdrop.is-closing { animation: sheet-backdrop-out 240ms ease-in both; }
+.bottom-sheet-panel { animation: sheet-panel-in 280ms cubic-bezier(.22,.8,.24,1) both; }
+.bottom-sheet-panel.is-closing { animation: sheet-panel-out 240ms cubic-bezier(.55,.06,.68,.19) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bottom-sheet-backdrop, .bottom-sheet-backdrop.is-closing,
+  .bottom-sheet-panel, .bottom-sheet-panel.is-closing { animation-duration: 1ms; }
+}

@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { initializeApp } from "firebase-admin/app";
+import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { FieldValue, Timestamp, getFirestore } from "firebase-admin/firestore";
 import { SecretManagerServiceClient } from "@google-cloud/secret-manager";
 import { defineSecret, defineString } from "firebase-functions/params";
@@ -10,6 +11,7 @@ import { google } from "googleapis";
 initializeApp();
 
 const db = getFirestore();
+const adminAuth = getAdminAuth();
 const secrets = new SecretManagerServiceClient();
 const googleClientId = defineString("GOOGLE_CLIENT_ID");
 const googleClientSecret = defineSecret("GOOGLE_CLIENT_SECRET");
@@ -39,6 +41,146 @@ async function obterPerfilGestor(uid) {
   }
   return snapshot.data();
 }
+
+function unidadesDoPerfil(perfil) {
+  const unidade = Array.isArray(perfil?.unidade) ? perfil.unidade : String(perfil?.unidade || "").split(",");
+  const unidadesTurmas = perfil?.turmas && typeof perfil.turmas === "object" && !Array.isArray(perfil.turmas)
+    ? Object.keys(perfil.turmas)
+    : String(perfil?.turmas || "").split(/[|\n]+/).map((bloco) => {
+      const separador = bloco.indexOf(":");
+      return separador > 0 ? bloco.slice(0, separador) : "";
+    }).filter(Boolean);
+  return [...new Set([...unidade, ...unidadesTurmas].map((item) => normalizar(item)).filter(Boolean))];
+}
+
+function cargosDoPerfil(perfil) {
+  return [...new Set([...(Array.isArray(perfil?.cargos) ? perfil.cargos : []), perfil?.cargo].filter(Boolean).map(normalizar))];
+}
+
+function unidadesComandadas(perfil) {
+  const unidades = Array.isArray(perfil?.unidadesComando) ? perfil.unidadesComando : String(perfil?.unidadesComando || "").split(",");
+  return [...new Set(unidades.map(normalizar).filter(Boolean))];
+}
+
+const EMAIL_INSTITUCIONAL = /^[^\s@]+@pensi\.com\.br$/i;
+
+export const consultarEstadoLogin = onCall({ region: "us-central1", cors: true }, async (request) => {
+  const email = String(request.data?.email || "").trim().toLowerCase();
+  if (!EMAIL_INSTITUCIONAL.test(email)) return { tentativas: 0, bloqueado: false };
+  try {
+    const conta = await adminAuth.getUserByEmail(email);
+    const perfilSnap = await db.collection("users").doc(conta.uid).get();
+    if (!perfilSnap.exists || !ehProfessor(perfilSnap.data())) return { tentativas: 0, bloqueado: false };
+    const perfil = perfilSnap.data();
+    return { tentativas: Number(perfil.tentativasSenha || 0), bloqueado: perfil.loginBloqueado === true || conta.disabled === true };
+  } catch (error) {
+    if (error?.code === "auth/user-not-found") return { tentativas: 0, bloqueado: false };
+    throw new HttpsError("internal", "Não foi possível consultar o acesso.");
+  }
+});
+
+export const registrarFalhaLogin = onCall({ region: "us-central1", cors: true }, async (request) => {
+  const email = String(request.data?.email || "").trim().toLowerCase();
+  if (!EMAIL_INSTITUCIONAL.test(email)) return { tentativas: 0, bloqueado: false };
+  try {
+    const conta = await adminAuth.getUserByEmail(email);
+    const userRef = db.collection("users").doc(conta.uid);
+    const perfilSnap = await userRef.get();
+    if (!perfilSnap.exists || !ehProfessor(perfilSnap.data())) return { tentativas: 0, bloqueado: false };
+    if (perfilSnap.data().loginBloqueado === true || conta.disabled) return { tentativas: 5, bloqueado: true };
+    const tentativas = await db.runTransaction(async (tx) => {
+      const atual = await tx.get(userRef);
+      if (!atual.exists || atual.data().loginBloqueado === true) return 5;
+      const total = Math.min(5, Number(atual.data().tentativasSenha || 0) + 1);
+      tx.update(userRef, { tentativasSenha: total, loginBloqueado: total >= 5 });
+      return total;
+    });
+    const bloqueado = tentativas >= 5;
+    if (bloqueado) await adminAuth.updateUser(conta.uid, { disabled: true });
+    return { tentativas, bloqueado };
+  } catch (error) {
+    if (error?.code === "auth/user-not-found") return { tentativas: 0, bloqueado: false };
+    if (error instanceof HttpsError) throw error;
+    throw new HttpsError("internal", "Não foi possível registrar a tentativa.");
+  }
+});
+
+export const limparTentativasLogin = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Entre novamente para continuar.");
+  const userRef = db.collection("users").doc(request.auth.uid);
+  const perfilSnap = await userRef.get();
+  if (perfilSnap.exists && ehProfessor(perfilSnap.data())) await userRef.update({ tentativasSenha: 0, loginBloqueado: false });
+  return { ok: true };
+});
+
+export const desbloquearLoginProfessor = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth || !String(request.auth.token.email || "").toLowerCase().endsWith("@pensi.com.br")) {
+    throw new HttpsError("unauthenticated", "Entre na sua conta institucional para continuar.");
+  }
+  const gestorSnap = await db.collection("users").doc(request.auth.uid).get();
+  const alvoRef = db.collection("users").doc(String(request.data?.uid || ""));
+  const alvoSnap = await alvoRef.get();
+  if (!gestorSnap.exists || !alvoSnap.exists || !ehProfessor(alvoSnap.data())) throw new HttpsError("not-found", "Professor não encontrado.");
+  const gestor = gestorSnap.data();
+  const cargosGestor = cargosDoPerfil(gestor);
+  const unidadesGestor = unidadesDoPerfil(gestor);
+  const unidadesAlvo = unidadesDoPerfil(alvoSnap.data());
+  const pode = cargosGestor.some((cargo) => ["admin", "administrador", "nucleo"].includes(cargo))
+    || (cargosGestor.some((cargo) => ["diretor", "direcao", "coordenador"].includes(cargo)) && unidadesGestor.some((unidade) => unidadesAlvo.includes(unidade)));
+  if (!pode) throw new HttpsError("permission-denied", "Sem permissão para desbloquear este professor.");
+  await adminAuth.updateUser(alvoSnap.id, { disabled: false });
+  await alvoRef.update({ tentativasSenha: 0, loginBloqueado: false });
+  return { ok: true };
+});
+
+export const listarContatosDirect = onCall({ region: "us-central1", cors: true }, async (request) => {
+  if (!request.auth || !String(request.auth.token.email || "").toLowerCase().endsWith("@pensi.com.br")) {
+    throw new HttpsError("permission-denied", "É necessária uma conta institucional.");
+  }
+  const ativo = normalizar(request.data?.perfilAtivo);
+  const meuSnap = await db.collection("users").doc(request.auth.uid).get();
+  if (!meuSnap.exists) throw new HttpsError("failed-precondition", "Seu perfil ainda não foi criado.");
+  const meuPerfil = meuSnap.data();
+  const meusCargos = cargosDoPerfil(meuPerfil);
+  if (!meusCargos.includes(ativo)) throw new HttpsError("permission-denied", "O perfil ativo não pertence à sua conta.");
+  const minhasUnidades = new Set(ativo === "regional" ? unidadesComandadas(meuPerfil) : unidadesDoPerfil(meuPerfil));
+  const snap = await db.collection("users").get();
+  const contatos = [];
+  for (const item of snap.docs) {
+    if (item.id === request.auth.uid) continue;
+    const perfil = item.data();
+    const cargos = cargosDoPerfil(perfil);
+    const unidadesAlvo = new Set(cargos.includes("regional") ? unidadesComandadas(perfil) : unidadesDoPerfil(perfil));
+    const escopoCompartilhado = [...minhasUnidades].some((unidade) => unidadesAlvo.has(unidade));
+    let permitido = false;
+    if (["admin", "administrador", "nucleo"].includes(ativo)) permitido = true;
+    else if (ativo === "professor") {
+      permitido = !cargos.some((cargo) => ["admin", "administrador", "professor"].includes(cargo))
+        && (cargos.includes("nucleo") || ((cargos.includes("regional") || cargos.some((cargo) => ["diretor", "direcao", "coordenador"].includes(cargo))) && escopoCompartilhado));
+    } else if (ativo === "regional") {
+      permitido = !cargos.some((cargo) => ["admin", "administrador", "regional"].includes(cargo))
+        && (cargos.includes("nucleo") || (cargos.some((cargo) => ["diretor", "direcao", "coordenador", "professor"].includes(cargo)) && escopoCompartilhado));
+    } else if (["diretor", "direcao", "coordenador"].includes(ativo)) {
+      permitido = !cargos.some((cargo) => ["admin", "administrador"].includes(cargo))
+        && (cargos.includes("nucleo") || (cargos.includes("regional") ? escopoCompartilhado : (cargos.some((cargo) => ["diretor", "direcao", "coordenador", "professor"].includes(cargo)) && escopoCompartilhado)));
+    }
+    if (!permitido) continue;
+    contatos.push({
+      id: item.id,
+      nome: perfil.nome || perfil.email || "Pessoa",
+      email: perfil.email || "",
+      cargos,
+      unidade: perfil.unidade || "",
+      unidadesComando: perfil.unidadesComando || [],
+      disciplinas: perfil.disciplinas || [],
+      turmas: perfil.turmas || "",
+      unidadesInativas: perfil.unidadesInativas || [],
+      criadoEm: perfil.criadoEm || null,
+      photoURL: perfil.photoURL || perfil.fotoURL || perfil.photoUrl || perfil.avatarURL || perfil.imagem || "",
+    });
+  }
+  return { contacts: contatos };
+});
 
 function dataLocalString(data) {
   const partes = new Intl.DateTimeFormat("en-CA", {
@@ -97,9 +239,16 @@ function dataDeCadastro(professor) {
 function checkValido(check) {
   const status = normalizar(check.status);
   const tipo = normalizar(check.tipo);
+  if (tipo === "justificativa" && check.decisaoJustificativa !== "aprovada") return false;
   return !["cancelado", "cancelada"].includes(status)
     && (status === "pendente" || status === "justificado" || tipo === "justificativa"
       || ["concluido", "concluida", "realizado", "realizada", "feito", "feita"].includes(status));
+}
+
+function checkEhJustificado(check) {
+  return normalizar(check.tipo) === "justificativa"
+    ? normalizar(check.decisaoJustificativa) === "aprovada"
+    : normalizar(check.status) === "justificado";
 }
 
 function excecaoAbrangeDiaUnidade(excecao, dia, unidade) {

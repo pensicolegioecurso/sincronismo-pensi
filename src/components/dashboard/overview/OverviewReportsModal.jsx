@@ -24,6 +24,8 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { obterDataAtual } from "../../../config/dataAtual";
+import { useBottomSheet } from "../../../hooks/useBottomSheet";
+import { informarUsuario } from "../../ConfirmSheetProvider";
 
 const OPCOES = [
   {
@@ -178,6 +180,7 @@ export default function OverviewReportsModal({
   dataFimCustom,
   initialFormat = "excel",
 }) {
+  const { closing, close } = useBottomSheet(onClose);
   const [montado, setMontado] = useState(false);
   const [selecionados, setSelecionados] = useState([
     "resumo",
@@ -497,7 +500,7 @@ export default function OverviewReportsModal({
       XLSX.writeFile(workbook, `Relatorio_Pensi_${new Date().toISOString().slice(0, 10)}.xlsx`);
     } catch (erro) {
       console.error("Erro ao exportar Excel:", erro);
-      alert("Não foi possível gerar o Excel.");
+      informarUsuario("Não foi possível gerar o Excel.", "Falha ao gerar relatório");
     } finally {
       setExportando(false);
     }
@@ -537,7 +540,7 @@ export default function OverviewReportsModal({
     const janela = window.open("", "_blank");
 
     if (!janela) {
-      alert("Permita pop-ups para gerar o PDF.");
+      informarUsuario("Permita pop-ups para gerar o PDF.", "O PDF não abriu");
       return;
     }
 
@@ -659,11 +662,11 @@ export default function OverviewReportsModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-end justify-center bg-black/50 backdrop-blur-sm p-0 sm:items-center sm:p-4"
-      onClick={onClose}
+      className={`bottom-sheet-backdrop fixed inset-0 z-[9999] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`}
+      onClick={(event) => { if (event.target === event.currentTarget) close(); }}
     >
       <div
-        className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-white p-5 pb-8"
+        className={`bottom-sheet-panel max-h-[94dvh] w-full max-w-3xl overflow-y-auto rounded-t-[28px] border border-gray-100 bg-white p-5 pb-[max(24px,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,0.12)] sm:p-8 ${closing ? "is-closing" : ""}`}
         style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -690,7 +693,7 @@ export default function OverviewReportsModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
             aria-label="Fechar"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#f2f2f2] hover:bg-gray-200 transition-colors"
           >
@@ -701,49 +704,32 @@ export default function OverviewReportsModal({
         {/* ============ TELA INICIAL ============ */}
         {!tela && (
           <div className="flex flex-col gap-6">
-            <div className="flex items-center gap-3 rounded-full bg-[#f2f2f2] px-4 py-3 text-gray-500">
-              <Search size={18} />
-              <span className="text-sm">Do que você precisa?</span>
-            </div>
+            <div><h3 className="text-xl font-semibold tracking-tight text-gray-950">O que você quer consultar?</h3><p className="mt-1 text-sm text-gray-500">Escolha as seções e o formato do seu relatório.</p></div>
 
-            <div className="flex gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => setTela("selecionar")}
-                className="relative flex flex-1 flex-col justify-between overflow-hidden rounded-2xl bg-yellow-400 p-4 text-left transition-all shadow-lg"
+                className="group flex min-h-28 items-center gap-4 rounded-2xl border border-gray-200 bg-white p-5 text-left transition hover:border-gray-400 hover:bg-gray-50"
               >
-                <div className="relative z-10">
-                  <h3 className="text-lg font-bold leading-tight text-gray-900">Incluir</h3>
-                  <p className="text-xs text-yellow-800">Selecionar seções</p>
-                </div>
-                <div className="mt-4 flex items-center gap-1 text-xs font-semibold text-gray-900 relative z-10">
-                  Acessar <ChevronRight size={14} />
-                </div>
-                <div className="absolute -right-4 -bottom-4 opacity-10">
-                  <PlusCircle size={80} />
-                </div>
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pensi-yellow text-gray-950"><PlusCircle size={19}/></span>
+                <span className="min-w-0 flex-1"><span className="block text-base font-semibold text-gray-950">Escolher seções</span><span className="mt-1 block text-sm text-gray-500">Defina o que incluir</span></span>
+                <ChevronRight size={17} className="shrink-0 text-gray-400 transition group-hover:translate-x-0.5" />
               </button>
 
               <button
                 type="button"
                 onClick={() => setTela("formato")}
-                className="relative flex flex-1 flex-col justify-between overflow-hidden rounded-2xl bg-gray-100 p-4 text-left transition-all text-gray-500 hover:bg-gray-200"
+                className="group flex min-h-28 items-center gap-4 rounded-2xl border border-gray-200 bg-white p-5 text-left transition hover:border-gray-400 hover:bg-gray-50"
               >
-                <div className="relative z-10">
-                  <h3 className="text-lg font-bold leading-tight">Formato</h3>
-                  <p className="text-xs text-gray-400">Excel ou PDF</p>
-                </div>
-                <div className="mt-4 flex items-center gap-1 text-xs font-semibold relative z-10">
-                  Acessar <ChevronRight size={14} />
-                </div>
-                <div className="absolute -right-4 -bottom-4 opacity-10">
-                  <FileText size={80} />
-                </div>
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-800"><FileText size={19}/></span>
+                <span className="min-w-0 flex-1"><span className="block text-base font-semibold text-gray-950">Formato de saída</span><span className="mt-1 block text-sm text-gray-500">Excel ou PDF</span></span>
+                <ChevronRight size={17} className="shrink-0 text-gray-400 transition group-hover:translate-x-0.5" />
               </button>
             </div>
 
             <div>
-              <h3 className="mb-3 text-lg font-bold text-gray-900">Pré-visualização</h3>
+              <h3 className="mb-3 text-sm font-semibold text-gray-900">Prévia dos dados</h3>
               <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white">
                 <button
                   onClick={() => setVisualizar(!visualizar)}
@@ -792,7 +778,7 @@ export default function OverviewReportsModal({
             <button
               onClick={gerarRelatorio}
               disabled={!selecionados.length || exportando}
-              className="flex w-full items-center justify-center gap-2 rounded-full bg-black py-4 font-semibold text-white disabled:opacity-30 transition-all active:scale-[0.98]"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-pensi-yellow py-3.5 font-semibold text-gray-950 transition hover:brightness-95 disabled:opacity-40"
             >
               {formato === "excel" ? <Download size={16} /> : <Printer size={16} />}
               {exportando ? "Gerando..." : formato === "excel" ? "Baixar Excel" : "Gerar PDF"}

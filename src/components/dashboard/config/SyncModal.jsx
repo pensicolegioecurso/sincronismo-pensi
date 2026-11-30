@@ -6,13 +6,14 @@ import { salvarSincronismo } from "../../../services/sincronismos";
 import { useMaterias } from "../../../hooks/useMaterias";
 import { useSegmentos } from "../../../hooks/useSegmentos";
 import { useUnidades } from "../../../hooks/useUnidades";
-import Modal from "./Modal";
+import { useBottomSheet } from "../../../hooks/useBottomSheet";
 
 const SERIES = ["1º ano", "2º ano", "3º ano", "4º ano", "5º ano", "6º ano", "7º ano", "8º ano", "9º ano", "1ª Série", "2ª Série", "3ª Série"];
 const normalizar = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 const field = "w-full rounded-2xl bg-[#f2f2f2] px-4 py-3 text-sm font-semibold outline-none transition focus:bg-yellow-50";
 
 export default function SyncModal({ onClose, unidades = [] }) {
+  const { closing, close } = useBottomSheet(onClose);
   const [nome, setNome] = useState("");
   const [ano, setAno] = useState("2027");
   const [materia, setMateria] = useState("");
@@ -62,21 +63,21 @@ export default function SyncModal({ onClose, unidades = [] }) {
       const materiaInfo = materias.find((item) => item.key === materia);
       const lista = modoUnidades === "uma" ? [unidadeUnica] : modoUnidades === "selecionadas" ? unidadesSelecionadas : [];
       await salvarSincronismo({ nome: nome.trim(), ano: String(ano), materia, materiaNome: materiaInfo?.nome || materia, unidades: lista, unidadesExcluidas: modoUnidades === "todasMenos" ? [unidadeExcluida] : [], todasUnidades: modoUnidades !== "uma" && modoUnidades !== "selecionadas", ativo: true, criadoEm: serverTimestamp() }, guias);
-      onClose();
+      close();
     } catch (error) {
       console.error(error);
       setErro("Não foi possível salvar o sincronismo. Tente novamente.");
     } finally { setSalvando(false); }
   }
 
-  return <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/50 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={onClose}>
-    <div className="max-h-[92dvh] w-full max-w-2xl overflow-hidden rounded-t-[28px] bg-white sm:rounded-[28px]" onClick={(event) => event.stopPropagation()}>
+  return <div className={`bottom-sheet-backdrop fixed inset-0 z-[100] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
+    <div className={`bottom-sheet-panel max-h-[94dvh] w-full max-w-4xl overflow-hidden rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`} onClick={(event) => event.stopPropagation()}>
       <header className="flex items-center gap-3 px-5 pb-4 pt-5 sm:px-7">
         <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-pensi-yellow"><BookOpen size={21} /></div>
         <div className="min-w-0 flex-1"><h2 className="text-lg font-black">Novo sincronismo</h2><p className="text-xs text-gray-500">Cadastre uma ementa e escolha onde ela ficará disponível.</p></div>
-        <button type="button" onClick={onClose} className="rounded-full bg-[#f2f2f2] px-3 py-2 text-xs font-bold">Fechar</button>
+        <button type="button" onClick={close} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100" aria-label="Fechar">Fechar</button>
       </header>
-      <form onSubmit={salvar} className="max-h-[calc(92dvh-76px)] space-y-5 overflow-y-auto px-5 pb-6 sm:px-7">
+      <form onSubmit={salvar} className="max-h-[calc(94dvh-76px)] space-y-5 overflow-y-auto px-5 pb-[max(24px,env(safe-area-inset-bottom))] sm:px-7">
         {erro && <p role="alert" className="rounded-2xl bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700">{erro}</p>}
         <section className="space-y-3 rounded-3xl bg-[#f8f8f8] p-4 sm:p-5">
           <h3 className="text-xs font-black uppercase tracking-wide">Identificação</h3>

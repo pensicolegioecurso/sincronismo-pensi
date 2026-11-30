@@ -191,8 +191,9 @@ export default function StartTab({
               if (!unidadeAtiva) return;
             }
 
-            if (check.status === "justificado" || check.tipo === "justificativa") temJustificativa = true;
-            else temCheck = true;
+            if (check.tipo === "justificativa") {
+              if (check.decisaoJustificativa === "aprovada") temJustificativa = true;
+            } else if (check.status !== "pendente") temCheck = true;
           });
 
           if (!temCheck && !temJustificativa && checksSet instanceof Set) {
@@ -291,8 +292,9 @@ export default function StartTab({
                 if (check.unidade && normalizarUnidade(check.unidade) !== normalizarUnidade(unidade)) return;
                 if (check.turma && normalizarTurma(check.turma) !== normalizarTurma(turma)) return;
 
-                if (check.status === "justificado" || check.tipo === "justificativa") temJust = true;
-                else temCheck = true;
+                if (check.tipo === "justificativa") {
+                  if (check.decisaoJustificativa === "aprovada") temJust = true;
+                } else if (check.status !== "pendente") temCheck = true;
               });
 
               if (temJust) j++;
@@ -388,8 +390,9 @@ export default function StartTab({
               if (!bateDia) return;
               if (check.unidade && normalizarUnidade(check.unidade) !== normalizarUnidade(unidade)) return;
 
-              if (check.status === "justificado" || check.tipo === "justificativa") temJust = true;
-              else temCheck = true;
+              if (check.tipo === "justificativa") {
+                if (check.decisaoJustificativa === "aprovada") temJust = true;
+              } else if (check.status !== "pendente") temCheck = true;
             });
 
             if (temJust) j++;

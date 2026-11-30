@@ -2,6 +2,7 @@ import { useState } from "react";
 import { GraduationCap, Plus, Building2, Check, LockKeyhole, Users } from "lucide-react";
 import { parseTurmasPorUnidade, chaveTurma, normalizarTurma, normalizarUnidade } from "../../../utils/turmas";
 import ModalShell from "./ModalShell";
+import { useBottomSheetClose } from "../../../hooks/useBottomSheet";
 import { btnPrimary, btnSecondary, inputClass, panelClass } from "./ui";
 
 export default function StatusModal({
@@ -16,9 +17,11 @@ export default function StatusModal({
   onSave,
   onAddUnit,
 }) {
+  const closeSheet = useBottomSheetClose(onClose);
   const [unidadesInativasTemp, setUnidadesInativasTemp] = useState([...(user.unidadesInativas || [])]);
   const [turmasInativasTemp, setTurmasInativasTemp] = useState([...(user.turmasInativas || [])]);
   const [unidadeParaAdicionar, setUnidadeParaAdicionar] = useState("");
+  const [turmasNovaUnidadeSelecionadas, setTurmasNovaUnidadeSelecionadas] = useState([]);
   const [turmaParaAdicionar, setTurmaParaAdicionar] = useState("");
   const [unidadeDaTurmaNova, setUnidadeDaTurmaNova] = useState("");
 
@@ -82,16 +85,12 @@ export default function StatusModal({
     const chaveUnidade = Object.keys(mapa).find(
       (nome) => normalizarUnidade(nome) === normalizarUnidade(unidadeParaAdicionar)
     ) || unidadeParaAdicionar;
-    mapa[chaveUnidade] = [
-      ...new Set([
-        ...(mapa[chaveUnidade] || []),
-        ...todasTurmasDb.filter((i) => i.ativo !== false && normalizarUnidade(i.unidade) === normalizarUnidade(unidadeParaAdicionar)).map((i) => i.turma),
-      ]),
-    ];
+    mapa[chaveUnidade] = [...new Set([...(mapa[chaveUnidade] || []), ...turmasNovaUnidadeSelecionadas])];
 
     const salvo = await onAddUnit(user.id, novasUnidades, mapaParaString(mapa));
     if (!salvo) return;
     setUnidadeParaAdicionar("");
+    setTurmasNovaUnidadeSelecionadas([]);
   };
 
   const adicionarTurma = async () => {
@@ -134,19 +133,19 @@ export default function StatusModal({
       subtitle={user.nome}
       icon={Users}
       maxWidth="max-w-3xl"
-      onClose={onClose}
+      onClose={closeSheet}
       footer={
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
           <p className="hidden text-[10px] font-bold uppercase text-gray-400 sm:block">
             Alterações aplicadas ao salvar
           </p>
           <div className="flex gap-2">
-            <button type="button" onClick={onClose} className={`${btnSecondary} flex-1 sm:flex-none`}>
+            <button type="button" onClick={closeSheet} className={`${btnSecondary} flex-1 sm:flex-none`}>
               Cancelar
             </button>
             <button
               type="button"
-              onClick={() => onSave(unidadesInativasTemp, turmasInativasTemp)}
+              onClick={async () => { if (await onSave(unidadesInativasTemp, turmasInativasTemp)) closeSheet(); }}
               disabled={processando}
               className={`${btnPrimary} flex-1 sm:flex-none`}
             >
@@ -212,7 +211,7 @@ export default function StatusModal({
             <div className="flex flex-col gap-2 sm:flex-row">
               <select
                 value={unidadeParaAdicionar}
-                onChange={(e) => setUnidadeParaAdicionar(e.target.value)}
+                onChange={(e) => { setUnidadeParaAdicionar(e.target.value); setTurmasNovaUnidadeSelecionadas([]); }}
                 className={selectClass}
               >
                 <option value="">Selecione uma unidade...</option>
@@ -220,10 +219,8 @@ export default function StatusModal({
                   <option key={u} value={u}>{u}</option>
                 ))}
               </select>
-              <button type="button" onClick={adicionarUnidade} disabled={!unidadeParaAdicionar} className={btnPrimary}>
-                <Plus size={15} /> Adicionar
-              </button>
             </div>
+            {unidadeParaAdicionar && !turmasHerdadas && <div className="mt-3 space-y-2"><p className="text-[10px] font-bold text-gray-600">Selecione manualmente as turmas que serão vinculadas. Você também pode vincular a unidade sem selecionar turmas.</p><div className="max-h-40 space-y-1 overflow-y-auto rounded-xl bg-white p-2">{todasTurmasDb.filter((item) => item.ativo !== false && normalizarUnidade(item.unidade) === normalizarUnidade(unidadeParaAdicionar)).map((item) => <label key={item.id} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-gray-50"><input type="checkbox" checked={turmasNovaUnidadeSelecionadas.includes(item.turma)} onChange={() => setTurmasNovaUnidadeSelecionadas((atual) => atual.includes(item.turma) ? atual.filter((nome) => nome !== item.turma) : [...atual, item.turma])} className="accent-black"/><span>{item.turma}</span><span className="ml-auto text-gray-400">{item.serie} · {item.turno}</span></label>)}{!todasTurmasDb.some((item) => item.ativo !== false && normalizarUnidade(item.unidade) === normalizarUnidade(unidadeParaAdicionar)) && <p className="p-2 text-xs text-gray-500">Nenhuma turma ativa cadastrada nesta unidade.</p>}</div><button type="button" onClick={adicionarUnidade} disabled={!unidadeParaAdicionar} className={btnPrimary}><Plus size={15} /> Vincular unidade e {turmasNovaUnidadeSelecionadas.length} turma(s)</button></div>}
           </section>
         )}
 

@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import {
   X, ChevronLeft, ChevronRight, Search, Trash2, Upload, CheckCircle2,
   UserPlus, UserMinus, GraduationCap, Building2, CalendarPlus, CalendarX,
-  UserCheck, FileSpreadsheet, Layers, PlusCircle, Settings, Eye
+  UserCheck, FileSpreadsheet, Layers, PlusCircle, Settings, Eye, Pencil, Save
 } from "lucide-react";
 
 import {
@@ -11,10 +11,13 @@ import {
 } from "firebase/firestore";
 
 import { onAuthStateChanged } from "firebase/auth";
+import * as XLSX from "xlsx";
 import { db, auth } from "../../services/firebase";
 import { useTurmas } from "../../hooks/useTurmas";
 import { useUnidades } from "../../hooks/useUnidades";
 import { useSegmentos } from "../../hooks/useSegmentos";
+import { useBottomSheet } from "../../hooks/useBottomSheet";
+import { confirmarAcao } from "../ConfirmSheetProvider";
 
 import CadastrarUsuario from "./users/CadastrarUsuario";
 import SyncModal from "./config/SyncModal";
@@ -117,7 +120,7 @@ function Chip({ ativo, onClick, children }) {
   );
 }
 
-function ItemLista({ titulo, subtitulo, onClick, excluir, desabilitado }) {
+function ItemLista({ titulo, subtitulo, onClick, excluir, editar, desabilitado }) {
   return (
     <div className="flex items-center gap-3 rounded-2xl bg-[#f2f2f2] px-4 py-3">
       <button
@@ -140,6 +143,7 @@ function ItemLista({ titulo, subtitulo, onClick, excluir, desabilitado }) {
           <Trash2 size={16} />
         </button>
       )}
+      {editar && <button type="button" onClick={editar} disabled={desabilitado} title="Editar" aria-label={`Editar ${titulo}`} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-gray-800 disabled:opacity-30 hover:bg-yellow-50"><Pencil size={16} /></button>}
     </div>
   );
 }
@@ -153,6 +157,7 @@ function Vazio({ children }) {
 export default function MaisModal({
   onClose, onNavigate, perfilAtivo: _perfilDoPai, unidadesEscopo, onProfileOpen, onUsuarioCadastrado,
 }) {
+  const { closing, close } = useBottomSheet(onClose);
   const { todas: turmas = [] } = useTurmas();
   const { todasUnidades = [], criarUnidade, excluirUnidade } = useUnidades();
   const { segmentos, criarSegmento, excluirSegmento } = useSegmentos();
@@ -224,6 +229,10 @@ export default function MaisModal({
   const [sucesso, setSucesso] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [busca, setBusca] = useState("");
+  const [unidadeExpandida, setUnidadeExpandida] = useState(null);
+  const [editor, setEditor] = useState(null);
+  const { closing: editorClosing, close: closeEditor } = useBottomSheet(() => setEditor(null), 280, !!editor);
+  const [valoresEditor, setValoresEditor] = useState({});
 
   const [novoSegmento, setNovoSegmento] = useState("");
   const [modoUnidadesSegmento, setModoUnidadesSegmento] = useState("todas");
@@ -236,6 +245,7 @@ export default function MaisModal({
   const fileInputRef = useRef(null);
   const [csvData, setCsvData] = useState([]);
   const [csvErros, setCsvErros] = useState([]);
+  const [csvIgnoradas, setCsvIgnoradas] = useState([]);
 
   const [calendarios, setCalendarios] = useState([]);
   const [sincronismos, setSincronismos] = useState([]);
@@ -325,6 +335,7 @@ export default function MaisModal({
     setRegSel(null);
     setCsvData([]);
     setCsvErros([]);
+    setCsvIgnoradas([]);
     setNovoSegmento("");
   };
 
@@ -397,7 +408,7 @@ export default function MaisModal({
       setErro("Apenas Admin e Núcleo podem excluir segmentos.");
       return;
     }
-    if (!window.confirm(`Excluir o segmento "${nome}"?`)) return;
+    if (!(await confirmarAcao({ title: "Excluir segmento?", message: `Excluir o segmento "${nome}"?`, danger: true, confirmLabel: "Excluir" }))) return;
     try {
       await excluirSegmento(id);
     } catch (e) {
@@ -480,36 +491,45 @@ export default function MaisModal({
     }
   };
 
-  const handleFileUpload = (event) => {
+  const handleFileUpload = async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const linhas = ev.target.result.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (!/\.(xlsx|xls)$/i.test(file.name)) {
+      setCsvData([]); setCsvIgnoradas([]); setCsvErros(["Envie uma planilha Excel .xlsx ou .xls."]); event.target.value = ""; return;
+    }
+    try {
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
+      const linhas = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { header: 1, defval: "", raw: false });
+      const canon = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+      const comCabecalho = canon(linhas[0]?.[0]).includes("unidade");
+      const inicio = comCabecalho ? 1 : 0;
+      const cabecalhoCanonico = (linhas[0] || []).map(canon);
+      const indiceTurmas = comCabecalho ? cabecalhoCanonico.findIndex((coluna) => coluna.includes("nome da turma")) : -1;
+      const primeiraColunaTurma = indiceTurmas >= 0 ? indiceTurmas : 3;
+      const nomesSegmentos = segmentos.map((item) => item.nome);
       const dados = [];
       const erros = [];
-      linhas.forEach((linha, index) => {
-        if (index === 0 && linha.toLowerCase().includes("unidade")) return;
-        const partes = linha.split(",").map((p) => p.trim());
-        if (partes.length < 4) {
-          erros.push(`Linha ${index + 1}: faltam colunas.`);
-          return;
-        }
-        const [unidade, serie, turno, turma] = partes;
-        if (!unidade || !serie || !turno || !turma) {
-          erros.push(`Linha ${index + 1}: preencha todas as colunas.`);
-          return;
-        }
-        if (!TURNOS.includes(turno.toUpperCase())) {
-          erros.push(`Linha ${index + 1}: o turno deve ser M ou T.`);
-          return;
-        }
-        dados.push({ unidade: normalizarNome(unidade), serie, turno: turno.toUpperCase(), turma });
+      const ignoradas = [];
+      linhas.slice(inicio).forEach((linha, offset) => {
+        if (!linha.some((cell) => String(cell || "").trim())) return;
+        const [unidadeRaw, serieRaw, turnoRaw] = linha;
+        const unidade = String(unidadeRaw || "").trim();
+        const serie = String(serieRaw || "").trim();
+        const serieCadastrada = nomesSegmentos.find((item) => canon(item) === canon(serie));
+        const numeroLinha = inicio + offset + 1;
+        if (!unidade || !serie || !turnoRaw) { erros.push(`Linha ${numeroLinha}: unidade, série e turno são obrigatórios.`); return; }
+        if (!serieCadastrada) { ignoradas.push(`Linha ${numeroLinha}: segmento "${serie}" não cadastrado.`); return; }
+        const turnoCanonico = canon(turnoRaw);
+        const turno = turnoCanonico === "manha" || turnoCanonico === "m" ? "M" : turnoCanonico === "tarde" || turnoCanonico === "t" ? "T" : "";
+        if (!TURNOS.includes(turno)) { erros.push(`Linha ${numeroLinha}: turno inválido (use Manhã/M ou Tarde/T).`); return; }
+        const turmas = linha.slice(primeiraColunaTurma).map((item) => String(item || "").trim()).filter(Boolean);
+        if (!turmas.length) { erros.push(`Linha ${numeroLinha}: preencha pelo menos um nome de turma.`); return; }
+        turmas.forEach((turma) => dados.push({ unidade: normalizarNome(unidade), serie: serieCadastrada, turno, turma }));
       });
-      setCsvData(dados);
-      setCsvErros(erros);
-    };
-    reader.readAsText(file, "UTF-8");
+      setCsvData(dados); setCsvErros(erros); setCsvIgnoradas(ignoradas);
+    } catch (error) {
+      console.error(error); setCsvData([]); setCsvIgnoradas([]); setCsvErros(["Não foi possível ler a planilha. Envie um arquivo .xlsx ou .xls."]);
+    }
     event.target.value = "";
   };
 
@@ -661,7 +681,7 @@ export default function MaisModal({
         return;
       }
     }
-    if (!window.confirm("Remover esta exceção?")) return;
+    if (!(await confirmarAcao({ title: "Remover exceção?", message: "Remover esta exceção?", danger: true, confirmLabel: "Remover" }))) return;
     try {
       await updateDoc(doc(db, "calendarios", calSel.id), {
         excecoes: (calSel.excecoes || []).filter((e) => e.id !== id),
@@ -682,7 +702,7 @@ export default function MaisModal({
       setErro("Você não tem permissão para excluir turmas dessa unidade.");
       return;
     }
-    if (!window.confirm(`Excluir a turma "${turma.turma}"?`)) return;
+    if (!(await confirmarAcao({ title: "Excluir turma?", message: `Excluir a turma "${turma.turma}"?`, danger: true, confirmLabel: "Excluir" }))) return;
     try {
       await deleteDoc(doc(db, "turmas_escolares", turma.id));
     } catch (e) {
@@ -701,7 +721,7 @@ export default function MaisModal({
     const msg =
       `Deseja excluir a unidade "${nome}"?` +
       (daUnidade.length ? `\n\n${daUnidade.length} turma(s) também serão excluídas.` : "");
-    if (!window.confirm(msg)) return;
+    if (!(await confirmarAcao({ title: "Confirmar exclusão?", message: msg, danger: true, confirmLabel: "Excluir" }))) return;
     setSalvando(true);
     try {
       const batch = writeBatch(db);
@@ -722,7 +742,7 @@ export default function MaisModal({
       setErro("Você não tem permissão para excluir calendários.");
       return;
     }
-    if (!window.confirm(`Excluir o calendário "${cal.nome}"?`)) return;
+    if (!(await confirmarAcao({ title: "Excluir calendário?", message: `Excluir o calendário "${cal.nome}"?`, danger: true, confirmLabel: "Excluir" }))) return;
     try {
       await deleteDoc(doc(db, "calendarios", cal.id));
     } catch (e) {
@@ -732,7 +752,7 @@ export default function MaisModal({
   };
 
   const excluirSincronismo = async (sincronismo) => {
-    if (!window.confirm(`Remover o sincronismo "${sincronismo.nome}" e todas as guias?`)) return;
+    if (!(await confirmarAcao({ title: "Remover sincronismo?", message: `Remover o sincronismo "${sincronismo.nome}" e todas as guias?`, danger: true, confirmLabel: "Remover" }))) return;
     try {
       await removerSincronismo(sincronismo.id);
     } catch (e) {
@@ -771,7 +791,7 @@ export default function MaisModal({
       setErro("Você não tem permissão para excluir este usuário.");
       return;
     }
-    if (!window.confirm(`Excluir o usuário "${u.nome || u.email}"? Esta ação é permanente.`)) return;
+    if (!(await confirmarAcao({ title: "Excluir usuário?", message: `Excluir o usuário "${u.nome || u.email}"? Esta ação é permanente.`, danger: true, confirmLabel: "Excluir" }))) return;
     try {
       await deleteDoc(doc(db, "users", u.id));
       setUsuarios((a) => a.filter((x) => x.id !== u.id));
@@ -792,38 +812,38 @@ export default function MaisModal({
     { id: "excecao", icon: CalendarX, label: "Nova exceção", desc: "Feriados/Recessos", ok: gerente },
     { id: "unidade", icon: Building2, label: "Nova unidade", desc: "Cadastrar unidade", ok: adminNucleo },
     { id: "segmento", icon: Layers, label: "Novo segmento", desc: "Adicionar série", ok: adminNucleo },
-    { id: "csv", icon: FileSpreadsheet, label: "Importar CSV", desc: "Várias turmas", ok: adminNucleo },
+    { id: "turmas-excel", icon: FileSpreadsheet, label: "Importar turmas por Excel", desc: "Várias turmas", ok: adminNucleo },
     { id: "calendario", icon: CalendarPlus, label: "Novo calendário", desc: "Calendário acadêmico", ok: adminNucleo },
     { id: "regional", icon: UserCheck, label: "Atribuir unidades", desc: "Vincular regional", ok: adminNucleo },
   ].filter((a) => a.ok);
 
   const REM = [
-    { id: "materia", icon: Layers, label: "Remover matéria", desc: "Retirar disciplina", ok: adminNucleo },
-    { id: "r-sincronismo", icon: FileSpreadsheet, label: "Remover sincronismo", desc: "Excluir planilha", ok: adminNucleo },
-    { id: "r-excecao", icon: CalendarX, label: "Remover exceção", desc: "Excluir dia", ok: podeTurma },
-    { id: "r-turma", icon: GraduationCap, label: "Remover turma", desc: "Excluir turma", ok: podeTurma },
-    { id: "r-usuario", icon: UserMinus, label: "Remover usuário", desc: "Excluir usuário", ok: podeTurma },
-    { id: "r-segmento", icon: Layers, label: "Remover segmento", desc: "Excluir série", ok: adminNucleo },
-    { id: "r-unidade", icon: Building2, label: "Remover unidade", desc: "Excluir unidade", ok: adminNucleo },
-    { id: "r-calendario", icon: CalendarX, label: "Remover calendário", desc: "Excluir calendário", ok: adminNucleo },
+    { id: "materia", icon: Layers, label: "Remover/Editar matéria", desc: "Gerenciar disciplinas", ok: adminNucleo },
+    { id: "r-sincronismo", icon: FileSpreadsheet, label: "Remover/Editar sincronismo", desc: "Gerenciar planilhas", ok: adminNucleo },
+    { id: "r-excecao", icon: CalendarX, label: "Remover/Editar exceção", desc: "Gerenciar exceções", ok: podeTurma },
+    { id: "r-turma", icon: GraduationCap, label: "Remover/Editar turma", desc: "Gerenciar turmas", ok: podeTurma },
+    { id: "r-usuario", icon: UserMinus, label: "Remover/Editar usuário", desc: "Gerenciar usuários", ok: podeTurma },
+    { id: "r-segmento", icon: Layers, label: "Remover/Editar segmento", desc: "Gerenciar séries", ok: adminNucleo },
+    { id: "r-unidade", icon: Building2, label: "Remover/Editar unidade", desc: "Gerenciar unidades", ok: adminNucleo },
+    { id: "r-calendario", icon: CalendarX, label: "Remover/Editar calendário", desc: "Gerenciar calendários", ok: adminNucleo },
   ].filter((a) => a.ok);
 
   const TITULOS = {
     materia: "Matérias",
     "ver-sincronismo": "Conferir sincronismo",
-    turma: "Nova turma", unidade: "Nova unidade", csv: "Importar turmas",
+    turma: "Nova turma", unidade: "Nova unidade", "turmas-excel": "Importar turmas por Excel",
     calendario: "Novo calendário", excecao: "Nova exceção", regional: "Atribuir unidades",
     segmento: "Novo segmento",
     sincronismo: "Novo sincronismo", "r-sincronismo": "Remover sincronismo",
-    "r-turma": "Remover turma", "r-unidade": "Remover unidade",
-    "r-calendario": "Remover calendário", "r-excecao": "Remover exceção",
+    "r-turma": "Remover/Editar turma", "r-unidade": "Remover/Editar unidade",
+    "r-calendario": "Remover/Editar calendário", "r-excecao": "Remover/Editar exceção",
     "r-usuario": "Remover usuário", "r-segmento": "Remover segmento",
   };
 
   if (perfilCarregando) {
     return (
-      <div className="fixed inset-0 z-[999] flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" onClick={onClose}>
-        <div className="w-full rounded-t-[28px] bg-white px-8 py-6 text-sm font-semibold sm:w-auto sm:rounded-[28px]" onClick={(e) => e.stopPropagation()}>
+      <div className={`bottom-sheet-backdrop fixed inset-0 z-[999] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
+        <div className={`bottom-sheet-panel w-full rounded-t-[28px] bg-white px-8 py-6 text-sm font-semibold shadow-[0_-12px_40px_rgba(0,0,0,0.12)] sm:w-auto ${closing ? "is-closing" : ""}`} onClick={(e) => e.stopPropagation()}>
           Carregando...
         </div>
       </div>
@@ -836,7 +856,7 @@ export default function MaisModal({
   if (tela === "usuario") {
     return (
       <CadastrarUsuario
-        onClose={onClose}
+        onClose={close}
         onSuccess={() => onUsuarioCadastrado?.()}
         perfilAtivo={perfilAtivo}
         unidadesEscopo={unidadesEscopo}
@@ -844,9 +864,9 @@ export default function MaisModal({
     );
   }
 
-  const termo = busca.trim().toLocaleLowerCase("pt-BR");
-  const filtra = (...partes) =>
-    !termo || partes.join(" ").toLocaleLowerCase("pt-BR").includes(termo);
+  const normalizarBusca = (texto) => String(texto || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLocaleLowerCase("pt-BR");
+  const termo = normalizarBusca(busca);
+  const filtra = (...partes) => !termo || normalizarBusca(partes.filter(Boolean).join(" ")).includes(termo);
 
   const excecoesVisiveis = (cal) =>
     (cal?.excecoes || []).filter((e) => {
@@ -857,10 +877,10 @@ export default function MaisModal({
 
   const listaCalendarios = (
     <div className="flex flex-col gap-2">
-      {calendarios.length === 0 ? (
+      {calendarios.filter((c) => filtra(c.nome, c.inicio, c.fim)).length === 0 ? (
         <Vazio>Nenhum calendário cadastrado.</Vazio>
       ) : (
-        calendarios.map((c) => (
+        calendarios.filter((c) => filtra(c.nome, c.inicio, c.fim)).map((c) => (
           <ItemLista
             key={c.id}
             titulo={c.nome}
@@ -897,7 +917,29 @@ export default function MaisModal({
     return voltar();
   };
 
+  const abrirEditor = (titulo, campos, salvar) => {
+    setValoresEditor(Object.fromEntries(campos.map((campo) => [campo.id, campo.value ?? ""])));
+    setEditor({ titulo, campos, salvar });
+  };
+
+  const salvarEditor = async () => {
+    if (!editor || salvando) return;
+    setSalvando(true);
+    try {
+      await editor.salvar(valoresEditor);
+      setEditor(null);
+      setSucesso("Alterações salvas.");
+      setTimeout(() => setSucesso(""), 3500);
+    } catch (error) {
+      console.error("Erro ao editar registro:", error);
+      setErro(error.message || "Não foi possível salvar as alterações.");
+    } finally {
+      setSalvando(false);
+    }
+  };
+
   const mostrarRemover = modo === "remover" && REM.length > 0;
+  const servicosMenu = (mostrarRemover ? REM : ADD).filter((item) => filtra(item.label, item.desc));
 
   const ServicoBotao = ({ icon: Icon, label, onClick, perigo }) => (
     <button
@@ -905,17 +947,15 @@ export default function MaisModal({
       onClick={onClick}
       className="flex flex-col items-center justify-center gap-2 rounded-2xl bg-white p-3 shadow-sm border border-gray-100 hover:shadow-md transition-all active:scale-95"
     >
-      <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-yellow-100 text-black">
-        <Icon size={24} strokeWidth={1.5} />
-      </div>
+      <Icon size={22} strokeWidth={1.7} className="text-black" />
       <span className="text-center text-[11px] font-semibold text-gray-700 leading-tight">{label}</span>
     </button>
   );
 
   return (
-    <div className="fixed inset-0 z-[999] flex items-end justify-center bg-black/50 backdrop-blur-sm p-0 sm:items-center sm:p-4" onClick={onClose}>
+    <div className={`bottom-sheet-backdrop fixed inset-0 z-[999] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
       <div
-        className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-white p-5 pb-8"
+        className={`bottom-sheet-panel max-h-[94dvh] w-full max-w-4xl overflow-y-auto rounded-t-[28px] border border-gray-100 bg-white p-5 pb-[max(24px,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,0.12)] sm:p-8 ${closing ? "is-closing" : ""}`}
         style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -941,7 +981,7 @@ export default function MaisModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
             aria-label="Fechar"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#f2f2f2] hover:bg-gray-200 transition-colors"
           >
@@ -961,65 +1001,61 @@ export default function MaisModal({
           </div>
         )}
 
+        {editor && <div className={`bottom-sheet-backdrop fixed inset-0 z-[1001] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${editorClosing ? "is-closing" : ""}`} onClick={(event) => { if (event.target === event.currentTarget) closeEditor(); }}>
+          <form className={`bottom-sheet-panel w-full max-w-xl space-y-4 rounded-t-[28px] border border-gray-100 bg-white p-5 pb-[max(24px,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${editorClosing ? "is-closing" : ""}`} onClick={(event) => event.stopPropagation()} onSubmit={(event) => { event.preventDefault(); salvarEditor(); }}>
+            <h3 className="text-lg font-extrabold">Editar {editor.titulo}</h3>
+            {editor.campos.map((campo) => <label key={campo.id} className="block text-sm font-semibold text-gray-700">{campo.label}
+              {campo.tipo === "select" ? <select className={`${field} mt-1`} value={valoresEditor[campo.id] || ""} onChange={(event) => setValoresEditor((atual) => ({ ...atual, [campo.id]: event.target.value }))}>{campo.opcoes.map(([valor, nome]) => <option key={valor} value={valor}>{nome}</option>)}</select>
+                : <input required className={`${field} mt-1`} type={campo.tipo || "text"} value={valoresEditor[campo.id] || ""} onChange={(event) => setValoresEditor((atual) => ({ ...atual, [campo.id]: event.target.value }))} />}
+            </label>)}
+            <div className="flex gap-2"><button type="button" onClick={closeEditor} className="flex-1 rounded-xl bg-gray-100 py-3 font-semibold">Cancelar</button><button type="submit" disabled={salvando} className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-pensi-yellow py-3 font-semibold text-gray-950 disabled:opacity-50"><Save size={16} />{salvando ? "Salvando..." : "Salvar"}</button></div>
+          </form>
+        </div>}
+
         {/* ============ MENU INICIAL ============ */}
         {!tela && (
           <div className="flex flex-col gap-6">
-            <div className="flex items-center gap-3 rounded-full bg-[#f2f2f2] px-4 py-3 text-gray-500">
+            <div><h3 className="text-xl font-semibold tracking-tight text-gray-950">O que você gostaria de fazer?</h3><p className="mt-1 text-sm text-gray-500">Escolha uma área para adicionar, consultar ou atualizar informações.</p></div>
+            <label className="flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-gray-500">
               <Search size={18} />
-              <span className="text-sm">Do que você precisa?</span>
-            </div>
+              <input type="search" value={busca} onChange={(event) => setBusca(event.target.value)} placeholder="Do que você precisa?" className="min-w-0 flex-1 bg-transparent text-sm text-gray-900 outline-none" />
+            </label>
 
             {REM.length > 0 && (
-              <div className="flex gap-3 overflow-x-auto pb-2 snap-x" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+              <div className="grid gap-3 sm:grid-cols-2" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
                 <style>{`::-webkit-scrollbar { display: none; }`}</style>
                 <button
                   type="button"
                   onClick={() => setModo("adicionar")}
-                  className={`relative flex min-w-[200px] flex-1 snap-start flex-col justify-between overflow-hidden rounded-2xl p-4 text-left transition-all ${
+                  className={`group flex min-h-24 items-center gap-4 rounded-2xl border p-4 text-left transition ${
                     modo === "adicionar" 
-                      ? "bg-yellow-400 text-gray-900 shadow-lg" 
-                      : "bg-gray-100 text-gray-500"
+                      ? "border-amber-300 bg-amber-50 text-gray-950"
+                      : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
                   }`}
                 >
-                  <div className="relative z-10">
-                    <h3 className="text-lg font-bold leading-tight">Adicionar</h3>
-                    <p className={`text-xs ${modo === "adicionar" ? "text-yellow-800" : "text-gray-400"}`}>Criar novos registros</p>
-                  </div>
-                  <div className="mt-4 flex items-center gap-1 text-xs font-semibold relative z-10">
-                    Acessar <ChevronRight size={14} />
-                  </div>
-                  <div className="absolute -right-4 -bottom-4 opacity-10">
-                    <PlusCircle size={80} />
-                  </div>
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pensi-yellow text-gray-950"><PlusCircle size={19}/></span>
+                  <span className="min-w-0 flex-1"><span className="block text-base font-semibold">Adicionar</span><span className="mt-1 block text-sm text-gray-500">Criar novos registros</span></span><ChevronRight size={17} className="text-gray-400 transition group-hover:translate-x-0.5"/>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setModo("remover")}
-                  className={`relative flex min-w-[200px] flex-1 snap-start flex-col justify-between overflow-hidden rounded-2xl p-4 text-left transition-all ${
+                  className={`group flex min-h-24 items-center gap-4 rounded-2xl border p-4 text-left transition ${
                     modo === "remover" 
-                      ? "bg-yellow-400 text-gray-900 shadow-lg" 
-                      : "bg-gray-100 text-gray-500"
+                      ? "border-amber-300 bg-amber-50 text-gray-950"
+                      : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
                   }`}
                 >
-                  <div className="relative z-10">
-                    <h3 className="text-lg font-bold leading-tight">Remover</h3>
-                    <p className={`text-xs ${modo === "remover" ? "text-yellow-800" : "text-gray-400"}`}>Excluir registros</p>
-                  </div>
-                  <div className="mt-4 flex items-center gap-1 text-xs font-semibold relative z-10">
-                    Acessar <ChevronRight size={14} />
-                  </div>
-                  <div className="absolute -right-4 -bottom-4 opacity-10">
-                    <Trash2 size={80} />
-                  </div>
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-800"><Trash2 size={18}/></span>
+                  <span className="min-w-0 flex-1"><span className="block text-base font-semibold">Remover ou editar</span><span className="mt-1 block text-sm text-gray-500">Consultar e gerenciar registros</span></span><ChevronRight size={17} className="text-gray-400 transition group-hover:translate-x-0.5"/>
                 </button>
               </div>
             )}
 
             <div>
-              <h3 className="mb-3 text-lg font-bold text-gray-900">Serviços</h3>
-              <div className="grid grid-cols-4 gap-3">
-                {(mostrarRemover ? REM : ADD).map((a) => (
+              <h3 className="mb-3 text-sm font-semibold text-gray-900">Áreas disponíveis</h3>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {servicosMenu.map((a) => (
                   <ServicoBotao
                     key={a.id}
                     icon={mostrarRemover ? Trash2 : a.icon}
@@ -1028,6 +1064,7 @@ export default function MaisModal({
                     onClick={() => ir(a.id)}
                   />
                 ))}
+                {servicosMenu.length === 0 && <p className="col-span-4 py-6 text-center text-xs text-gray-500">Nenhum resultado encontrado.</p>}
               </div>
             </div>
           </div>
@@ -1066,7 +1103,7 @@ export default function MaisModal({
         {tela === "ver-sincronismo" && (
           <div className="flex max-h-[55vh] flex-col gap-2 overflow-y-auto">
             {sincronismos.length === 0 ? <Vazio>Nenhum sincronismo cadastrado.</Vazio> : sincronismos.map((item) => (
-              <button key={item.id} type="button" onClick={() => { onNavigate?.({ key: item.materia, ano: item.ano }); onClose(); }} className="flex w-full items-center gap-3 rounded-2xl bg-[#f2f2f2] px-4 py-3 text-left transition-colors hover:bg-yellow-50">
+              <button key={item.id} type="button" onClick={() => { onNavigate?.({ key: item.materia, ano: item.ano }); close(); }} className="flex w-full items-center gap-3 rounded-2xl bg-[#f2f2f2] px-4 py-3 text-left transition-colors hover:bg-yellow-50">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white"><Eye size={18} /></span>
                 <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{item.nome}</span><span className="block truncate text-sm text-gray-500">{item.materiaNome || item.materia} · {item.ano}</span></span>
                 <ChevronRight size={18} className="shrink-0 text-gray-400" />
@@ -1146,23 +1183,25 @@ export default function MaisModal({
           </div>
         )}
 
-        {/* ============ IMPORTAR CSV ============ */}
-        {tela === "csv" && (
+        {/* ============ IMPORTAR TURMAS POR EXCEL ============ */}
+        {tela === "turmas-excel" && (
           <div>
             <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-800">
-              O CSV deve ter as colunas nesta ordem:
-              <b className="mt-1 block">Unidade, Série, Turno, Nome da Turma</b>
+              Selecione uma planilha Excel (.xlsx ou .xls) com estas colunas:
+              <b className="mt-1 block">Unidade | Série | Turno | Nome da Turma | Nome da Turma...</b>
             </div>
 
-            <input ref={fileInputRef} type="file" accept=".csv" onChange={handleFileUpload} className="hidden" />
+            <input ref={fileInputRef} type="file" accept=".xlsx,.xls" onChange={handleFileUpload} className="hidden" />
 
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
               className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-[#f2f2f2] py-4 font-semibold hover:bg-gray-200 transition-colors"
             >
-              <Upload size={18} /> Selecionar arquivo CSV
+              <Upload size={18} /> Selecionar arquivo Excel
             </button>
+
+            {!!csvIgnoradas.length && <div className="mt-4 rounded-2xl bg-amber-50 px-4 py-3"><p className="mb-1 text-sm font-bold text-amber-900">Linhas ignoradas e avisos ({csvIgnoradas.length})</p>{csvIgnoradas.map((aviso, i) => <p key={i} className="text-xs text-amber-800">{aviso}</p>)}</div>}
 
             {csvErros.length > 0 && (
               <div className="mt-4 rounded-2xl bg-rose-50 px-4 py-3">
@@ -1379,6 +1418,7 @@ export default function MaisModal({
                   key={t.id}
                   titulo={t.turma}
                   subtitulo={`${t.unidade} · ${t.serie} · ${t.turno === "M" ? "Manhã" : "Tarde"}`}
+                  editar={() => abrirEditor("turma", [{ id: "turma", label: "Nome da turma", value: t.turma }, { id: "serie", label: "Série", value: t.serie }, { id: "turno", label: "Turno", tipo: "select", value: t.turno || "M", opcoes: [["M", "Manhã"], ["T", "Tarde"]] }], async (v) => updateDoc(doc(db, "turmas_escolares", t.id), { turma: v.turma.trim(), serie: v.serie.trim(), turno: v.turno }))}
                   excluir={() => excluirTurma(t)}
                 />
               ))}
@@ -1429,16 +1469,13 @@ export default function MaisModal({
             </div>
             <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
               {unidadesRemover.map((u) => {
-                const qtd = turmas.filter((t) => t.unidade === u).length;
-                return (
-                  <ItemLista
-                    key={u}
-                    titulo={u}
-                    subtitulo={`${qtd} ${qtd === 1 ? "turma" : "turmas"}`}
-                    excluir={() => excluirUnidadeCompleta(u)}
-                    desabilitado={salvando}
-                  />
-                );
+                const registros = turmas.filter((t) => t.unidade === u);
+                const unicos = [...new Map(registros.map((t) => [`${normalizarBusca(t.turma)}|${normalizarBusca(t.serie)}|${t.turno || ""}`, t])).values()];
+                const expandida = unidadeExpandida === u;
+                return <div key={u} className="rounded-2xl bg-[#f2f2f2] p-2">
+                  <ItemLista titulo={u} subtitulo={`${unicos.length} ${unicos.length === 1 ? "turma cadastrada" : "turmas cadastradas"}`} onClick={() => setUnidadeExpandida(expandida ? null : u)} excluir={() => excluirUnidadeCompleta(u)} desabilitado={salvando} />
+                  {expandida && <div className="mt-2 space-y-1 px-3 pb-2">{unicos.length ? unicos.map((t) => <ItemLista key={`${t.id}-${t.turma}`} titulo={t.turma} subtitulo={`${t.serie || "Série não informada"} · ${t.turno === "M" ? "Manhã" : t.turno === "T" ? "Tarde" : "Turno não informado"}${t.ativo === false ? " · Inativa" : ""}`} editar={() => abrirEditor("turma", [{ id: "turma", label: "Nome da turma", value: t.turma }, { id: "serie", label: "Série", value: t.serie }, { id: "turno", label: "Turno", tipo: "select", value: t.turno || "M", opcoes: [["M", "Manhã"], ["T", "Tarde"]] }], async (v) => updateDoc(doc(db, "turmas_escolares", t.id), { turma: v.turma.trim(), serie: v.serie.trim(), turno: v.turno }))} />) : <p className="text-xs text-gray-500">Nenhuma turma cadastrada no banco.</p>}</div>}
+                </div>;
               })}
               {unidadesRemover.length === 0 && <Vazio>Nada encontrado.</Vazio>}
             </div>
@@ -1448,15 +1485,17 @@ export default function MaisModal({
         {/* ============ REMOVER SEGMENTO ============ */}
         {tela === "r-segmento" && (
           <div>
+            <label className="mb-3 flex items-center gap-3 rounded-2xl bg-[#f2f2f2] px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar série ou segmento..." className="flex-1 bg-transparent text-sm outline-none" /></label>
             <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
-              {segmentos.length === 0 ? (
+              {segmentos.filter((s) => filtra(s.nome, s.id)).length === 0 ? (
                 <Vazio>Nenhum segmento cadastrado no banco.</Vazio>
               ) : (
-                segmentos.map((s) => (
+                segmentos.filter((s) => filtra(s.nome, s.id)).map((s) => (
                   <ItemLista
                     key={s.id}
                     titulo={s.nome}
                     subtitulo="Série / Segmento"
+                    editar={() => abrirEditor("segmento", [{ id: "nome", label: "Nome do segmento", value: s.nome }], async (v) => updateDoc(doc(db, "segmentos_db", s.id), { nome: v.nome.trim() }))}
                     excluir={() => handleExcluirSegmento(s.id, s.nome)}
                   />
                 ))
@@ -1467,27 +1506,34 @@ export default function MaisModal({
 
         {/* ============ REMOVER CALENDÁRIO ============ */}
         {tela === "r-sincronismo" && (
+          <div>
+          <label className="mb-3 flex items-center gap-3 rounded-2xl bg-[#f2f2f2] px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar sincronismo..." className="flex-1 bg-transparent text-sm outline-none" /></label>
           <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
-            {sincronismos.length === 0 ? <Vazio>Nenhum sincronismo cadastrado.</Vazio> : sincronismos.map((item) => (
-              <ItemLista key={item.id} titulo={item.nome} subtitulo={`${item.materiaNome || item.materia} · ${item.ano}`} excluir={() => excluirSincronismo(item)} desabilitado={salvando} />
+            {sincronismos.filter((item) => filtra(item.nome, item.materiaNome, item.materia, item.ano)).length === 0 ? <Vazio>Nenhum sincronismo encontrado.</Vazio> : sincronismos.filter((item) => filtra(item.nome, item.materiaNome, item.materia, item.ano)).map((item) => (
+              <ItemLista key={item.id} titulo={item.nome} subtitulo={`${item.materiaNome || item.materia} · ${item.ano}`} editar={() => abrirEditor("sincronismo", [{ id: "nome", label: "Nome", value: item.nome }, { id: "ano", label: "Ano", value: item.ano }], async (v) => updateDoc(doc(db, "sincronismos", item.id), { nome: v.nome.trim(), ano: String(v.ano).trim() }))} excluir={() => excluirSincronismo(item)} desabilitado={salvando} />
             ))}
+          </div>
           </div>
         )}
 
         {tela === "r-calendario" && (
-          <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
-            {calendarios.length === 0 ? (
-              <Vazio>Nenhum calendário cadastrado.</Vazio>
+          <div>
+            <label className="mb-3 flex items-center gap-3 rounded-2xl bg-[#f2f2f2] px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar calendário..." className="flex-1 bg-transparent text-sm outline-none" /></label>
+            <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
+            {calendarios.filter((c) => filtra(c.nome, c.inicio, c.fim)).length === 0 ? (
+              <Vazio>Nenhum calendário encontrado.</Vazio>
             ) : (
-              calendarios.map((c) => (
+              calendarios.filter((c) => filtra(c.nome, c.inicio, c.fim)).map((c) => (
                 <ItemLista
                   key={c.id}
                   titulo={c.nome}
                   subtitulo={`${fmt(c.inicio)} até ${fmt(c.fim)}`}
+                  editar={() => abrirEditor("calendário", [{ id: "nome", label: "Nome", value: c.nome }, { id: "inicio", label: "Data inicial", tipo: "date", value: c.inicio }, { id: "fim", label: "Data final", tipo: "date", value: c.fim }], async (v) => updateDoc(doc(db, "calendarios", c.id), { nome: v.nome.trim(), inicio: v.inicio, fim: v.fim }))}
                   excluir={() => excluirCalendario(c)}
                 />
               ))
             )}
+            </div>
           </div>
         )}
 
@@ -1500,11 +1546,13 @@ export default function MaisModal({
         )}
 
         {tela === "r-excecao" && calSel && (
+          <div>
+          <label className="mb-3 flex items-center gap-3 rounded-2xl bg-[#f2f2f2] px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por motivo, unidade, série ou turma..." className="flex-1 bg-transparent text-sm outline-none" /></label>
           <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
-            {excecoesVisiveis(calSel).length === 0 ? (
+            {excecoesVisiveis(calSel).filter((e) => filtra(e.motivo, unidadeDaExcecao(e), e.serie, e.turma, e.tipo, e.dataInicio, e.dataFim)).length === 0 ? (
               <Vazio>Nenhuma exceção neste calendário.</Vazio>
             ) : (
-              excecoesVisiveis(calSel).map((e) => (
+              excecoesVisiveis(calSel).filter((e) => filtra(e.motivo, unidadeDaExcecao(e), e.serie, e.turma, e.tipo, e.dataInicio, e.dataFim)).map((e) => (
                 <ItemLista
                   key={e.id}
                   titulo={`${fmt(e.dataInicio)}${
@@ -1513,10 +1561,12 @@ export default function MaisModal({
                   subtitulo={`${e.motivo} · ${unidadeDaExcecao(e) || "Todas as unidades"} · ${
                     e.tipo === "todas" ? "Toda a unidade" : e.tipo === "serie" ? e.serie : e.turma
                   }`}
+                  editar={() => abrirEditor("exceção", [{ id: "dataInicio", label: "Data inicial", tipo: "date", value: e.dataInicio }, { id: "dataFim", label: "Data final", tipo: "date", value: e.dataFim || e.dataInicio }, { id: "motivo", label: "Motivo", value: e.motivo }], async (v) => updateDoc(doc(db, "calendarios", calSel.id), { excecoes: (calSel.excecoes || []).map((item) => item === e ? { ...item, dataInicio: v.dataInicio, dataFim: v.dataFim, motivo: v.motivo.trim() } : item) }))}
                   excluir={() => removerExcecao(e.id)}
                 />
               ))
             )}
+          </div>
           </div>
         )}
       </div>

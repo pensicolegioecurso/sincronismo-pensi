@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from "react";
-import { collection, query, where, getDocs, onSnapshot, doc, getDoc, updateDoc, arrayUnion, arrayRemove } from "firebase/firestore";
+import { collection, query, where, getDocs, onSnapshot, doc, getDoc, updateDoc, arrayUnion, arrayRemove, serverTimestamp } from "firebase/firestore";
 import { db } from "../../services/firebase";
 import { useMaterias } from "../../hooks/useMaterias";
 import FeedHeader from "./feed/FeedHeader";
@@ -27,7 +27,7 @@ function normalizarTexto(valor) {
   return String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo, onBack, onChat, onFamily, onProfileOpen, onDirects }) {
+export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo, onChat, onFamily, onProfileOpen, onDirects, onReports }) {
   const { materias } = useMaterias();
   const materiasPorChave = useMemo(() => Object.fromEntries(materias.map((item) => [item.key, item.nome])), [materias]);
   const chat = useChatModal();
@@ -53,7 +53,7 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
   const [comentariosAbertos, setComentariosAbertos] = useState({});
   const [paginaAtual, setPaginaAtual] = useState(1);
 
-  const isAdminOrNucleo = ["admin", "nucleo"].includes(perfilAtivo);
+  const isAdminOrNucleo = ["admin", "administrador", "nucleo"].includes(perfilAtivo);
   const isRegional = perfilAtivo === "regional";
   const isDirecao = ["diretor", "direcao", "coordenador"].includes(perfilAtivo);
   const isProfessor = perfilAtivo === "professor";
@@ -79,6 +79,14 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
       setFavoritos((atuais) => estaFavorito ? [...atuais, uid] : atuais.filter((id) => id !== uid));
       console.error("Erro ao atualizar favorito:", error);
     }
+  };
+
+  const decidirJustificativa = async (post, decisao) => {
+    try {
+      const aprovada = decisao === "aprovada";
+      await updateDoc(doc(db, "checks", post.id), { decisaoJustificativa: decisao, status: aprovada ? "Justificado" : "Pendente", justificativaDecididaPor: user.uid, justificativaDecididaEm: serverTimestamp() });
+      setFeedPosts((atuais) => atuais.map((item) => item.id === post.id ? { ...item, decisaoJustificativa: decisao, status: aprovada ? "Justificado" : "Pendente" } : item));
+    } catch (error) { console.error("Erro ao decidir justificativa:", error); }
   };
 
   const unidadesPermitidas = useMemo(() => {
@@ -157,7 +165,7 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
           posts.push({
             id: documento.id, tipo: data.tipo || "aula", professor: nomeProf, professorUid: data.professorUid || "", disciplina: nomeDisc, turma: data.serie || "",
             unidade, diaSemana: capitalizarDia(data.diaNome), dataReferencia: formatarDataReal(data.dataReal),
-            status: data.status || "", justificativa: data.justificativa || "", observacao: data.observacao || "",
+            status: data.status || "", justificativa: data.justificativa || "", decisaoJustificativa: data.decisaoJustificativa || "pendente", observacao: data.observacao || "",
             dataHoraObj: dataHoraValida ? dataHora : new Date(0),
             dataRealString: data.dataReal || "",
             dataHoraFormatada: dataHoraValida ? dataHora.toLocaleDateString("pt-BR") : "",
@@ -182,9 +190,15 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
     if (feedPosts.length === 0) return;
     const unsubscribes = feedPosts.map(post => {
       const q = query(collection(db, "checks", post.id, "comentarios"));
-      return onSnapshot(q, (snapshot) => {
+      const unsubComentarios = onSnapshot(q, (snapshot) => {
         setContagemComentarios(prev => ({ ...prev, [post.id]: snapshot.size }));
       });
+      const unsubCheck = onSnapshot(doc(db, "checks", post.id), (snapshot) => {
+        if (!snapshot.exists()) return;
+        const data = snapshot.data();
+        setFeedPosts((atuais) => atuais.map((item) => item.id === post.id ? { ...item, status: data.status || item.status, decisaoJustificativa: data.decisaoJustificativa || "pendente" } : item));
+      });
+      return () => { unsubComentarios(); unsubCheck(); };
     });
     return () => unsubscribes.forEach(unsub => unsub());
   }, [feedPosts]);
@@ -241,9 +255,10 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
     <div className="w-full min-w-0 pb-20 min-h-screen relative">
       <FeedHeader
         user={user} busca={busca} setBusca={setBusca}
-        onBack={onBack} onChat={onChat || chat.abrir} onFamily={onFamily}
+        onChat={onChat || chat.abrir} onFamily={onFamily}
         onProfileOpen={onProfileOpen}
         onDirects={onDirects}
+        onReports={onReports}
         filtroTipoFeed={filtroTipoFeed} setFiltroTipoFeed={setFiltroTipoFeed}
         filtroPeriodo={filtroPeriodo} setFiltroPeriodo={setFiltroPeriodo}
         filtroUnidade={filtroUnidade} setFiltroUnidade={setFiltroUnidade}
@@ -253,8 +268,7 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
         regionaisDisponiveis={regionaisDisponiveis}
       />
 
-      {/* Removido o max-w-2xl rígido e o bg-white para o fundo aparecer */}
-      <div className="w-full max-w-4xl mx-auto px-2 sm:px-4">
+      <div className="mx-auto w-full max-w-3xl px-4 sm:px-6">
         <FeedList 
           carregando={carregando} 
           posts={postsPaginados} 
@@ -266,6 +280,8 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
           favoritos={favoritos}
           onToggleFavorito={alternarFavorito}
           onProfileOpen={onProfileOpen}
+          podeDecidirJustificativa={isAdminOrNucleo || isDirecao}
+          onDecidirJustificativa={decidirJustificativa}
         />
 
         {totalPaginas > 1 && (

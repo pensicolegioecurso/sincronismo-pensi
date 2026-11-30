@@ -25,6 +25,7 @@ import ConfigHeader from "./config/ConfigHeader";
 import UnitsSection from "./config/UnitsSection";
 import CalendarsSection from "./config/CalendarsSection";
 import RegionalsSection from "./config/RegionalsSection";
+import { confirmarAcao } from "../ConfirmSheetProvider";
 
 import UnitModal from "./config/UnitModal";
 import ClassModal from "./config/ClassModal";
@@ -34,6 +35,8 @@ import CalendarModal from "./config/CalendarModal";
 import CalendarExceptionsModal from "./config/CalendarExceptionsModal";
 import SyncModal from "./config/SyncModal";
 import { removerSincronismo } from "../../services/sincronismos";
+import * as XLSX from "xlsx";
+import { useSegmentos } from "../../hooks/useSegmentos";
 import RemoveModal from "./config/RemoveModal";
 
 const TURNOS = ["M", "T"];
@@ -260,6 +263,8 @@ export default function TurmasAdmin({
   const fileInputRef = useRef(null);
   const [csvData, setCsvData] = useState([]);
   const [csvErros, setCsvErros] = useState([]);
+  const [csvIgnoradas, setCsvIgnoradas] = useState([]);
+  const { segmentos } = useSegmentos();
 
   const [calendarios, setCalendarios] = useState([]);
   const [sincronismos, setSincronismos] = useState([]);
@@ -547,7 +552,7 @@ export default function TurmasAdmin({
       return;
     }
 
-    if (!window.confirm(`Excluir a turma "${turma.turma}"?`)) return;
+    if (!(await confirmarAcao({ title: "Excluir turma?", message: `Excluir a turma "${turma.turma}"?`, danger: true, confirmLabel: "Excluir" }))) return;
 
     try {
       await deleteDoc(doc(db, "turmas_escolares", turma.id));
@@ -571,7 +576,7 @@ export default function TurmasAdmin({
         ? `\n\n${turmasDaUnidade.length} turma(s) também serão excluídas.`
         : "");
 
-    if (!window.confirm(mensagem)) return;
+    if (!(await confirmarAcao({ title: "Excluir unidade?", message: mensagem, danger: true, confirmLabel: "Excluir" }))) return;
 
     setSalvando(true);
 
@@ -595,56 +600,47 @@ export default function TurmasAdmin({
     }
   };
 
-  const handleFileUpload = (event) => {
+  const handleFileUpload = async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
-
-    const reader = new FileReader();
-
-    reader.onload = (loadEvent) => {
-      const linhas = loadEvent.target.result
-        .split(/\r?\n/)
-        .map((linha) => linha.trim())
-        .filter(Boolean);
-
+    if (!/\.(xlsx|xls)$/i.test(file.name)) {
+      setCsvData([]); setCsvIgnoradas([]); setCsvErros(["Envie uma planilha Excel .xlsx ou .xls."]); event.target.value = ""; return;
+    }
+    try {
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
+      const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { header: 1, defval: "", raw: false });
+      const canon = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+      const cabecalho = rows[0] || [];
+      const temCabecalho = canon(cabecalho[0]).includes("unidade");
+      const inicio = temCabecalho ? 1 : 0;
+      const cabecalhoCanonico = cabecalho.map(canon);
+      const primeiraColunaTurma = temCabecalho
+        ? (cabecalhoCanonico.findIndex((coluna) => coluna.includes("nome da turma")) >= 0 ? cabecalhoCanonico.findIndex((coluna) => coluna.includes("nome da turma")) : 3)
+        : 3;
+      const nomesSegmentos = segmentos.map((item) => item.nome);
       const dados = [];
       const erros = [];
-
-      linhas.forEach((linha, index) => {
-        if (index === 0 && linha.toLowerCase().includes("unidade")) return;
-
-        const partes = linha.split(",").map((parte) => parte.trim());
-
-        if (partes.length < 4) {
-          erros.push(`Linha ${index + 1}: faltam colunas.`);
-          return;
-        }
-
-        const [unidade, serie, turno, turma] = partes;
-
-        if (!unidade || !serie || !turno || !turma) {
-          erros.push(`Linha ${index + 1}: preencha todas as colunas.`);
-          return;
-        }
-
-        if (!TURNOS.includes(turno.toUpperCase())) {
-          erros.push(`Linha ${index + 1}: o turno deve ser M ou T.`);
-          return;
-        }
-
-        dados.push({
-          unidade: normalizarNome(unidade),
-          serie,
-          turno: turno.toUpperCase(),
-          turma,
-        });
+      const ignoradas = [];
+      rows.slice(inicio).forEach((row, offset) => {
+        if (!row.some((cell) => String(cell || "").trim())) return;
+        const [unidadeRaw, serieRaw, turnoRaw] = row;
+        const unidade = String(unidadeRaw || "").trim();
+        const serie = String(serieRaw || "").trim();
+        const serieCadastrada = nomesSegmentos.find((item) => canon(item) === canon(serie));
+        const linha = inicio + offset + 1;
+        if (!unidade || !serie || !turnoRaw) { erros.push(`Linha ${linha}: unidade, série e turno são obrigatórios.`); return; }
+        if (!serieCadastrada) { ignoradas.push(`Linha ${linha}: segmento "${serie}" não cadastrado.`); return; }
+        const turnoTxt = canon(turnoRaw);
+        const turno = turnoTxt === "manha" || turnoTxt === "m" ? "M" : turnoTxt === "tarde" || turnoTxt === "t" ? "T" : "";
+        if (!turno) { erros.push(`Linha ${linha}: turno inválido (use Manhã/M ou Tarde/T).`); return; }
+        const nomesTurmas = row.slice(primeiraColunaTurma).map((item) => String(item || "").trim()).filter(Boolean);
+        if (!nomesTurmas.length) { erros.push(`Linha ${linha}: preencha pelo menos um nome de turma.`); return; }
+        nomesTurmas.forEach((turma) => dados.push({ unidade: normalizarNome(unidade), serie: serieCadastrada, turno, turma }));
       });
-
-      setCsvData(dados);
-      setCsvErros(erros);
-    };
-
-    reader.readAsText(file, "UTF-8");
+      setCsvData(dados); setCsvErros(erros); setCsvIgnoradas(ignoradas);
+    } catch (error) {
+      console.error(error); setCsvData([]); setCsvErros(["Não foi possível ler a planilha. Envie um arquivo .xlsx ou .xls."]); setCsvIgnoradas([]);
+    }
     event.target.value = "";
   };
 
@@ -820,7 +816,7 @@ export default function TurmasAdmin({
   };
 
   const removerExcecao = async (id) => {
-    if (!window.confirm("Remover esta exceção?")) return;
+    if (!(await confirmarAcao({ title: "Remover exceção?", message: "Remover esta exceção?", danger: true, confirmLabel: "Remover" }))) return;
 
     try {
       const novasExcecoes = (modalExcecao.excecoes || []).filter(
@@ -873,14 +869,14 @@ export default function TurmasAdmin({
       })
     : [];
 
-  const excluirCalendario = (cal) => {
-    if (window.confirm("Excluir este calendário?")) {
-      deleteDoc(doc(db, "calendarios", cal.id));
+  const excluirCalendario = async (cal) => {
+    if (await confirmarAcao({ title: "Excluir calendário?", message: "Excluir este calendário?", danger: true, confirmLabel: "Excluir" })) {
+      await deleteDoc(doc(db, "calendarios", cal.id));
     }
   };
 
   const excluirSincronismo = async (sincronismo) => {
-    if (!window.confirm(`Remover o sincronismo "${sincronismo.nome}" e todas as guias?`)) return;
+    if (!(await confirmarAcao({ title: "Remover sincronismo?", message: `Remover o sincronismo "${sincronismo.nome}" e todas as guias?`, danger: true, confirmLabel: "Remover" }))) return;
     try {
       await removerSincronismo(sincronismo.id);
     } catch (error) {
@@ -1066,6 +1062,7 @@ export default function TurmasAdmin({
           fileInputRef={fileInputRef}
           handleFileUpload={handleFileUpload}
           csvErros={csvErros}
+          csvIgnoradas={csvIgnoradas}
           csvData={csvData}
           confirmarImportacao={confirmarImportacao}
           salvando={salvando}

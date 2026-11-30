@@ -31,6 +31,8 @@ export default function UserCard({
   onOpenProfile,
   onOpenSubjects,
   onDelete,
+  onUnlock,
+  onUnlockLogin,
 }) {
   const unidades = (user.unidade || "").split(",").map((i) => i.trim()).filter(Boolean);
   const inativas = user.unidadesInativas || [];
@@ -69,6 +71,7 @@ export default function UserCard({
             {cargosTexto} · {unidadesTexto}
           </p>
           <p className="truncate text-[10px] font-medium text-gray-400 mt-0.5">{user.email}</p>
+          {user.loginBloqueado && <p className="mt-1 text-[10px] font-bold text-rose-700">Login bloqueado por tentativas de senha</p>}
         </div>
 
         {/* Status Mobile */}
@@ -86,6 +89,8 @@ export default function UserCard({
 
           {cargos.includes("professor") && (
             <>
+              {(user.unidadesInativas || []).length > 0 && onUnlock && <button type="button" onClick={onUnlock} title="Desbloquear acesso" aria-label="Desbloquear acesso" className={`${acao} !w-auto gap-1 px-3 text-[10px] font-bold text-emerald-700`}>Desbloquear</button>}
+              {user.loginBloqueado && onUnlockLogin && <button type="button" onClick={onUnlockLogin} title="Desbloquear login após tentativas de senha" aria-label="Desbloquear login" className={`${acao} !w-auto gap-1 px-3 text-[10px] font-bold text-rose-700`}>Desbloquear login</button>}
               {onOpenSubjects && <button type="button" onClick={onOpenSubjects} title="Editar matérias" aria-label="Editar matérias" className={acao}><BookOpen size={14}/></button>}
               <button type="button" onClick={onOpenProfile} title="Perfil" aria-label="Perfil" className={acao}><Eye size={14} /></button>
             </>

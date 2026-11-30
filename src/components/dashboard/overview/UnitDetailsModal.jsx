@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { useBottomSheet } from "../../../hooks/useBottomSheet";
 import {
   X, Building2, Users, CheckCircle2, Clock3, FileCheck2, Search,
   RotateCcw, SlidersHorizontal, ChevronDown, CalendarDays, UserRound, Activity,
@@ -49,6 +50,7 @@ function CircularProgress({ percent, size = 96, stroke = 10 }) {
 }
 
 export default function UnitDetailsModal({ unidade, onClose }) {
+  const { closing, close } = useBottomSheet(onClose);
   const [aba, setAba] = useState("turmas");
   const [filtroTurma, setFiltroTurma] = useState("Todas");
   const [filtroStatus, setFiltroStatus] = useState("Todos");
@@ -118,8 +120,8 @@ export default function UnitDetailsModal({ unidade, onClose }) {
   if (!unidade) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/40 p-2 backdrop-blur-sm sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="flex max-h-[94dvh] w-full max-w-5xl flex-col overflow-hidden rounded-[32px] bg-[#f9f9f9] shadow-2xl">
+    <div className={`bottom-sheet-backdrop fixed inset-0 z-[99999] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`} onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
+      <div className={`bottom-sheet-panel flex max-h-[96dvh] w-full max-w-6xl flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`}>
         <header className="flex items-center justify-between border-b border-gray-200 bg-white px-5 py-4 sm:px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gray-50 text-gray-800">
@@ -130,7 +132,7 @@ export default function UnitDetailsModal({ unidade, onClose }) {
               <p className="text-xs font-bold text-gray-500 uppercase">{unidade.regional || "Sem regional"}</p>
             </div>
           </div>
-          <button onClick={onClose} className="rounded-full p-2 text-gray-400 transition hover:bg-gray-100 hover:text-black">
+          <button onClick={close} className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-black" aria-label="Fechar">
             <X size={20} />
           </button>
         </header>

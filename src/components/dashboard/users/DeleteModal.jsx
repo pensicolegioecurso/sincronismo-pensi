@@ -1,8 +1,10 @@
 import { AlertCircle, Trash2 } from "lucide-react";
 import ModalShell from "./ModalShell";
+import { useBottomSheetClose } from "../../../hooks/useBottomSheet";
 import { btnSecondary, btnDanger } from "./ui";
 
 export default function DeleteModal({ user, processando, onClose, onConfirm }) {
+  const closeSheet = useBottomSheetClose(onClose);
   return (
     <ModalShell
       role="alertdialog"
@@ -10,15 +12,15 @@ export default function DeleteModal({ user, processando, onClose, onConfirm }) {
       subtitle="Esta ação é permanente"
       icon={AlertCircle}
       maxWidth="max-w-sm"
-      onClose={onClose}
+      onClose={closeSheet}
       footer={
         <div className="flex gap-2">
-          <button type="button" onClick={onClose} className={`${btnSecondary} flex-1`}>
+          <button type="button" onClick={closeSheet} className={`${btnSecondary} flex-1`}>
             Cancelar
           </button>
           <button
             type="button"
-            onClick={onConfirm}
+            onClick={async () => { if (await onConfirm()) closeSheet(); }}
             disabled={processando}
             className={`${btnDanger} flex-1`}
           >

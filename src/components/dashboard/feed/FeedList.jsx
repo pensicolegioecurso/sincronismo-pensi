@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import {
-  MessageSquare, CheckCircle2, Send, Clock, MapPin, BookOpen,
+  MessageSquare, CheckCircle2, Send, MapPin,
   User, AlertCircle, CalendarDays, Loader2,
 } from "lucide-react";
 import { collection, addDoc, onSnapshot, query, orderBy, serverTimestamp } from "firebase/firestore";
@@ -104,7 +104,7 @@ function ComentariosPost({ post, aberto, user }) {
   if (!aberto) return null;
 
   return (
-    <div className="border-t border-gray-100 bg-gray-50/50 p-4 animate-fade-in w-full mt-3 rounded-b-2xl">
+    <div className="border-t border-gray-100 bg-gray-50/60 p-4 animate-fade-in w-full mt-3">
       <div className="space-y-3 mb-4 max-h-72 overflow-y-auto">
         {carregandoComentarios && (
           <div className="space-y-3 animate-pulse">
@@ -122,7 +122,7 @@ function ComentariosPost({ post, aberto, user }) {
             <div className="w-8 h-8 shrink-0 bg-black text-white rounded-full flex items-center justify-center font-bold text-xs uppercase mt-1">
               {(comentario.autorNome || "U").charAt(0)}
             </div>
-            <div className="flex-1 bg-white border border-gray-100 rounded-2xl p-3 shadow-sm">
+            <div className="flex-1 min-w-0 bg-white rounded-xl p-3">
               <div className="flex items-center justify-between gap-2 mb-1">
                 <span className="text-sm font-bold text-gray-900 truncate">{comentario.autorNome || "Usuário"}</span>
                 <span className="text-[10px] text-gray-400 font-medium shrink-0">{formatarHorario(comentario.criadoEm)}</span>
@@ -151,62 +151,51 @@ function ComentariosPost({ post, aberto, user }) {
   );
 }
 
-function FeedPost({ post, comentariosAbertos, toggleComentarios, user, qtdComentarios, perfil, favorito, onToggleFavorito, onProfileOpen }) {
+function FeedPost({ post, comentariosAbertos, toggleComentarios, user, qtdComentarios, perfil, favorito, onToggleFavorito, onProfileOpen, podeDecidirJustificativa, onDecidirJustificativa }) {
   const aberto = !!comentariosAbertos[post.id];
   const inicialProf = post.professor ? post.professor.charAt(0).toUpperCase() : "P";
   const handle = `@${post.professor?.toLowerCase().replace(/\s/g, '') || 'user'}`;
 
   return (
-    <article className="py-5 flex gap-3 w-full">
+    <article className="mb-3 relative flex w-full gap-3.5 overflow-hidden rounded-[24px] border border-white/60 bg-gradient-to-br from-white/80 via-white/50 to-white/20 px-4 py-4 shadow-[0_8px_32px_rgba(0,0,0,0.04),inset_0_1px_1px_rgba(255,255,255,0.8)] backdrop-blur-2xl transition-all hover:shadow-[0_8px_32px_rgba(0,0,0,0.08)] sm:px-5">
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/80 to-transparent" />
       <div className="shrink-0">
-        <div className="w-10 h-10 bg-black text-white rounded-full flex items-center justify-center font-bold text-lg shadow-sm">
+        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-black text-sm font-semibold text-white">
           {inicialProf}
         </div>
       </div>
 
       <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-1 text-[15px]">
-          <button type="button" onClick={() => perfil && onProfileOpen?.(perfil)} className="font-bold text-gray-900 truncate hover:underline disabled:no-underline" disabled={!perfil}>
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-sm">
+          <button type="button" onClick={() => perfil && onProfileOpen?.(perfil)} className="font-semibold text-gray-950 truncate hover:underline disabled:no-underline" disabled={!perfil}>
             {post.professor}
           </button>
           <span className="text-gray-500 truncate">{handle}</span>
-          <span className="text-gray-400 text-xs px-1">·</span>
-          <span className="text-gray-500 shrink-0 text-sm">{post.dataHoraFormatada}</span>
+          <span className="text-gray-300 text-xs">·</span>
+          <span className="text-gray-500 shrink-0 text-xs">{post.dataHoraFormatada}</span>
         </div>
 
-        <p className="text-[15px] text-gray-900 mt-1 leading-snug whitespace-pre-wrap">
-          {post.disciplina} • {post.turma}
-          {post.observacao && `\n\n${post.observacao}`}
+        <p className="mt-2 text-sm font-medium leading-6 text-gray-900 whitespace-pre-wrap break-words">
+          {post.disciplina}{post.turma && ` · ${post.turma}`}
+          {post.observacao && <><span className="font-normal text-gray-700">{"\n\n"}{post.observacao}</span></>}
         </p>
 
-        <div className="mt-3 rounded-2xl border border-gray-200 overflow-hidden bg-white shadow-sm hover:shadow-md transition-shadow">
-          <div className="p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <div className="w-6 h-6 bg-gray-100 rounded flex items-center justify-center text-gray-500">
-                <BookOpen size={14} />
-              </div>
-              <span className="text-xs font-bold uppercase tracking-wider text-gray-500">Registro de Aula</span>
-            </div>
-            
-            <div className="space-y-2 mt-3 text-sm text-gray-700">
-              <div className="flex items-center gap-2">
-                <MapPin size={16} className="text-gray-400" /> {post.unidade}
-              </div>
-              <div className="flex items-center gap-2">
-                <CalendarDays size={16} className="text-gray-400" /> {post.diaSemana}, {post.dataReferencia}
-              </div>
-              <div className="flex items-center gap-2">
-                {post.tipo === 'justificativa' ? (
-                  <><AlertCircle size={16} className="text-pink-500" /> Justificativa: {post.justificativa}</>
-                ) : (
-                  <><CheckCircle2 size={16} className="text-emerald-500" /> Check de aula realizado</>
-                )}
-              </div>
-            </div>
+        <div className="mt-4 border-l-2 border-gray-200 pl-3.5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
+            <span className="inline-flex items-center gap-1.5"><MapPin size={14}/>{post.unidade}</span>
+            <span className="inline-flex items-center gap-1.5"><CalendarDays size={14}/>{post.diaSemana}, {post.dataReferencia}</span>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${post.tipo === "justificativa" ? "text-amber-800" : "text-emerald-700"}`}>
+              {post.tipo === "justificativa" ? <AlertCircle size={14}/> : <CheckCircle2 size={14}/>}
+              {post.tipo === "justificativa" ? "Justificativa" : "Aula registrada"}
+            </span>
+            {post.tipo === "justificativa" && post.justificativa && <p className="w-full break-words text-sm leading-5 text-gray-700">{post.justificativa}</p>}
           </div>
         </div>
 
-        <div className="flex items-center mt-3 gap-2">
+        <div className="flex flex-wrap items-center mt-3 gap-2">
+          {post.tipo === "justificativa" && <div className="flex flex-wrap items-center gap-2"><span className={`text-xs font-medium ${post.decisaoJustificativa === "aprovada" ? "text-emerald-700" : post.decisaoJustificativa === "rejeitada" ? "text-rose-700" : "text-amber-800"}`}>{post.decisaoJustificativa === "aprovada" ? "Justificativa aceita" : post.decisaoJustificativa === "rejeitada" ? "Justificativa recusada · check pendente" : "Aguardando análise"}</span>{podeDecidirJustificativa && post.professorUid !== user?.uid && post.decisaoJustificativa !== "aprovada" && post.decisaoJustificativa !== "rejeitada" && <><button type="button" onClick={() => onDecidirJustificativa?.(post, "aprovada")} className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100">Aceitar</button><button type="button" onClick={() => onDecidirJustificativa?.(post, "rejeitada")} className="rounded-lg bg-gray-100 px-3 py-2 text-xs font-semibold text-gray-700 transition hover:bg-rose-50 hover:text-rose-700">Recusar</button></>}</div>}
           {post.professorUid && post.professorUid !== user?.uid && (
             <button type="button" onClick={() => onToggleFavorito?.(post.professorUid)} className={`rounded-full px-3 py-2 text-xs font-bold transition ${favorito ? "bg-amber-100 text-amber-800" : "text-gray-500 hover:bg-gray-100"}`} aria-pressed={favorito}>
               {favorito ? "★ Favorito" : "☆ Favoritar"}
@@ -224,9 +213,9 @@ function FeedPost({ post, comentariosAbertos, toggleComentarios, user, qtdComent
   );
 }
 
-export default function FeedList({ carregando, posts, comentariosAbertos, toggleComentarios, user, contagemComentarios, perfis = {}, favoritos = [], onToggleFavorito, onProfileOpen }) {
+export default function FeedList({ carregando, posts, comentariosAbertos, toggleComentarios, user, contagemComentarios, perfis = {}, favoritos = [], onToggleFavorito, onProfileOpen, podeDecidirJustificativa, onDecidirJustificativa }) {
   return (
-    <div className="divide-y divide-gray-300/70 w-full">
+    <div className="w-full space-y-3">
       {/* Substituído o Spinner pelo Skeleton */}
       {carregando && (
         <div className="flex flex-col">
@@ -237,8 +226,8 @@ export default function FeedList({ carregando, posts, comentariosAbertos, toggle
       )}
       
       {!carregando && posts.length === 0 && (
-        <div className="p-8 text-center">
-          <h3 className="text-lg font-bold text-gray-900">Nenhuma atividade encontrada</h3>
+        <div className="py-16 text-center">
+          <h3 className="text-base font-semibold text-gray-900">Nenhuma atividade encontrada</h3>
           <p className="text-sm text-gray-500 mt-1">Não há registros para exibir com esses filtros.</p>
         </div>
       )}
@@ -255,6 +244,8 @@ export default function FeedList({ carregando, posts, comentariosAbertos, toggle
           favorito={favoritos.includes(post.professorUid)}
           onToggleFavorito={onToggleFavorito}
           onProfileOpen={onProfileOpen}
+          podeDecidirJustificativa={podeDecidirJustificativa}
+          onDecidirJustificativa={onDecidirJustificativa}
         />
       ))}
     </div>

@@ -35,8 +35,9 @@ export async function salvarCheck({
       diaNome: limpar(diaNome),
       aulaIndex: limpar(aulaIndex),
       tipo: tipo || "aula", 
-      status: tipo === "aula" ? "Concluído" : "Justificado",
+      status: tipo === "aula" ? "Concluído" : "Pendente",
       justificativa: justificativa || "",
+      ...(tipo === "justificativa" ? { decisaoJustificativa: "pendente" } : {}),
       observacao: observacao || "",
       dataHora: new Date().toISOString(),
     };
@@ -54,7 +55,8 @@ export function ouvirChecksDoProfessor(uid, callback) {
   return onSnapshot(q, (snap) => {
     const checks = new Set();
     snap.forEach((doc) => {
-      checks.add(doc.id);
+      const dados = doc.data();
+      if (dados.tipo !== "justificativa" || dados.decisaoJustificativa === "aprovada") checks.add(doc.id);
     });
     callback(checks);
   });

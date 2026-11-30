@@ -45,7 +45,6 @@ export default function DashboardNavbar({
     ]
     : [
       { key: "inicio", icon: Home, title: "Início" },
-      { key: "feed", icon: MessageSquare, title: "Feed" },
     ];
 
   const itensVisiveis = navbarItens ? itens.filter((item) => navbarItens.includes(item.key)) : itens;
@@ -74,7 +73,7 @@ export default function DashboardNavbar({
   return (
     <>
       <div className="pointer-events-none fixed bottom-0 left-0 right-0 z-40 flex w-full justify-center">
-        <nav className="pointer-events-auto relative flex w-full max-w-[1100px] items-center justify-between rounded-t-[32px] bg-white px-2 pb-2 pt-3 shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
+        <nav className="pointer-events-auto relative flex w-full max-w-[1100px] items-center justify-between rounded-t-[32px] border-t border-gray-200 bg-white px-2 pb-2 pt-3 shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
           {leftItems.map(renderButton)}
 
           <div className="pointer-events-none relative flex h-16 w-16 shrink-0 justify-center">

@@ -1,11 +1,10 @@
-import { ArrowLeft, MessageCircle, MessagesSquare, Users, Search, X, Filter, ChevronDown, Menu, UserRound } from "lucide-react";
+import { MessageCircle, MessagesSquare, Users, Search, X, Filter, ChevronDown, Menu, UserRound, FileSpreadsheet } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 
 export default function FeedHeader({
   user,
-  onBack,
   busca, setBusca,
-  onChat, onFamily, onProfileOpen, onDirects,
+  onChat, onFamily, onProfileOpen, onDirects, onReports,
   filtroTipoFeed, setFiltroTipoFeed,
   filtroPeriodo, setFiltroPeriodo,
   filtroUnidade, setFiltroUnidade,
@@ -30,35 +29,33 @@ export default function FeedHeader({
   const hasActiveFilters = filtroTipoFeed !== "tudo" || filtroPeriodo !== "mes" || filtroUnidade.length > 0 || filtroRegional.length > 0 || filtroFavoritos;
 
   return (
-    // Adicionado cantos arredondados na parte inferior (rounded-b-3xl) e sombra para destacar
-    <header className="sticky top-0 mt-[-20px] mb-5 z-40 bg-white/90 backdrop-blur-xl border-b border-gray-200/60 shadow-sm rounded-b-3xl w-full">
-      <div className="flex items-center justify-between px-4 sm:px-6 py-3 gap-3 max-w-7xl mx-auto">
+    <header className="sticky top-0 mt-[-20px] mb-5 z-40 w-full rounded-b-2xl border-b border-gray-200 bg-white">
+      <div className="flex items-center justify-between px-4 py-3 gap-3 max-w-7xl mx-auto sm:px-6">
         
-        {/* Lado Esquerdo: Botão de Filtro (Apenas Ícone, Fundo Preto) */}
-        <div className="flex shrink-0 items-center gap-2">
-        <button type="button" onClick={onBack || (() => window.history.back())} aria-label="Voltar" className="flex h-10 w-10 items-center justify-center rounded-full bg-black text-white shadow-sm transition hover:opacity-80"><ArrowLeft size={18} strokeWidth={2.5}/></button>
+        <div className="flex shrink-0 items-center gap-3">
         <div className="relative shrink-0" ref={filterRef}>
           <button 
             onClick={() => setIsFilterOpen(!isFilterOpen)}
-            className={`flex items-center justify-center w-10 h-10 rounded-full transition-all duration-300 ${
+            className={`flex h-9 w-9 items-center justify-center rounded-lg transition-all duration-200 ${
               hasActiveFilters 
-                ? "bg-black text-white shadow-md ring-2 ring-black ring-offset-2" 
-                : "bg-black text-white hover:opacity-80 shadow-sm"
+                ? "bg-gray-900 text-white shadow-sm ring-2 ring-amber-300 ring-offset-2"
+                : "text-gray-600 hover:bg-gray-100 hover:text-gray-950"
             }`}
             title="Filtros"
+            aria-label="Filtros do feed"
           >
             <Filter size={18} />
           </button>
 
           {/* Menu Suspenso de Filtros */}
           {isFilterOpen && (
-            <div className="absolute top-full mt-3 left-0 w-72 bg-white/95 backdrop-blur-xl border border-gray-200 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] z-50 p-4 animate-fade-in max-h-[80vh] overflow-y-auto">
+            <div className="absolute top-full mt-2 left-0 w-72 bg-white border border-gray-200 rounded-xl shadow-lg z-50 p-4 animate-fade-in max-h-[80vh] overflow-y-auto">
               
               {/* Tipo */}
               <button
                 type="button"
                 onClick={() => setFiltroFavoritos((valor) => !valor)}
-                className={`mb-4 flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-xs font-bold transition ${filtroFavoritos ? "border-amber-300 bg-amber-50 text-amber-900" : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"}`}
+                className={`mb-4 flex w-full items-center justify-between rounded-lg border px-3 py-2.5 text-xs font-semibold transition ${filtroFavoritos ? "border-amber-300 bg-amber-50 text-amber-900" : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"}`}
               >
                 <span>Somente pessoas favoritas</span>
                 <span>{filtroFavoritos ? "Ativo" : "Desativado"}</span>
@@ -67,14 +64,14 @@ export default function FeedHeader({
               {/* Tipo */}
               <div className="mb-4">
                 <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2 block">Tipo de Registro</span>
-                <div className="flex gap-1.5 bg-gray-50 p-1 rounded-xl border border-gray-100">
+                <div className="flex gap-1 bg-gray-50 p-1 rounded-lg">
                   {["tudo", "aula", "justificativa"].map(t => (
                     <button 
                       key={t} 
                       onClick={() => setFiltroTipoFeed(t)} 
                       className={`flex-1 text-xs font-bold py-2 rounded-lg capitalize transition-all ${
                         filtroTipoFeed === t 
-                          ? 'bg-white text-gray-900 shadow-sm ring-1 ring-black/5' 
+                          ? 'bg-white text-gray-900 shadow-sm'
                           : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100'
                       }`}
                     >
@@ -87,14 +84,14 @@ export default function FeedHeader({
               {/* Período */}
               <div className="mb-4">
                 <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2 block">Período</span>
-                <div className="flex gap-1.5 bg-gray-50 p-1 rounded-xl border border-gray-100">
+                <div className="flex gap-1 bg-gray-50 p-1 rounded-lg">
                   {[{id:"mes", l:"Mês"}, {id:"anual", l:"Ano"}, {id:"custom", l:"Custom"}].map(p => (
                     <button 
                       key={p.id} 
                       onClick={() => setFiltroPeriodo(p.id)} 
                       className={`flex-1 text-xs font-bold py-2 rounded-lg transition-all ${
                         filtroPeriodo === p.id 
-                          ? 'bg-white text-gray-900 shadow-sm ring-1 ring-black/5' 
+                          ? 'bg-white text-gray-900 shadow-sm'
                           : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100'
                       }`}
                     >
@@ -142,6 +139,7 @@ export default function FeedHeader({
             </div>
           )}
         </div>
+        <h1 className="text-base font-semibold tracking-tight text-gray-950">Feed</h1>
         </div>
 
         {/* Centro: Barra de Pesquisa */}
@@ -154,7 +152,7 @@ export default function FeedHeader({
             placeholder="Pesquisar por matéria, turma ou professor..."
             value={busca || ""}
             onChange={(e) => setBusca(e.target.value)}
-            className="w-full h-10 bg-gray-100/80 hover:bg-gray-100 focus:bg-white border border-transparent focus:border-gray-300 focus:ring-4 focus:ring-gray-100 rounded-full pl-11 pr-10 text-sm font-medium text-gray-900 outline-none transition-all placeholder:text-gray-400"
+          className="w-full h-10 bg-gray-50 hover:bg-gray-100 focus:bg-white border border-gray-200 focus:border-gray-400 rounded-lg pl-11 pr-10 text-sm text-gray-900 outline-none transition placeholder:text-gray-400"
           />
           {busca && (
             <button 
@@ -168,19 +166,20 @@ export default function FeedHeader({
 
         {/* Lado Direito: Pílula Única (Chat, Pessoas e Avatar) */}
         <div className="hidden sm:flex items-center gap-2 shrink-0">
-          {onDirects && <button type="button" onClick={onDirects} className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-50 text-gray-600 transition hover:bg-gray-200" title="Meus directs" aria-label="Abrir meus directs">
+          {onDirects && <button type="button" onClick={onDirects} className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition hover:bg-gray-100 hover:text-gray-950" title="Meus directs" aria-label="Abrir meus directs">
             <MessagesSquare size={20} strokeWidth={2} />
           </button>}
+          {onReports && <button type="button" onClick={onReports} className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition hover:bg-gray-100 hover:text-gray-950" title="Relatórios" aria-label="Abrir relatórios"><FileSpreadsheet size={19}/></button>}
           <button
             onClick={onChat} 
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-50 text-gray-600 transition hover:bg-gray-200"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition hover:bg-gray-100 hover:text-gray-950"
             title="Chat"
           >
             <MessageCircle size={20} strokeWidth={2} />
           </button>
           {onFamily && <button
             onClick={onFamily} 
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-50 text-gray-600 transition hover:bg-gray-200"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition hover:bg-gray-100 hover:text-gray-950"
             title="Equipe"
           >
             <Users size={20} strokeWidth={2} />
@@ -199,6 +198,7 @@ export default function FeedHeader({
           <button type="button" onClick={() => setIsMenuOpen((open) => !open)} aria-label="Abrir menu" className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-100 text-gray-700"><Menu size={19}/></button>
           {isMenuOpen && <div className="absolute right-0 top-12 z-50 w-52 rounded-2xl border border-gray-100 bg-white p-2 shadow-xl">
             {onDirects && <button type="button" onClick={() => { setIsMenuOpen(false); onDirects(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold hover:bg-gray-50"><MessagesSquare size={17}/>Meus directs</button>}
+            {onReports && <button type="button" onClick={() => { setIsMenuOpen(false); onReports(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold hover:bg-gray-50"><FileSpreadsheet size={17}/>Relatórios</button>}
             <button type="button" onClick={() => { setIsMenuOpen(false); onChat?.(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold hover:bg-gray-50"><MessageCircle size={17}/>Chat</button>
             {onFamily && <button type="button" onClick={() => { setIsMenuOpen(false); onFamily(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold hover:bg-gray-50"><Users size={17}/>Equipe</button>}
             <button type="button" onClick={() => { setIsMenuOpen(false); onProfileOpen?.(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold hover:bg-gray-50"><UserRound size={17}/>Meu perfil</button>

@@ -8,6 +8,7 @@ import { useCalendario } from "../../hooks/useCalendario";
 import { parseTurmasPorUnidade, chaveTurma } from "../../utils/turmas";
 import { obterDataAtual, obterLimiteDePendencias } from "../../config/dataAtual";
 import { Loader2 } from "lucide-react";
+import { useBottomSheet } from "../../hooks/useBottomSheet";
 
 import ProfileHeader from "./profile/ProfileHeader";
 import ProfileTabs from "./profile/ProfileTabs";
@@ -45,21 +46,13 @@ function gerarDiasUteis(dataInicio, dataFim) {
 }
 
 export default function TeacherProfileModal({ user, onClose, onDirectMessage, onAddShortcut }) {
+  const { closing, close } = useBottomSheet(onClose);
   const { isDiaLetivo, calendarios } = useCalendario();
 
   const [abaAtiva, setAbaAtiva] = useState("pendente");
   const [checksReais, setChecksReais] = useState([]);
   const [pendentesGerados, setPendentesGerados] = useState([]);
   const [carregando, setCarregando] = useState(true);
-
-  useEffect(() => {
-    const original = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    return () => {
-      document.body.style.overflow = original;
-    };
-  }, []);
 
   const turmasAtivasPorUnidade = useMemo(() => {
     if (!user) return {};
@@ -121,6 +114,7 @@ export default function TeacherProfileModal({ user, onClose, onDirectMessage, on
             diaNome: data.diaNome || "",
             dataReal: data.dataReal || "",
             justificativa: data.justificativa || "",
+            decisaoJustificativa: data.decisaoJustificativa || "pendente",
             observacao: data.observacao || "",
             dataHora,
           });
@@ -227,16 +221,8 @@ export default function TeacherProfileModal({ user, onClose, onDirectMessage, on
 
   const counts = {
     pendente: pendentesGerados.length,
-    feito: checksReais.filter(
-      (c) =>
-        c.status !== "justificado" &&
-        c.tipo !== "justificativa"
-    ).length,
-    justificado: checksReais.filter(
-      (c) =>
-        c.status === "justificado" ||
-        c.tipo === "justificativa"
-    ).length,
+    feito: checksReais.filter((c) => c.tipo !== "justificativa" && c.status !== "pendente").length,
+    justificado: checksReais.filter((c) => c.tipo === "justificativa" && c.decisaoJustificativa === "aprovada").length,
   };
 
   const listaAtiva =
@@ -245,31 +231,29 @@ export default function TeacherProfileModal({ user, onClose, onDirectMessage, on
       : abaAtiva === "justificado"
         ? checksReais.filter(
             (c) =>
-              c.status === "justificado" ||
-              c.tipo === "justificativa"
+              c.tipo === "justificativa" && c.decisaoJustificativa === "aprovada"
           )
         : checksReais.filter(
             (c) =>
-              c.status !== "justificado" &&
-              c.tipo !== "justificativa"
+              c.tipo !== "justificativa" && c.status !== "pendente"
           );
 
   
 return createPortal(
   <div
-    className="fixed inset-0 z-[999999] flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm animate-fade-in sm:p-5"
-    onClick={onClose}
+    className={`bottom-sheet-backdrop fixed inset-0 z-[999999] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`}
+    onClick={(event) => { if (event.target === event.currentTarget) close(); }}
   >
     <section
       role="dialog"
       aria-modal="true"
       aria-label={`Perfil de ${user?.nome || "Professor"}`}
       onClick={(event) => event.stopPropagation()}
-      className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border-[3px] border-black bg-[#F7F7F5] shadow-[6px_6px_0px_#000]"
+      className={`bottom-sheet-panel flex max-h-[94dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`}
     >
-      <ProfileHeader user={user} onClose={onClose} onDirectMessage={onDirectMessage} onAddShortcut={onAddShortcut} />
+      <ProfileHeader user={user} onClose={close} onDirectMessage={onDirectMessage} onAddShortcut={onAddShortcut} />
 
-      <div className="border-b-2 border-black bg-[#F7F7F5] p-4">
+      <div className="border-b border-gray-100 bg-white p-4">
         <ProfileTabs
           abaAtiva={abaAtiva}
           setAbaAtiva={setAbaAtiva}
@@ -277,7 +261,7 @@ return createPortal(
         />
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto bg-[#F7F7F5] p-4 sm:p-5">
+      <div className="min-h-0 flex-1 overflow-y-auto bg-gray-50/60 p-4 sm:p-5">
         {carregando ? (
           <div className="flex flex-col items-center justify-center py-16">
             <Loader2 className="mb-3 h-8 w-8 animate-spin text-gray-500" />

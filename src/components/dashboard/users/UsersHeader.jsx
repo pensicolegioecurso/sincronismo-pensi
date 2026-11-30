@@ -1,11 +1,11 @@
-import { MessageCircle, MessagesSquare, Users, Search, X, Filter, ChevronDown, ArrowLeft, Menu, UserCircle } from "lucide-react";
+import { MessageCircle, MessagesSquare, Users, Search, X, Filter, ChevronDown, ArrowLeft, Menu, UserCircle, FileSpreadsheet } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 import { CARGOS } from "./ui";
 
 export default function UsersHeader({
   user,
   busca, setBusca,
-  onBack, onChat, onFamily, onProfileOpen, onDirects,
+  onBack, onChat, onFamily, onProfileOpen, onDirects, onReports,
   filtroCargo, setFiltroCargo,
   filtroStatus, setFiltroStatus,
   filtroUnidade, setFiltroUnidade,
@@ -141,6 +141,7 @@ export default function UsersHeader({
         {/* DIREITA: Desktop (Itens Soltos sem pílula) */}
         <div className="hidden sm:flex items-center gap-2 shrink-0">
           {onDirects && <button type="button" onClick={onDirects} className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-50 text-gray-600 transition hover:bg-gray-200" title="Meus directs" aria-label="Abrir meus directs"><MessagesSquare size={18}/></button>}
+          {onReports && <button type="button" onClick={onReports} className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-50 text-gray-600 transition hover:bg-gray-200" title="Relatórios" aria-label="Abrir relatórios"><FileSpreadsheet size={18}/></button>}
           <button onClick={onChat} className="p-2 rounded-full hover:bg-gray-100 text-gray-600 hover:text-gray-900 transition-all" title="Chat">
             <MessageCircle size={20} strokeWidth={2} />
           </button>
@@ -168,6 +169,7 @@ export default function UsersHeader({
           {isMobileMenuOpen && (
             <div className="absolute top-full mt-2 right-0 w-48 bg-white border border-gray-200 rounded-2xl shadow-xl z-50 p-2 animate-fade-in flex flex-col gap-1">
               {onDirects && <button onClick={() => { setIsMobileMenuOpen(false); onDirects(); }} className="flex items-center gap-3 px-3 py-2.5 text-sm font-bold text-gray-700 hover:bg-gray-50 rounded-xl transition-colors"><MessagesSquare size={18}/>Meus directs</button>}
+              {onReports && <button onClick={() => { setIsMobileMenuOpen(false); onReports(); }} className="flex items-center gap-3 px-3 py-2.5 text-sm font-bold text-gray-700 hover:bg-gray-50 rounded-xl transition-colors"><FileSpreadsheet size={18}/>Relatórios</button>}
               <button onClick={onChat} className="flex items-center gap-3 px-3 py-2.5 text-sm font-bold text-gray-700 hover:bg-gray-50 rounded-xl transition-colors">
                 <MessageCircle size={18} /> Chat
               </button>

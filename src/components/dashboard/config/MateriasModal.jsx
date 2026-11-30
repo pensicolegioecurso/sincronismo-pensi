@@ -4,6 +4,7 @@ import Modal from "./Modal";
 import Field from "./Field";
 import { useMaterias } from "../../../hooks/useMaterias";
 import { cadastrarMateria, popularBaseMaterias, removerMateria } from "../../../services/materias";
+import { confirmarAcao } from "../../ConfirmSheetProvider";
 
 export default function MateriasModal({ onClose }) {
   const { materias, carregandoMaterias } = useMaterias();
@@ -33,7 +34,7 @@ export default function MateriasModal({ onClose }) {
   }
 
   async function excluir(materia) {
-    if (!window.confirm(`Remover "${materia.nome}" e os sincronismos vinculados?`)) return;
+    if (!(await confirmarAcao({ title: "Remover matéria?", message: `Remover "${materia.nome}" e os sincronismos vinculados?`, danger: true, confirmLabel: "Remover" }))) return;
     setErro("");
     setSalvando(true);
     try {

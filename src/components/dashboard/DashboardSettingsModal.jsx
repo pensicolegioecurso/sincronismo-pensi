@@ -3,8 +3,10 @@ import { createPortal } from "react-dom";
 import { doc, updateDoc } from "firebase/firestore";
 import { Check, Settings, X } from "lucide-react";
 import { db } from "../../services/firebase";
+import { useBottomSheet } from "../../hooks/useBottomSheet";
 
 export default function DashboardSettingsModal({ user, navItems, roleKey = "professor", multipleRoles = false, onClose, onSave }) {
+  const { closing, close } = useBottomSheet(onClose);
   const preferenciasDoPerfil = user?.navbarItensPorCargo?.[roleKey];
   const preferenciasLegadas = multipleRoles ? null : user?.navbarItens;
   const [itensNav, setItensNav] = useState(preferenciasDoPerfil || preferenciasLegadas || navItems.map((item) => item.key));
@@ -35,7 +37,7 @@ export default function DashboardSettingsModal({ user, navItems, roleKey = "prof
       };
       await updateDoc(doc(db, "users", user.uid), { navbarItensPorCargo, atalhosInicio: atalhos, atalhosPessoa });
       onSave({ navbarItens: itensNav, navbarItensPorCargo, atalhosInicio: atalhos, atalhosPessoa });
-      onClose();
+      close();
     } catch (error) {
       console.error("Erro ao salvar atalhos:", error);
       setErro("N\u00e3o foi poss\u00edvel salvar suas configura\u00e7\u00f5es.");
@@ -46,15 +48,15 @@ export default function DashboardSettingsModal({ user, navItems, roleKey = "prof
 
   if (typeof document === "undefined") return null;
   return createPortal(
-    <div className="fixed inset-0 z-[1000001] flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
-      <section role="dialog" aria-modal="true" aria-label="Configurar atalhos" onClick={(event) => event.stopPropagation()} className="w-full max-w-lg rounded-3xl bg-white p-5 shadow-2xl sm:p-7">
+    <div className={`bottom-sheet-backdrop fixed inset-0 z-[1000001] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
+      <section role="dialog" aria-modal="true" aria-label="Configurar atalhos" onClick={(event) => event.stopPropagation()} className={`bottom-sheet-panel max-h-[94dvh] w-full max-w-2xl overflow-y-auto rounded-t-[28px] border border-gray-100 bg-white p-5 pb-[max(24px,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,0.12)] sm:p-8 ${closing ? "is-closing" : ""}`}>
         <header className="mb-6 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-pensi-yellow"><Settings size={20} /></div>
           <div className="min-w-0 flex-1">
             <h2 className="text-lg font-black">Personalizar atalhos</h2>
             <p className="text-xs text-gray-500">Escolha o que aparece na navega\u00e7\u00e3o e no In\u00edcio.</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Fechar" className="rounded-full p-2 text-gray-500 hover:bg-gray-100"><X size={18} /></button>
+          <button type="button" onClick={close} aria-label="Fechar" className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"><X size={18} /></button>
         </header>
 
         <div className="space-y-6">
@@ -96,7 +98,7 @@ export default function DashboardSettingsModal({ user, navItems, roleKey = "prof
         </div>
         {erro && <p role="alert" className="mt-4 text-xs font-semibold text-rose-600">{erro}</p>}
         <footer className="mt-6 flex justify-end gap-2 border-t border-gray-100 pt-4">
-          <button type="button" onClick={onClose} className="rounded-full px-4 py-2 text-sm font-bold text-gray-500 hover:bg-gray-100">Cancelar</button>
+          <button type="button" onClick={close} className="rounded-xl px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-100">Cancelar</button>
           <button type="button" onClick={salvar} disabled={saving} className="flex items-center gap-2 rounded-full bg-black px-5 py-2 text-sm font-bold text-white disabled:opacity-50">{saving ? "Salvando..." : <><Check size={16} /> Salvar</>}</button>
         </footer>
       </section>

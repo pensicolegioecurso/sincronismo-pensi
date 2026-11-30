@@ -11,23 +11,23 @@ import { useTurmasDoProfessor } from "../../hooks/useTurmasDoProfessor";
 import { segmentoCorrespondeATurma } from "../../utils/turmas";
 import { collection, onSnapshot } from "firebase/firestore";
 import { db } from "../../services/firebase";
+import { useBottomSheet } from "../../hooks/useBottomSheet";
 
 const ABAS = [
   ["materia", "Matéria", BookOpen],
   ["turma", "Turma", GraduationCap],
   ["unidade", "Unidade", Building2],
 ];
+const normalizarBusca = (valor) => String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLocaleLowerCase("pt-BR");
 
 function Item({ icon: Icon, titulo, subtitulo, onClick }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-center gap-4 rounded-2xl bg-[#f2f2f2] px-4 py-3 text-left transition-transform active:scale-[0.99]"
+      className="flex w-full items-center gap-3 border-b border-gray-100 px-2 py-3 text-left transition-colors hover:bg-gray-50 active:bg-gray-100"
     >
-      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white text-black">
-        <Icon size={20} />
-      </span>
+      <Icon size={18} className="shrink-0 text-black" />
       <span className="min-w-0 flex-1">
         <span className="block truncate font-semibold">{titulo}</span>
         {subtitulo && <span className="block truncate text-sm text-gray-400">{subtitulo}</span>}
@@ -42,16 +42,22 @@ function Vazio({ children }) {
 }
 
 export default function MaisProfessorModal({ onClose, onNavigate }) {
+  const { closing, close } = useBottomSheet(onClose);
   const { user } = useAuth();
   const { materias } = useMaterias();
   const [aba, setAba] = useState("materia");
   const [busca, setBusca] = useState("");
   const [unidadeSel, setUnidadeSel] = useState(null);
   const [sincronismos, setSincronismos] = useState([]);
+  const [turmasBanco, setTurmasBanco] = useState([]);
 
   useEffect(() => onSnapshot(collection(db, "sincronismos"), (snapshot) => {
     setSincronismos(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })).filter((item) => item.ativo !== false));
   }, (error) => console.error("Erro ao carregar sincronismos:", error)), []);
+
+  useEffect(() => onSnapshot(collection(db, "turmas_escolares"), (snapshot) => {
+    setTurmasBanco(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+  }, (error) => console.error("Erro ao carregar turmas cadastradas:", error)), []);
 
   const turmasPorUnidade = useTurmasDoProfessor(user);
 
@@ -117,25 +123,31 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
 
   const unidades = useMemo(
     () => {
-      const lista = new Map(Object.entries(turmasPorUnidade).map(([nome, turmas]) => [nome, turmas.length]));
+      const normalizar = (valor) => String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLocaleLowerCase("pt-BR");
       const perfilUnidades = Array.isArray(user?.unidade) ? user.unidade : String(user?.unidade || "").split(",");
-      perfilUnidades.map((nome) => String(nome).trim()).filter(Boolean).forEach((nome) => {
-        if (!lista.has(nome)) lista.set(nome, 0);
-      });
-      return [...lista.entries()]
-        .map(([nome, qtd]) => ({ nome, qtd }))
+      const nomes = [...new Set([...Object.keys(turmasPorUnidade), ...perfilUnidades.map((nome) => String(nome).trim()).filter(Boolean)])];
+      return nomes
+        .map((nome) => {
+          const classes = turmasBanco.filter((item) => normalizar(item.unidade) === normalizar(nome));
+          const unicas = new Set(classes.map((item) => `${normalizar(item.turma)}|${normalizar(item.serie)}|${item.turno || ""}`));
+          return { nome, qtd: unicas.size };
+        })
         .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
     },
-    [turmasPorUnidade, user?.unidade]
+    [turmasPorUnidade, user?.unidade, turmasBanco]
   );
 
-  const termo = busca.trim().toLocaleLowerCase("pt-BR");
+  const turmasDaUnidade = useMemo(() => turmasBanco
+    .filter((item) => normalizarBusca(item.unidade) === normalizarBusca(unidadeSel) && (!busca || normalizarBusca(`${item.turma} ${item.serie} ${item.turno}`).includes(normalizarBusca(busca))))
+    .sort((a, b) => String(a.serie || "").localeCompare(String(b.serie || ""), "pt-BR") || String(a.turma || "").localeCompare(String(b.turma || ""), "pt-BR")), [turmasBanco, unidadeSel, busca]);
+
+  const termo = normalizarBusca(busca);
   const bate = (...partes) =>
-    !termo || partes.filter(Boolean).join(" ").toLocaleLowerCase("pt-BR").includes(termo);
+    !termo || normalizarBusca(partes.filter(Boolean).join(" ")).includes(termo);
 
   const abrir = (card) => {
     onNavigate?.(card);
-    onClose();
+    close();
   };
 
   const trocarAba = (id) => {
@@ -155,11 +167,11 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
 
   return (
     <div
-      className="fixed inset-0 z-[200] flex items-end justify-center bg-black/50 backdrop-blur-sm p-0 sm:items-center sm:p-4"
-      onClick={onClose}
+      className={`bottom-sheet-backdrop fixed inset-0 z-[200] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`}
+      onClick={(event) => { if (event.target === event.currentTarget) close(); }}
     >
       <div
-        className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-white p-5"
+        className={`bottom-sheet-panel max-h-[94dvh] w-full max-w-3xl overflow-y-auto rounded-t-[28px] border border-gray-100 bg-white p-5 pb-[max(24px,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,0.12)] sm:p-8 ${closing ? "is-closing" : ""}`}
         style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -177,21 +189,21 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
                 <ChevronLeft size={18} />
               </button>
             ) : (
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-yellow-100 text-yellow-800">
-                <LayoutGrid size={20} />
-              </div>
+              <LayoutGrid size={19} className="shrink-0 text-black" />
             )}
             <h2 className="truncate text-xl font-extrabold">{titulo}</h2>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
             aria-label="Fechar"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#f2f2f2]"
           >
             <X size={18} />
           </button>
         </div>
+
+        {!unidadeSel && <div className="mb-5"><h3 className="text-base font-semibold text-gray-950">O que você gostaria de acessar?</h3><p className="mt-1 text-sm text-gray-500">Busque suas matérias, turmas ou unidades.</p></div>}
 
         {!unidadeSel && (
           <div className="mb-4 flex rounded-2xl bg-[#f2f2f2] p-1">
@@ -210,15 +222,16 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
           </div>
         )}
 
-        <div className="mb-3 flex items-center gap-3 rounded-2xl bg-[#f2f2f2] px-4 py-3">
+        <label className="mb-3 flex items-center gap-3 rounded-2xl bg-[#f2f2f2] px-4 py-3">
           <Search size={18} className="text-gray-400" />
           <input
+            type="search"
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
             placeholder="Buscar..."
-            className="flex-1 bg-transparent text-[16px] outline-none"
+            className="min-w-0 flex-1 bg-transparent text-[16px] outline-none"
           />
-        </div>
+        </label>
 
         <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
           {aba === "materia" && !unidadeSel && (
@@ -268,6 +281,8 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
 
           {unidadeSel && (
             <>
+              {turmasDaUnidade.map((turma) => <Item key={`turma-${turma.id}`} icon={GraduationCap} titulo={turma.turma || "Turma sem nome"} subtitulo={`${turma.serie || "Série não informada"} · ${turma.turno === "M" ? "Manhã" : turma.turno === "T" ? "Tarde" : "Turno não informado"}${turma.ativo === false ? " · Inativa" : ""}`} />)}
+              {turmasDaUnidade.length === 0 && <Vazio>Nenhuma turma cadastrada no banco para esta unidade.</Vazio>}
               {materiasDaUnidade.map((c) => (
                 <Item
                   key={c.id}
