@@ -1,8 +1,8 @@
 // src/components/dashboard/start/StartStats.jsx
 import { useState } from "react";
 import {
-  CheckCircle2, AlertCircle, Clock, PieChart, Loader2,
-  GraduationCap, Building2, ChevronDown, ChevronUp, BookOpen
+  CheckCircle2, AlertCircle, Clock, Loader2,
+  Building2, ChevronDown, ChevronUp, BookOpen, Eye
 } from "lucide-react";
 
 const COR_BASE = "#eab308";
@@ -12,7 +12,7 @@ function corDoPercentual(percent) {
   return percent >= 80 ? COR_META : COR_BASE;
 }
 
-function RingProgress({ percent, size = 120, stroke = 10 }) {
+function RingProgress({ percent, label = `${percent}%`, size = 120, stroke = 10 }) {
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
   const offset = circumference - (Math.min(percent, 100) / 100) * circumference;
@@ -25,7 +25,7 @@ function RingProgress({ percent, size = 120, stroke = 10 }) {
         <circle cx={size / 2} cy={size / 2} r={radius} stroke={cor} strokeWidth={stroke} fill="none" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={offset} className="transition-all duration-1000 ease-out" />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-3xl font-black tracking-tighter text-gray-900">{percent}%</span>
+        <span className="text-3xl font-black tracking-tighter text-gray-900">{label}</span>
       </div>
     </div>
   );
@@ -39,7 +39,7 @@ const TABS = [
   { id: "za", label: "Z-A" },
 ];
 
-function ListaCard({ titulo, icon: IconHeader, itens, itemIcone }) {
+function ListaCard({ titulo, itens, itemIcone, visivel, onAlternar, carregando }) {
   const [abaAtiva, setAbaAtiva] = useState("padrao");
   const [expandidos, setExpandidos] = useState({});
 
@@ -52,15 +52,21 @@ function ListaCard({ titulo, icon: IconHeader, itens, itemIcone }) {
   if (abaAtiva === "za") dadosOrdenados.sort((a, b) => b.nome.localeCompare(a.nome, "pt-BR"));
 
   return (
-    <div className="rounded-[32px] border border-gray-100 bg-white p-2 sm:p-4 shadow-sm">
-      {/* Header do Card */}
-      <div className="flex items-center justify-between px-3 sm:px-4 py-3 border-b border-gray-100">
-        <div className="flex items-center gap-2">
-          <IconHeader size={18} className="text-gray-400" />
-          <h3 className="text-sm font-black text-gray-800 uppercase tracking-wide">{titulo}</h3>
-        </div>
+    <section className="space-y-4">
+      <div className="flex items-center justify-between px-1">
+        <h2 className="text-lg font-black text-gray-900">{titulo}</h2>
+        <button type="button" onClick={onAlternar} className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-bold text-gray-600 shadow-sm hover:bg-gray-50" aria-pressed={visivel} title={visivel ? "Ocultar dados" : "Exibir dados"}>
+          <Eye size={14} /> {visivel ? "Ocultar" : "Exibir"}
+        </button>
       </div>
+      <div className="rounded-[32px] border border-gray-100 bg-white p-2 shadow-sm sm:p-4">
 
+      {(!visivel || carregando) ? (
+        <div className="space-y-3 px-3 py-4">
+          {[0, 1, 2, 3].map((item) => <div key={item} className="flex items-center justify-between border-b border-gray-50 p-3 last:border-0"><div className="flex items-center gap-3"><div className="h-8 w-8 rounded-full border border-gray-200" /><div className="space-y-2"><div className="h-3 w-32 rounded bg-gray-100" /><div className="h-2 w-20 rounded bg-gray-50" /></div></div><div className="h-3 w-16 rounded bg-gray-100" /></div>)}
+        </div>
+      ) : (
+      <>
       {/* Abas */}
       <div className="flex items-center gap-1.5 px-3 sm:px-4 py-3 overflow-x-auto no-scrollbar">
         {TABS.map((tab) => (
@@ -130,21 +136,26 @@ function ListaCard({ titulo, icon: IconHeader, itens, itemIcone }) {
           );
         })}
       </div>
-    </div>
+      </>
+      )}
+      </div>
+    </section>
   );
 }
 
-export default function StartStats({ carregando, stats, porTurma = [], porUnidade = [] }) {
+export default function StartStats({ carregando, stats, porTurma = [], porUnidade = [], secoesVisiveis = {}, onAlternarSecao }) {
   const totalGeral = stats.concluidas + stats.pendentes + stats.justificadas;
   const percentualConcluidas = totalGeral > 0 ? Math.round((stats.concluidas / totalGeral) * 100) : 0;
 
   return (
-    <section className="mb-8 space-y-4">
+    <section className="mb-8 space-y-6">
       {/* CARD RESUMO GERAL */}
       <div>
-        <div className="mb-4 flex items-center gap-2 px-1">
-          <PieChart size={18} className="text-gray-400" />
+        <div className="mb-4 flex items-center justify-between px-1">
           <h2 className="text-lg font-black text-gray-900">Resumo do período</h2>
+          <button type="button" onClick={() => onAlternarSecao?.("resumo")} className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-bold text-gray-600 shadow-sm hover:bg-gray-50" aria-pressed={Boolean(secoesVisiveis.resumo)} title={secoesVisiveis.resumo ? "Ocultar dados" : "Exibir dados"}>
+            <Eye size={14} /> {secoesVisiveis.resumo ? "Ocultar" : "Exibir"}
+          </button>
         </div>
 
         <div className="relative overflow-hidden flex flex-col md:flex-row items-stretch gap-4 rounded-[32px] bg-white/70 backdrop-blur-xl border border-white/60 p-6 shadow-[0_8px_32px_rgba(0,0,0,0.04)]">
@@ -152,15 +163,15 @@ export default function StartStats({ carregando, stats, porTurma = [], porUnidad
           <div className="pointer-events-none absolute -bottom-24 -left-24 h-48 w-48 rounded-full bg-gradient-to-tr from-black/5 to-transparent blur-2xl" />
 
           <div className="relative z-10 flex flex-col items-center justify-center p-4 border-b md:border-b-0 md:border-r border-gray-200/60 md:pr-8">
-            {carregando ? (
+            {carregando && secoesVisiveis.resumo ? (
               <div className="flex flex-col items-center justify-center" style={{ width: 120, height: 120 }}>
                 <Loader2 className="h-8 w-8 animate-spin text-gray-300" />
               </div>
             ) : (
-              <RingProgress percent={percentualConcluidas} />
+              <RingProgress percent={secoesVisiveis.resumo && !carregando ? percentualConcluidas : 0} label={!secoesVisiveis.resumo ? "••" : carregando ? "—" : `${percentualConcluidas}%`} />
             )}
             <p className="mt-3 text-xs font-bold text-gray-500 uppercase tracking-wide">
-              Total: {carregando ? "—" : totalGeral}
+              Total: {!secoesVisiveis.resumo ? "••" : carregando ? "—" : totalGeral}
             </p>
           </div>
 
@@ -177,10 +188,10 @@ export default function StartStats({ carregando, stats, porTurma = [], porUnidad
                     <span className="flex items-center gap-2 text-sm font-bold text-gray-800">
                       <item.Icon size={16} className="text-gray-400" /> {item.label}
                     </span>
-                    <span className="text-sm font-bold text-gray-900">{carregando ? 0 : item.val}</span>
+                    <span className="text-sm font-bold text-gray-900">{!secoesVisiveis.resumo ? "••" : carregando ? "—" : item.val}</span>
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-100/80">
-                    <div className="h-full rounded-full transition-all duration-700" style={{ width: `${pct}%`, backgroundColor: corDoPercentual(pct) }} />
+                    <div className="h-full rounded-full transition-all duration-700" style={{ width: `${secoesVisiveis.resumo && !carregando ? pct : 0}%`, backgroundColor: corDoPercentual(pct) }} />
                   </div>
                 </div>
               );
@@ -192,17 +203,21 @@ export default function StartStats({ carregando, stats, porTurma = [], porUnidad
       {/* CARD TURMAS */}
       <ListaCard 
         titulo="Minhas Turmas" 
-        icon={GraduationCap} 
         itens={porTurma} 
         itemIcone={<BookOpen size={14} className="text-gray-500" />} 
+        visivel={Boolean(secoesVisiveis.turmas)}
+        onAlternar={() => onAlternarSecao?.("turmas")}
+        carregando={carregando}
       />
 
       {/* CARD UNIDADES */}
       <ListaCard 
         titulo="Minhas Unidades" 
-        icon={Building2} 
         itens={porUnidade} 
         itemIcone={<Building2 size={14} className="text-gray-500" />} 
+        visivel={Boolean(secoesVisiveis.unidades)}
+        onAlternar={() => onAlternarSecao?.("unidades")}
+        carregando={carregando}
       />
     </section>
   );

@@ -1,6 +1,6 @@
 import { useMemo, useState, useEffect } from "react";
 import {
-  X, ChevronLeft, ChevronRight, Search, BookOpen, GraduationCap, Building2, User,
+  X, ChevronRight, Search, BookOpen, GraduationCap, User,
   LayoutGrid, Settings
 } from "lucide-react";
 
@@ -8,23 +8,23 @@ import { useAuth } from "../../hooks/useAuth";
 import { DISCIPLINAS_POR_ANO } from "../../utils/disciplinas";
 import { useMaterias } from "../../hooks/useMaterias";
 import { useTurmasDoProfessor } from "../../hooks/useTurmasDoProfessor";
-import { segmentoCorrespondeATurma } from "../../utils/turmas";
-import { collection, onSnapshot } from "firebase/firestore";
+import { segmentoAbrangeTurma, normalizarTurma } from "../../utils/turmas";
+import { collection, getDocs } from "firebase/firestore";
 import { db } from "../../services/firebase";
 import { useBottomSheet } from "../../hooks/useBottomSheet";
 
 const ABAS = [
   ["materia", "Matéria", BookOpen],
   ["turma", "Turma", GraduationCap],
-  ["unidade", "Unidade", Building2],
 ];
 const normalizarBusca = (valor) => String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLocaleLowerCase("pt-BR");
 
-function Item({ icon: Icon, titulo, subtitulo, onClick }) {
+function Item({ icon: Icon, titulo, subtitulo, onClick, expanded }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      aria-expanded={expanded}
       className="flex w-full items-center gap-3 border-b border-gray-100 px-2 py-3 text-left transition-colors hover:bg-gray-50 active:bg-gray-100"
     >
       <Icon size={18} className="shrink-0 text-black" />
@@ -47,28 +47,33 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
   const { materias } = useMaterias();
   const [aba, setAba] = useState("materia");
   const [busca, setBusca] = useState("");
-  const [unidadeSel, setUnidadeSel] = useState(null);
+  const [unidadeMateria, setUnidadeMateria] = useState("");
+  const [materiaExpandida, setMateriaExpandida] = useState("");
   const [sincronismos, setSincronismos] = useState([]);
-  const [turmasBanco, setTurmasBanco] = useState([]);
 
-  useEffect(() => onSnapshot(collection(db, "sincronismos"), (snapshot) => {
-    setSincronismos(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })).filter((item) => item.ativo !== false));
-  }, (error) => console.error("Erro ao carregar sincronismos:", error)), []);
-
-  useEffect(() => onSnapshot(collection(db, "turmas_escolares"), (snapshot) => {
-    setTurmasBanco(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
-  }, (error) => console.error("Erro ao carregar turmas cadastradas:", error)), []);
+  useEffect(() => {
+    let ativo = true;
+    getDocs(collection(db, "sincronismos")).then((snapshot) => {
+      if (ativo) setSincronismos(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })).filter((item) => item.ativo !== false));
+    }).catch((error) => console.error("Erro ao carregar sincronismos:", error));
+    return () => { ativo = false; };
+  }, []);
 
   const turmasPorUnidade = useTurmasDoProfessor(user);
 
   const disciplinas = useMemo(() => {
     if (!user) return [];
-    const disciplinasDoUsuario = new Set(Array.isArray(user.disciplinas) ? user.disciplinas : []);
+    const disciplinasDoUsuario = new Set(
+      (Array.isArray(user.disciplinas) ? user.disciplinas : String(user.disciplinas || "").split(","))
+        .map((item) => String(item).trim())
+        .filter(Boolean)
+    );
     const base = Object.fromEntries(materias.map((item) => [item.key, item]));
     const normalizarUn = (valor) => String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR").trim();
     const cards = new Map();
 
     sincronismos.forEach((sync) => {
+      if (!disciplinasDoUsuario.has(sync.materia)) return;
       const segmentos = sync.segmentos || [];
       if (!segmentos.length) return;
       Object.entries(turmasPorUnidade).forEach(([unidade, turmas]) => {
@@ -76,13 +81,12 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
         const unidadePermitida = sync.todasUnidades !== false || (sync.unidades || []).some((item) => normalizarUn(item) === unidadeNormalizada);
         const unidadeExcluida = (sync.unidadesExcluidas || []).some((item) => normalizarUn(item) === unidadeNormalizada);
         if (!unidadePermitida || unidadeExcluida) return;
-        // O cadastro antigo de turmas nem sempre tem a série preenchida em
-        // turmas_escolares. Ainda assim, o nome da turma (ex.: "6º ano A - M")
-        // contém a série e precisa ser associado ao segmento do sincronismo.
+        // A lista de turmas vem do vínculo do professor. Os segmentos do
+        // sincronismo descrevem a planilha, não quais turmas ele leciona.
         const turmasCompativeis = turmas.filter((turma) =>
           segmentos.some((segmento) =>
             [turma.serie, turma.nome].filter(Boolean).some((referencia) =>
-              segmentoCorrespondeATurma(segmento, referencia)
+              segmentoAbrangeTurma(segmento, referencia)
             )
           )
         );
@@ -94,18 +98,26 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
           ano: String(sync.ano),
           nome: base[sync.materia]?.nome || sync.materiaNome || sync.materia,
           unidade,
-          turmas: [...new Set([...(anterior?.turmas || []), ...turmasCompativeis.map((turma) => turma.nome)])],
+          turmas: [...new Map([...(anterior?.turmas || []), ...turmasCompativeis.map((turma) => turma.nome)].map((nome) => [normalizarTurma(nome), nome])).values()],
         });
       });
     });
 
     Object.entries(DISCIPLINAS_POR_ANO).forEach(([ano, lista]) => {
       disciplinasDoUsuario.forEach((key) => {
-        if (!lista[key] || sincronismos.some((item) => item.materia === key && String(item.ano) === ano)) return;
+        if (!lista[key] || sincronismos.some((item) => item.materia === key)) return;
         Object.entries(turmasPorUnidade).forEach(([unidade, turmas]) => {
-          if (!turmas.length) return;
+          const segmentosLegados = lista[key].abas || [];
+          const turmasCompativeis = turmas.filter((turma) =>
+            segmentosLegados.some((segmento) =>
+              [turma.serie, turma.nome].filter(Boolean).some((referencia) =>
+                segmentoAbrangeTurma(segmento, referencia)
+              )
+            )
+          );
+          if (!turmasCompativeis.length) return;
           const chave = `${key}:${ano}:${normalizarUn(unidade)}`;
-          if (!cards.has(chave)) cards.set(chave, { key, ano, nome: base[key]?.nome || lista[key].nome || key, unidade, turmas: turmas.map((turma) => turma.nome) });
+          if (!cards.has(chave)) cards.set(chave, { key, ano, nome: base[key]?.nome || lista[key].nome || key, unidade, turmas: [...new Map(turmasCompativeis.map((turma) => [normalizarTurma(turma.nome), turma.nome])).values()] });
         });
       });
     });
@@ -121,26 +133,10 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
     return disciplinas.flatMap((d) => d.turmas.map((turma) => ({ ...d, id: `${d.key}-${d.ano}-${d.unidade}-${turma}`, turma, qtdTurmas: null })));
   }, [disciplinas]);
 
-  const unidades = useMemo(
-    () => {
-      const normalizar = (valor) => String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLocaleLowerCase("pt-BR");
-      const perfilUnidades = Array.isArray(user?.unidade) ? user.unidade : String(user?.unidade || "").split(",");
-      const nomes = [...new Set([...Object.keys(turmasPorUnidade), ...perfilUnidades.map((nome) => String(nome).trim()).filter(Boolean)])];
-      return nomes
-        .map((nome) => {
-          const classes = turmasBanco.filter((item) => normalizar(item.unidade) === normalizar(nome));
-          const unicas = new Set(classes.map((item) => `${normalizar(item.turma)}|${normalizar(item.serie)}|${item.turno || ""}`));
-          return { nome, qtd: unicas.size };
-        })
-        .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-    },
-    [turmasPorUnidade, user?.unidade, turmasBanco]
+  const unidadesMateria = useMemo(
+    () => [...new Set(cardsMateria.map((card) => card.unidade))].sort((a, b) => a.localeCompare(b, "pt-BR")),
+    [cardsMateria]
   );
-
-  const turmasDaUnidade = useMemo(() => turmasBanco
-    .filter((item) => normalizarBusca(item.unidade) === normalizarBusca(unidadeSel) && (!busca || normalizarBusca(`${item.turma} ${item.serie} ${item.turno}`).includes(normalizarBusca(busca))))
-    .sort((a, b) => String(a.serie || "").localeCompare(String(b.serie || ""), "pt-BR") || String(a.turma || "").localeCompare(String(b.turma || ""), "pt-BR")), [turmasBanco, unidadeSel, busca]);
-
   const termo = normalizarBusca(busca);
   const bate = (...partes) =>
     !termo || normalizarBusca(partes.filter(Boolean).join(" ")).includes(termo);
@@ -153,17 +149,15 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
   const trocarAba = (id) => {
     setAba(id);
     setBusca("");
-    setUnidadeSel(null);
+    setMateriaExpandida("");
   };
 
-  const materiasFiltradas = cardsMateria.filter((c) => bate(c.nome, c.unidade));
-  const turmasFiltradas = cardsTurma.filter((c) => bate(c.turma, c.nome, c.unidade));
-  const unidadesFiltradas = unidades.filter((u) => bate(u.nome));
-  const materiasDaUnidade = cardsMateria.filter(
-    (c) => c.unidade === unidadeSel && bate(c.nome)
+  const materiasFiltradas = cardsMateria.filter((c) =>
+    (!unidadeMateria || normalizarBusca(c.unidade) === normalizarBusca(unidadeMateria))
+      && bate(c.nome, c.unidade)
   );
-
-  const titulo = unidadeSel || "Mais";
+  const turmasFiltradas = cardsTurma.filter((c) => bate(c.turma, c.nome, c.unidade));
+  const titulo = "Mais";
 
   return (
     <div
@@ -179,18 +173,7 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
 
         <div className="mb-4 flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
-            {unidadeSel ? (
-              <button
-                type="button"
-                onClick={() => { setUnidadeSel(null); setBusca(""); }}
-                aria-label="Voltar"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#f2f2f2]"
-              >
-                <ChevronLeft size={18} />
-              </button>
-            ) : (
-              <LayoutGrid size={19} className="shrink-0 text-black" />
-            )}
+            <LayoutGrid size={19} className="shrink-0 text-black" />
             <h2 className="truncate text-xl font-extrabold">{titulo}</h2>
           </div>
           <button
@@ -203,9 +186,9 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
           </button>
         </div>
 
-        {!unidadeSel && <div className="mb-5"><h3 className="text-base font-semibold text-gray-950">O que você gostaria de acessar?</h3><p className="mt-1 text-sm text-gray-500">Busque suas matérias, turmas ou unidades.</p></div>}
+        <div className="mb-5"><h3 className="text-base font-semibold text-gray-950">O que você gostaria de acessar?</h3><p className="mt-1 text-sm text-gray-500">Busque suas matérias ou turmas.</p></div>
 
-        {!unidadeSel && (
+        <>
           <div className="mb-4 flex rounded-2xl bg-[#f2f2f2] p-1">
             {ABAS.map(([id, label]) => (
               <button
@@ -220,7 +203,7 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
               </button>
             ))}
           </div>
-        )}
+        </>
 
         <label className="mb-3 flex items-center gap-3 rounded-2xl bg-[#f2f2f2] px-4 py-3">
           <Search size={18} className="text-gray-400" />
@@ -233,23 +216,56 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
           />
         </label>
 
+        {aba === "materia" && (
+          <label className="mb-3 flex items-center gap-3 rounded-2xl bg-[#f2f2f2] px-4 py-3">
+            <span className="shrink-0 text-sm font-semibold text-gray-500">Unidade</span>
+            <select
+              value={unidadeMateria}
+              onChange={(event) => setUnidadeMateria(event.target.value)}
+              className="min-w-0 flex-1 bg-transparent text-sm font-semibold text-gray-900 outline-none"
+              aria-label="Filtrar matérias por unidade"
+            >
+              <option value="">Todas as unidades</option>
+              {unidadesMateria.map((unidade) => <option key={unidade} value={unidade}>{unidade}</option>)}
+            </select>
+          </label>
+        )}
+
         <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
-          {aba === "materia" && !unidadeSel && (
+          {aba === "materia" && (
             <>
               {materiasFiltradas.map((c) => (
-                <Item
-                  key={c.id}
-                  icon={BookOpen}
-                  titulo={c.nome}
-                  subtitulo={`${c.ano} · ${c.unidade} · ${c.qtdTurmas} ${c.qtdTurmas === 1 ? "turma" : "turmas"}`}
-                  onClick={() => abrir(c)}
-                />
+                <div key={c.id} className="rounded-xl border-b border-gray-100">
+                  <Item
+                    icon={BookOpen}
+                    titulo={c.nome}
+                    subtitulo={`${c.ano} · ${c.unidade} · ${c.qtdTurmas} ${c.qtdTurmas === 1 ? "turma" : "turmas"}`}
+                    onClick={() => setMateriaExpandida((atual) => atual === c.id ? "" : c.id)}
+                    expanded={materiaExpandida === c.id}
+                  />
+                  {materiaExpandida === c.id && (
+                    <div className="mb-2 ml-8 border-l-2 border-gray-100 pl-2">
+                      {c.turmas.map((turma) => (
+                        <button
+                          key={turma}
+                          type="button"
+                          onClick={() => abrir({ ...c, turma })}
+                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-gray-700 transition hover:bg-gray-50"
+                        >
+                          <GraduationCap size={16} className="shrink-0 text-gray-500" />
+                          <span className="min-w-0 flex-1 truncate">{turma}</span>
+                          <ChevronRight size={16} className="shrink-0 text-gray-300" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               ))}
               {materiasFiltradas.length === 0 && <Vazio>Nenhuma matéria encontrada.</Vazio>}
             </>
           )}
 
-          {aba === "turma" && !unidadeSel && (
+          {aba === "turma" && (
             <>
               {turmasFiltradas.map((c) => (
                 <Item
@@ -261,38 +277,6 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
                 />
               ))}
               {turmasFiltradas.length === 0 && <Vazio>Nenhuma turma encontrada.</Vazio>}
-            </>
-          )}
-
-          {aba === "unidade" && !unidadeSel && (
-            <>
-              {unidadesFiltradas.map((u) => (
-                <Item
-                  key={u.nome}
-                  icon={Building2}
-                  titulo={u.nome}
-                  subtitulo={`${u.qtd} ${u.qtd === 1 ? "turma" : "turmas"}`}
-                  onClick={() => { setUnidadeSel(u.nome); setBusca(""); }}
-                />
-              ))}
-              {unidadesFiltradas.length === 0 && <Vazio>Nenhuma unidade encontrada.</Vazio>}
-            </>
-          )}
-
-          {unidadeSel && (
-            <>
-              {turmasDaUnidade.map((turma) => <Item key={`turma-${turma.id}`} icon={GraduationCap} titulo={turma.turma || "Turma sem nome"} subtitulo={`${turma.serie || "Série não informada"} · ${turma.turno === "M" ? "Manhã" : turma.turno === "T" ? "Tarde" : "Turno não informado"}${turma.ativo === false ? " · Inativa" : ""}`} />)}
-              {turmasDaUnidade.length === 0 && <Vazio>Nenhuma turma cadastrada no banco para esta unidade.</Vazio>}
-              {materiasDaUnidade.map((c) => (
-                <Item
-                  key={c.id}
-                  icon={BookOpen}
-                  titulo={c.nome}
-                  subtitulo={`${c.qtdTurmas} ${c.qtdTurmas === 1 ? "turma" : "turmas"}`}
-                  onClick={() => abrir(c)}
-                />
-              ))}
-              {materiasDaUnidade.length === 0 && <Vazio>Nenhuma matéria encontrada.</Vazio>}
             </>
           )}
         </div>

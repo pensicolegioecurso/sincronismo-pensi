@@ -1,63 +1,151 @@
-import { doc, setDoc, writeBatch, collection, query, where, onSnapshot } from "firebase/firestore";
+import { doc, writeBatch, collection, query, where, getDocs, serverTimestamp, Timestamp, updateDoc, deleteDoc } from "firebase/firestore";
 import { db } from "./firebase";
+import { obterDataAtual, dataLocalString } from "../config/dataAtual";
+import { getCachedData, saveCachedData } from "./cache/cacheService";
+
+const CACHE_CHECKS_PROFESSOR = "checks:professor:historico-completo";
 
 function limpar(s) {
   return String(s || "").trim().toLowerCase();
 }
 
-export function gerarIdCheck({ disciplina, serie, semanaIdx, diaNome, aulaIndex }) {
+export function gerarIdCheck({ disciplina, serie, unidade = "", semanaIdx, diaNome, aulaIndex }) {
   const d = limpar(disciplina);
   const s = limpar(serie);
   const data = limpar(semanaIdx); 
   const dia = limpar(diaNome);
   const a = limpar(aulaIndex);
-  return `${d}_${s}_${data}_${dia}_${a}`;
+  const u = limpar(unidade).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  return `${d}_${s}_${u ? `${u}_` : ""}${data}_${dia}_${a}`;
+}
+
+export function normalizarCheckCache(check) {
+  if (check?.id || !check?.disciplina || !check?.serie || !check?.dataReal || !check?.diaNome || check?.aulaIndex == null) return check;
+  return {
+    ...check,
+    id: gerarIdCheck({
+      disciplina: check.disciplina,
+      serie: check.serie,
+      unidade: check.unidade,
+      semanaIdx: check.dataReal,
+      diaNome: check.diaNome,
+      aulaIndex: check.aulaIndex,
+    }),
+  };
 }
 
 export async function salvarCheck({
-  uid, email, disciplina, serie, unidade, turmasParaAplicar, semanaIdx, diaNome, aulaIndex,
-  tipo, justificativa, observacao,
+  uid, email, disciplina, unidade, turmasParaAplicar, semanaIdx, diaNome, aulaIndex,
+  tipo, justificativa, observacao, aplicacoes,
 }) {
+  if (String(semanaIdx || "") > dataLocalString(obterDataAtual())) {
+    throw new Error("Não é possível registrar check ou justificativa em uma data futura.");
+  }
   const batch = writeBatch(db);
-  const chavesGeradas = [];
+  const checksParaCache = [];
 
-  turmasParaAplicar.forEach((nomeTurma) => {
-    const id = gerarIdCheck({ disciplina, serie: nomeTurma, semanaIdx, diaNome, aulaIndex });
+  const alvos = Array.isArray(aplicacoes) && aplicacoes.length
+    ? aplicacoes
+    : (turmasParaAplicar || []).map((turma) => ({ turma, unidade, justificativa, observacao }));
+  alvos.forEach((alvo) => {
+    const nomeTurma = alvo.turma;
+    const id = gerarIdCheck({ disciplina, serie: nomeTurma, unidade: alvo.unidade || unidade, semanaIdx, diaNome, aulaIndex });
     const ref = doc(db, "checks", id);
 
+    const dataHora = new Date().toISOString();
     const payload = {
       professorUid: uid,
       professorEmail: email,
       disciplina: limpar(disciplina),
       serie: limpar(nomeTurma),
-      unidade: unidade || "", // <-- SALVANDO A UNIDADE NO BANCO
+      unidade: alvo.unidade || unidade || "",
       dataReal: limpar(semanaIdx),
       diaNome: limpar(diaNome),
       aulaIndex: limpar(aulaIndex),
       tipo: tipo || "aula", 
       status: tipo === "aula" ? "Concluído" : "Pendente",
-      justificativa: justificativa || "",
+      justificativa: alvo.justificativa ?? justificativa ?? "",
       ...(tipo === "justificativa" ? { decisaoJustificativa: "pendente" } : {}),
-      observacao: observacao || "",
-      dataHora: new Date().toISOString(),
+      observacao: alvo.observacao ?? observacao ?? "",
+      dataHora,
+      criadoEm: serverTimestamp(),
+      atualizadoEm: serverTimestamp(),
     };
 
     batch.set(ref, payload);
-    chavesGeradas.push(id);
+    checksParaCache.push({
+      id,
+      ...payload,
+      criadoEm: dataHora,
+      atualizadoEm: dataHora,
+    });
   });
 
   await batch.commit();
-  return chavesGeradas;
+  await atualizarCacheChecks(uid, (checksDocumentos) => {
+    checksParaCache.forEach((check) => checksDocumentos.set(check.id, { ...checksDocumentos.get(check.id), ...check }));
+  });
+  return checksParaCache;
 }
 
-export function ouvirChecksDoProfessor(uid, callback) {
-  const q = query(collection(db, "checks"), where("professorUid", "==", uid));
-  return onSnapshot(q, (snap) => {
-    const checks = new Set();
-    snap.forEach((doc) => {
-      const dados = doc.data();
-      if (dados.tipo !== "justificativa" || dados.decisaoJustificativa === "aprovada") checks.add(doc.id);
-    });
-    callback(checks);
+export async function editarCheck(uid, check, texto) {
+  if (!uid || check?.professorUid !== uid) throw new Error("Não foi possível validar a propriedade deste registro.");
+  const campo = check.tipo === "justificativa" ? "justificativa" : "observacao";
+  const valor = String(texto ?? "").trim();
+  if (campo === "justificativa" && !valor) throw new Error("A justificativa não pode ficar vazia.");
+  const atualizadoEm = new Date().toISOString();
+  await updateDoc(doc(db, "checks", check.id), {
+    [campo]: valor,
+    atualizadoEm: serverTimestamp(),
   });
+  const atualizado = { ...check, [campo]: valor, atualizadoEm };
+  await atualizarCacheChecks(uid, (checksDocumentos) => checksDocumentos.set(check.id, atualizado));
+  return atualizado;
+}
+
+export async function excluirCheck(uid, check) {
+  if (!uid || check?.professorUid !== uid) throw new Error("Não foi possível validar a propriedade deste registro.");
+  await deleteDoc(doc(db, "checks", check.id));
+  await atualizarCacheChecks(uid, (checksDocumentos) => checksDocumentos.delete(check.id));
+}
+
+async function atualizarCacheChecks(uid, atualizar) {
+  const cached = await getCachedData(uid, CACHE_CHECKS_PROFESSOR);
+  const checksDocumentos = new Map((cached?.data?.checksDocumentos || [])
+    .map(normalizarCheckCache)
+    .filter(Boolean)
+    .map((check) => [check.id, check]));
+  atualizar(checksDocumentos);
+  const documentos = [...checksDocumentos.values()];
+  await saveCachedData(uid, CACHE_CHECKS_PROFESSOR, {
+    checksDocumentos: documentos,
+    checksSet: new Set(documentos
+      .filter((check) => check.tipo !== "justificativa" || check.decisaoJustificativa === "aprovada")
+      .map((check) => check.id)),
+  }, cached?.metadata || {});
+}
+
+export function transformarChecksSnapshot(snap) {
+  const checks = new Set();
+  const documentos = [];
+  snap.forEach((documento) => {
+    const dados = documento.data();
+    documentos.push({ id: documento.id, ...dados });
+    if (dados.tipo !== "justificativa" || dados.decisaoJustificativa === "aprovada") checks.add(documento.id);
+  });
+  return { checksSet: checks, checksDocumentos: documentos };
+}
+
+export function criarConsultaChecksDoProfessor(uid, atualizadoDesde = null) {
+  const filtros = [where("professorUid", "==", uid)];
+  if (atualizadoDesde) filtros.push(where("atualizadoEm", ">=", Timestamp.fromDate(new Date(Math.max(0, Date.parse(atualizadoDesde) - 1000)))));
+  return query(collection(db, "checks"), ...filtros);
+}
+
+export function criarConsultaJustificativasDoProfessor(uid) {
+  return query(collection(db, "checks"), where("professorUid", "==", uid), where("tipo", "==", "justificativa"));
+}
+
+export async function carregarChecksDoProfessor(uid) {
+  return transformarChecksSnapshot(await getDocs(criarConsultaChecksDoProfessor(uid)));
 }

@@ -1,15 +1,15 @@
 import { useState, useEffect, useRef, useMemo } from "react";
-import { collection, query, where, getDocs, onSnapshot, doc, getDoc, updateDoc, arrayUnion, arrayRemove, serverTimestamp } from "firebase/firestore";
+import { collection, query, where, getDocs, getDoc, doc, documentId, limit, startAfter, updateDoc, arrayUnion, arrayRemove, serverTimestamp } from "firebase/firestore";
 import { db } from "../../services/firebase";
 import { useMaterias } from "../../hooks/useMaterias";
 import FeedHeader from "./feed/FeedHeader";
 import FeedList from "./feed/FeedList";
-import FeedPagination from "./feed/FeedPagination";
 import { ChatModal } from "../../features/chat/components/ChatModal";
 import { useChatModal } from "../../features/chat/hooks/useChatModal";
 import { obterDataAtual } from "../../config/dataAtual";
+import { getCachedData, salvarFeedRecente } from "../../services/cache/cacheService";
 
-const ITENS_POR_PAGINA = 50;
+const POSTS_POR_LOTE = 20;
 
 function formatarDataReal(dataStr) {
   if (!dataStr) return "";
@@ -27,13 +27,19 @@ function normalizarTexto(valor) {
   return String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+function dataLocalString(data) {
+  const ano = data.getFullYear();
+  const mes = String(data.getMonth() + 1).padStart(2, "0");
+  const dia = String(data.getDate()).padStart(2, "0");
+  return `${ano}-${mes}-${dia}`;
+}
+
 export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo, onChat, onFamily, onProfileOpen, onDirects, onReports }) {
-  const { materias } = useMaterias();
+  const { materias, carregandoMaterias } = useMaterias();
   const materiasPorChave = useMemo(() => Object.fromEntries(materias.map((item) => [item.key, item.nome])), [materias]);
   const chat = useChatModal();
   const [feedPosts, setFeedPosts] = useState([]);
   const [carregando, setCarregando] = useState(true);
-  const [contagemComentarios, setContagemComentarios] = useState({});
   const [perfis, setPerfis] = useState({});
   const [favoritos, setFavoritos] = useState([]);
   
@@ -51,7 +57,11 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
   const [regionaisDisponiveis, setRegionaisDisponiveis] = useState([]);
   
   const [comentariosAbertos, setComentariosAbertos] = useState({});
-  const [paginaAtual, setPaginaAtual] = useState(1);
+  const [temMaisPosts, setTemMaisPosts] = useState(true);
+  const [carregandoMais, setCarregandoMais] = useState(false);
+  const carregarMaisRef = useRef(null);
+  const sentinelaRef = useRef(null);
+  const feedCacheKeyRef = useRef("");
 
   const isAdminOrNucleo = ["admin", "administrador", "nucleo"].includes(perfilAtivo);
   const isRegional = perfilAtivo === "regional";
@@ -85,7 +95,10 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
     try {
       const aprovada = decisao === "aprovada";
       await updateDoc(doc(db, "checks", post.id), { decisaoJustificativa: decisao, status: aprovada ? "Justificado" : "Pendente", justificativaDecididaPor: user.uid, justificativaDecididaEm: serverTimestamp() });
-      setFeedPosts((atuais) => atuais.map((item) => item.id === post.id ? { ...item, decisaoJustificativa: decisao, status: aprovada ? "Justificado" : "Pendente" } : item));
+      const atualizacao = { decisaoJustificativa: decisao, status: aprovada ? "Justificado" : "Pendente" };
+      const postAtualizado = feedPosts.find((item) => item.id === post.id);
+      setFeedPosts((atuais) => atuais.map((item) => item.id === post.id ? { ...item, ...atualizacao } : item));
+      if (postAtualizado && feedCacheKeyRef.current) salvarFeedRecente(user.uid, feedCacheKeyRef.current, [{ ...postAtualizado, ...atualizacao }]).catch(() => {});
     } catch (error) { console.error("Erro ao decidir justificativa:", error); }
   };
 
@@ -110,98 +123,160 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
   useEffect(() => {
     if (!isAdminOrNucleo) return;
     async function loadRegionais() {
-      const snap = await getDocs(collection(db, "users"));
+      const snap = await getDocs(query(collection(db, "users"), where("cargos", "array-contains", "regional")));
       const regs = [];
       snap.forEach(doc => {
         const data = doc.data();
-        if ((data.cargos || []).some(c => normalizarTexto(c) === "regional")) {
-          regs.push({ id: doc.id, nome: data.nome });
-        }
+        regs.push({ id: doc.id, nome: data.nome });
       });
       setRegionaisDisponiveis(regs);
     }
     loadRegionais();
   }, [isAdminOrNucleo]);
 
-  // Buscar Posts
   useEffect(() => {
-    if (!user?.uid || !perfilAtivo) { setFeedPosts([]); setCarregando(false); return; }
-    let cancelado = false;
-
-    async function buscarFeed() {
+    if (carregandoMaterias) {
       setCarregando(true);
-      try {
-        let consulta = isProfessor 
-          ? query(collection(db, "checks"), where("professorUid", "==", user.uid))
-          : query(collection(db, "checks"));
-          
-        const snap = await getDocs(consulta);
-        if (cancelado) return;
+      return undefined;
+    }
+    if (!user?.uid || !perfilAtivo) {
+      setFeedPosts([]);
+      setCarregando(false);
+      setTemMaisPosts(false);
+      return undefined;
+    }
+    let ativo = true;
+    let cursor = null;
+    let usarConsultaCompatibilidade = false;
+    let bloqueado = false;
+    let temMaisNaConsulta = true;
+    const idsCarregados = new Set();
+    const base = mesFiltro instanceof Date ? mesFiltro : obterDataAtual();
+    let inicio;
+    let fim;
+    if (filtroPeriodo === "mes") {
+      inicio = dataLocalString(new Date(base.getFullYear(), base.getMonth(), 1));
+      fim = dataLocalString(new Date(base.getFullYear(), base.getMonth() + 1, 0));
+    } else if (filtroPeriodo === "anual") {
+      inicio = `${base.getFullYear()}-01-01`;
+      fim = `${base.getFullYear()}-12-31`;
+    } else if (dataInicioCustom && dataFimCustom) {
+      inicio = dataInicioCustom;
+      fim = dataFimCustom;
+    } else {
+      setFeedPosts([]);
+      setCarregando(false);
+      setTemMaisPosts(false);
+      return undefined;
+    }
 
-        const perfisCache = {};
-        if (!isProfessor) {
-          const usersSnap = await getDocs(collection(db, "users"));
-          if (cancelado) return;
-          usersSnap.forEach((perfilDoc) => { perfisCache[perfilDoc.id] = { id: perfilDoc.id, ...perfilDoc.data() }; });
+    const chaveCacheFeed = `feed:principal:${perfilAtivo}:${JSON.stringify({ unidades: [...unidadesPermitidasNormalizadas].sort(), inicio, fim })}`;
+    feedCacheKeyRef.current = chaveCacheFeed;
+    getCachedData(user.uid, chaveCacheFeed).then((record) => {
+      if (!ativo || !record?.data?.length) return;
+      setFeedPosts(record.data);
+      setCarregando(false);
+    }).catch((error) => console.warn("Não foi possível abrir o cache do Feed:", error));
+
+    setFeedPosts([]);
+    setPerfis(isProfessor ? { [user.uid]: { ...user, id: user.uid } } : {});
+    setTemMaisPosts(true);
+    setCarregando(true);
+    setCarregandoMais(false);
+
+    async function carregarProximaPagina() {
+      if (!ativo || bloqueado || !temMaisNaConsulta) return;
+      bloqueado = true;
+      const primeiraPagina = !cursor;
+      if (primeiraPagina) setCarregando(true);
+      else setCarregandoMais(true);
+      try {
+        const filtros = isProfessor ? [where("professorUid", "==", user.uid)] : [];
+        if (!usarConsultaCompatibilidade) {
+          filtros.push(where("dataReal", ">=", inicio), where("dataReal", "<=", fim));
         }
-        if (isProfessor) perfisCache[user.uid] = { ...user, id: user.uid };
-        if (!cancelado) setPerfis(perfisCache);
+        let consulta = query(collection(db, "checks"), ...filtros);
+        if (cursor) consulta = query(consulta, startAfter(cursor), limit(POSTS_POR_LOTE));
+        else consulta = query(consulta, limit(POSTS_POR_LOTE));
+        let snapshot;
+        try {
+          snapshot = await getDocs(consulta);
+        } catch (erroConsulta) {
+          if (erroConsulta.code !== "failed-precondition" || usarConsultaCompatibilidade) throw erroConsulta;
+          usarConsultaCompatibilidade = true;
+          const filtrosCompatibilidade = isProfessor ? [where("professorUid", "==", user.uid)] : [];
+          let consultaCompatibilidade = query(collection(db, "checks"), ...filtrosCompatibilidade);
+          if (cursor) consultaCompatibilidade = query(consultaCompatibilidade, startAfter(cursor), limit(POSTS_POR_LOTE));
+          else consultaCompatibilidade = query(consultaCompatibilidade, limit(POSTS_POR_LOTE));
+          snapshot = await getDocs(consultaCompatibilidade);
+        }
+        if (!ativo) return;
+        cursor = snapshot.docs.at(-1) || cursor;
+        temMaisNaConsulta = snapshot.docs.length === POSTS_POR_LOTE;
+        setTemMaisPosts(temMaisNaConsulta);
+
+        const docsValidos = snapshot.docs.filter((item) => {
+          if (idsCarregados.has(item.id)) return false;
+          idsCarregados.add(item.id);
+          const data = item.data();
+          const dia = String(data.dataReal || "").slice(0, 10);
+          return dia >= inicio && dia <= fim;
+        });
+        const uids = [...new Set(docsValidos.map((item) => item.data().professorUid).filter(Boolean))].slice(0, 30);
+        const perfisPagina = {};
+        if (isProfessor) perfisPagina[user.uid] = { ...user, id: user.uid };
+        else if (uids.length) {
+          const perfisSnap = await getDocs(query(collection(db, "users"), where(documentId(), "in", uids)));
+          perfisSnap.forEach((perfilDoc) => { perfisPagina[perfilDoc.id] = { id: perfilDoc.id, ...perfilDoc.data() }; });
+        }
+        if (!ativo) return;
+        setPerfis((atuais) => ({ ...atuais, ...perfisPagina }));
 
         const posts = [];
-        snap.forEach((documento) => {
+        docsValidos.forEach((documento) => {
           const data = documento.data();
           if (isProfessor && data.professorUid !== user.uid) return;
-
           const unidade = data.unidade || "Sem unidade";
-          if ((isDirecao || isRegional) && (!unidadesPermitidasNormalizadas.includes(normalizarTexto(unidade)))) return;
-
-          const dataHora = data.dataHora ? new Date(data.dataHora) : data.dataReal ? new Date(`${data.dataReal}T12:00:00`) : new Date(0);
+          if ((isDirecao || isRegional) && !unidadesPermitidasNormalizadas.includes(normalizarTexto(unidade))) return;
+          const dataHora = data.criadoEm?.toDate ? data.criadoEm.toDate() : data.dataHora ? new Date(data.dataHora) : data.dataReal ? new Date(`${data.dataReal}T12:00:00`) : new Date(0);
           const dataHoraValida = !Number.isNaN(dataHora.getTime());
-
           const nomeDisc = materiasPorChave[data.disciplina] || data.disciplina || "Disciplina";
-          const perfil = perfisCache[data.professorUid];
+          const perfil = perfisPagina[data.professorUid] || (isProfessor ? user : null);
           const nomeProf = perfil?.nome || data.professorEmail?.split("@")[0] || "Professor";
-
           posts.push({
             id: documento.id, tipo: data.tipo || "aula", professor: nomeProf, professorUid: data.professorUid || "", disciplina: nomeDisc, turma: data.serie || "",
             unidade, diaSemana: capitalizarDia(data.diaNome), dataReferencia: formatarDataReal(data.dataReal),
             status: data.status || "", justificativa: data.justificativa || "", decisaoJustificativa: data.decisaoJustificativa || "pendente", observacao: data.observacao || "",
-            dataHoraObj: dataHoraValida ? dataHora : new Date(0),
-            dataRealString: data.dataReal || "",
+            dataHoraObj: dataHoraValida ? dataHora : new Date(0), dataRealString: data.dataReal || "",
             dataHoraFormatada: dataHoraValida ? dataHora.toLocaleDateString("pt-BR") : "",
           });
         });
-
-        posts.sort((a, b) => b.dataHoraObj.getTime() - a.dataHoraObj.getTime());
-        if (!cancelado) { setFeedPosts(posts); setPaginaAtual(1); }
+        setFeedPosts((atuais) => {
+          const unidos = new Map(atuais.map((post) => [post.id, post]));
+          posts.forEach((post) => unidos.set(post.id, post));
+          return [...unidos.values()].sort((a, b) => b.dataHoraObj.getTime() - a.dataHoraObj.getTime());
+        });
+        salvarFeedRecente(user.uid, chaveCacheFeed, posts).catch((error) => console.warn("Não foi possível salvar o Feed no cache:", error));
       } catch (err) {
-        console.error("Erro ao buscar feed:", err);
-        if (!cancelado) setFeedPosts([]);
+        console.error("Erro ao buscar página do feed:", err);
+        if (ativo && primeiraPagina) setFeedPosts([]);
+        if (ativo) setTemMaisPosts(false);
       } finally {
-        if (!cancelado) setCarregando(false);
+        bloqueado = false;
+        if (ativo) {
+          setCarregando(false);
+          setCarregandoMais(false);
+        }
       }
     }
-    buscarFeed();
-    return () => { cancelado = true; };
-  }, [user?.uid, user?.nome, user?.unidade, perfilAtivo, unidadeFoco, unidadesEscopoKey, isAdminOrNucleo, isDirecao, isProfessor, isRegional, unidadesPermitidasNormalizadas, materiasPorChave]);
 
-  // Contagem de comentários
-  useEffect(() => {
-    if (feedPosts.length === 0) return;
-    const unsubscribes = feedPosts.map(post => {
-      const q = query(collection(db, "checks", post.id, "comentarios"));
-      const unsubComentarios = onSnapshot(q, (snapshot) => {
-        setContagemComentarios(prev => ({ ...prev, [post.id]: snapshot.size }));
-      });
-      const unsubCheck = onSnapshot(doc(db, "checks", post.id), (snapshot) => {
-        if (!snapshot.exists()) return;
-        const data = snapshot.data();
-        setFeedPosts((atuais) => atuais.map((item) => item.id === post.id ? { ...item, status: data.status || item.status, decisaoJustificativa: data.decisaoJustificativa || "pendente" } : item));
-      });
-      return () => { unsubComentarios(); unsubCheck(); };
-    });
-    return () => unsubscribes.forEach(unsub => unsub());
-  }, [feedPosts]);
+    carregarMaisRef.current = carregarProximaPagina;
+    carregarProximaPagina();
+    return () => {
+      ativo = false;
+      carregarMaisRef.current = null;
+    };
+  }, [user?.uid, user?.nome, user?.unidade, perfilAtivo, unidadeFoco, unidadesEscopoKey, isAdminOrNucleo, isDirecao, isProfessor, isRegional, unidadesPermitidasNormalizadas, materiasPorChave, carregandoMaterias, filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom]);
 
   const postsFiltrados = useMemo(() => {
     const base = mesFiltro instanceof Date ? mesFiltro : obterDataAtual();
@@ -241,13 +316,17 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
     });
   }, [feedPosts, filtroTipoFeed, filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom, busca, filtroUnidade, filtroRegional, filtroFavoritos, favoritos]);
 
-  const totalPaginas = Math.max(1, Math.ceil(postsFiltrados.length / ITENS_POR_PAGINA));
-  const postsPaginados = useMemo(() => {
-    const inicio = (paginaAtual - 1) * ITENS_POR_PAGINA;
-    return postsFiltrados.slice(inicio, inicio + ITENS_POR_PAGINA);
-  }, [postsFiltrados, paginaAtual]);
+  const postsPaginados = postsFiltrados;
 
-  useEffect(() => { setPaginaAtual(1); }, [busca, filtroTipoFeed, filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom, filtroUnidade, filtroRegional, filtroFavoritos]);
+  useEffect(() => {
+    const elemento = sentinelaRef.current;
+    if (!elemento || !temMaisPosts || carregando || carregandoMais) return undefined;
+    const observer = new IntersectionObserver(([entrada]) => {
+      if (entrada.isIntersecting) carregarMaisRef.current?.();
+    }, { rootMargin: "500px" });
+    observer.observe(elemento);
+    return () => observer.disconnect();
+  }, [temMaisPosts, carregando, carregandoMais, postsPaginados.length]);
 
   const toggleComentarios = (id) => setComentariosAbertos((prev) => ({ ...prev, [id]: !prev[id] }));
 
@@ -270,12 +349,11 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
 
       <div className="mx-auto w-full max-w-3xl px-4 sm:px-6">
         <FeedList 
-          carregando={carregando} 
+          carregando={carregando || (postsPaginados.length === 0 && temMaisPosts)}
           posts={postsPaginados} 
           comentariosAbertos={comentariosAbertos} 
           toggleComentarios={toggleComentarios} 
           user={user} 
-          contagemComentarios={contagemComentarios}
           perfis={perfis}
           favoritos={favoritos}
           onToggleFavorito={alternarFavorito}
@@ -284,11 +362,8 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
           onDecidirJustificativa={decidirJustificativa}
         />
 
-        {totalPaginas > 1 && (
-          <div className="py-4 border-t border-gray-100">
-            <FeedPagination paginaAtual={paginaAtual} setPaginaAtual={setPaginaAtual} totalPaginas={totalPaginas} />
-          </div>
-        )}
+        {carregandoMais && <p className="py-5 text-center text-xs font-semibold text-gray-500">Carregando mais atividades...</p>}
+        {temMaisPosts && <div ref={sentinelaRef} className="h-8" aria-hidden="true" />}
       </div>
 
       <ChatModal aberto={chat.aberto} onClose={chat.fechar} />

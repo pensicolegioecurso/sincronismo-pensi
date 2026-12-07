@@ -10,6 +10,10 @@ import {
 import { auth } from "../services/firebase";
 import { useAuth } from "../hooks/useAuth";
 import { useBottomSheet } from "../hooks/useBottomSheet";
+import { clearAllCache, clearUserCache, getCacheSummary } from "../services/cache/cacheManager";
+import TurnstileChallenge from "./auth/TurnstileChallenge";
+import { validarTurnstile } from "../services/turnstile";
+import TeacherAffiliationRequestModal from "./dashboard/TeacherAffiliationRequestModal";
 
 export default function ProfileModal({ open, onClose }) {
   const { closing, close } = useBottomSheet(onClose, 280, open);
@@ -32,10 +36,38 @@ export default function ProfileModal({ open, onClose }) {
   const [sucessoSenha, setSucessoSenha] = useState("");
   const [usernameDraft, setUsernameDraft] = useState("");
   const [salvandoUsername, setSalvandoUsername] = useState(false);
+  const [cacheInfo, setCacheInfo] = useState(null);
+  const [confirmarLimpeza, setConfirmarLimpeza] = useState(false);
+  const [limpezaCompleta, setLimpezaCompleta] = useState(false);
+  const [limpandoCache, setLimpandoCache] = useState(false);
+  const [feedbackCache, setFeedbackCache] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [solicitacaoVinculoAberta, setSolicitacaoVinculoAberta] = useState(false);
+  const renovarTurnstile = () => { setTurnstileToken(""); setTurnstileResetKey((key) => key + 1); };
 
   useEffect(() => {
     if (open) setUsernameDraft(user?.username || "");
   }, [open, user?.username]);
+
+  useEffect(() => {
+    if (open && user?.uid) getCacheSummary(user.uid).then(setCacheInfo).catch(() => setCacheInfo(null));
+  }, [open, user?.uid]);
+
+  const limparCache = async () => {
+    setLimpandoCache(true);
+    try {
+      if (limpezaCompleta) await clearAllCache();
+      else await clearUserCache(user.uid);
+      setFeedbackCache(limpezaCompleta ? "Todo o cache deste navegador foi limpo." : "O cache desta conta foi limpo.");
+      setCacheInfo({ count: 0, bytes: 0, lastSync: null });
+    } catch {
+      setFeedbackCache("Não foi possível limpar o cache neste dispositivo.");
+    } finally {
+      setLimpandoCache(false);
+      setConfirmarLimpeza(false);
+    }
+  };
 
   if (!open || !user) return null;
 
@@ -43,11 +75,16 @@ export default function ProfileModal({ open, onClose }) {
   const providers = auth.currentUser?.providerData?.map((p) => p.providerId) || [];
   const temSenha = providers.includes("password");
   const temGoogle = providers.includes("google.com");
+  const cargos = [...(Array.isArray(user.cargos) ? user.cargos : []), user.cargo]
+    .filter(Boolean)
+    .map((cargo) => String(cargo).toLowerCase());
+  const podeSolicitarVinculo = cargos.includes("professor");
 
   // ---- VINCULAR / DESVINCULAR GOOGLE ----
   const handleVincularGoogle = async () => {
     setErro(""); setSucesso(""); setCarregando(true);
     try {
+      await validarTurnstile(turnstileToken);
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
       await linkWithPopup(auth.currentUser, provider);
@@ -55,7 +92,9 @@ export default function ProfileModal({ open, onClose }) {
       setAtualizar((n) => n + 1);
     } catch (e) {
       console.error(e);
-      if (e.code === "auth/credential-already-in-use") {
+      if (String(e.code || "").startsWith("turnstile/")) {
+        setErro(e.message);
+      } else if (e.code === "auth/credential-already-in-use") {
         setErro("Esta conta do Google já está vinculada a outro usuário.");
       } else if (e.code === "auth/email-already-in-use") {
         setErro("Este e-mail já está em uso por outra conta.");
@@ -68,6 +107,7 @@ export default function ProfileModal({ open, onClose }) {
         setErro("Erro ao vincular. Tente novamente.");
       }
     } finally {
+      renovarTurnstile();
       setCarregando(false);
     }
   };
@@ -79,13 +119,15 @@ export default function ProfileModal({ open, onClose }) {
         setErro("Você precisa ter uma senha cadastrada antes de desvincular o Google.");
         return;
       }
+      await validarTurnstile(turnstileToken);
       await unlink(auth.currentUser, "google.com");
       setSucesso("Conta do Google desvinculada.");
       setAtualizar((n) => n + 1);
     } catch (e) {
       console.error(e);
-      setErro("Erro ao desvincular. Tente novamente.");
+      setErro(String(e.code || "").startsWith("turnstile/") ? e.message : "Erro ao desvincular. Tente novamente.");
     } finally {
+      renovarTurnstile();
       setCarregando(false);
     }
   };
@@ -122,6 +164,7 @@ export default function ProfileModal({ open, onClose }) {
 
     setSalvandoSenha(true);
     try {
+      await validarTurnstile(turnstileToken);
       // 1) Se já tem senha: reautenticar
       if (temSenha) {
         const credential = EmailAuthProvider.credential(user.email, senhaAtual);
@@ -137,7 +180,9 @@ export default function ProfileModal({ open, onClose }) {
       setAtualizar((n) => n + 1);
     } catch (e) {
       console.error(e);
-      if (e.code === "auth/wrong-password" || e.code === "auth/invalid-credential") {
+      if (String(e.code || "").startsWith("turnstile/")) {
+        setErroSenha(e.message);
+      } else if (e.code === "auth/wrong-password" || e.code === "auth/invalid-credential") {
         setErroSenha("Senha atual incorreta.");
       } else if (e.code === "auth/weak-password") {
         setErroSenha("A nova senha é muito fraca.");
@@ -147,6 +192,7 @@ export default function ProfileModal({ open, onClose }) {
         setErroSenha("Erro ao alterar senha. Tente novamente.");
       }
     } finally {
+      renovarTurnstile();
       setSalvandoSenha(false);
     }
   };
@@ -167,6 +213,7 @@ export default function ProfileModal({ open, onClose }) {
   };
 
   return (
+    <>
     <div className={`bottom-sheet-backdrop fixed inset-0 z-[120] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
       <div className={`bottom-sheet-panel flex max-h-[94dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`} onClick={(event) => event.stopPropagation()}>
         <header className="flex shrink-0 items-center gap-4 border-b border-gray-100 px-5 py-5 sm:px-8">
@@ -188,6 +235,7 @@ export default function ProfileModal({ open, onClose }) {
               <p className="text-[10px] font-bold text-green-700">{sucesso}</p>
             </div>
           )}
+          <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
 
           {/* Edição do perfil */}
           <form onSubmit={handleSalvarUsername} className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
@@ -205,27 +253,39 @@ export default function ProfileModal({ open, onClose }) {
             <p className="mt-1.5 text-[10px] text-gray-500">De 3 a 20 caracteres: letras, números, ponto ou underline.</p>
           </form>
 
+          {podeSolicitarVinculo && (
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+              <div>
+                <h4 className="text-sm font-black text-gray-900">Vínculos de professor</h4>
+                <p className="mt-1 text-xs text-gray-500">Solicite novas turmas, unidades ou matérias para lecionar.</p>
+              </div>
+              <button type="button" onClick={() => setSolicitacaoVinculoAberta(true)} className="rounded-xl bg-black px-4 py-2.5 text-xs font-bold text-white transition hover:bg-gray-800">
+                Fazer solicitação
+              </button>
+            </section>
+          )}
+
           {/* Segurança da conta */}
           <div className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-5">
-            <p className="mb-3 text-sm font-black text-gray-900">
+            <p className="mb-3 text-sm font-semibold text-gray-900">
               Segurança da conta
             </p>
             <div className="space-y-2">
               {/* Senha */}
-              <div className={`flex items-center gap-2 p-2.5 border-2 rounded-md ${temSenha ? "border-black bg-green-50" : "border-gray-200 bg-gray-50"}`}>
-                <div className={`w-7 h-7 border-2 border-black rounded-md flex items-center justify-center ${temSenha ? "bg-green-300" : "bg-gray-200"}`}>
+              <div className={`flex items-center gap-2 rounded-xl border border-gray-100 p-3 ${temSenha ? "bg-emerald-50/60" : "bg-gray-50"}`}>
+                <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${temSenha ? "bg-emerald-100 text-emerald-700" : "bg-gray-200 text-gray-500"}`}>
                   <Mail className="w-3.5 h-3.5 text-black" />
                 </div>
                 <div className="flex-1">
-                  <p className="text-[11px] font-black text-black">E-mail e senha</p>
+                  <p className="text-xs font-semibold text-gray-900">E-mail e senha</p>
                   <p className="text-[9px] text-gray-500">{temSenha ? "Vinculado" : "Não vinculado"}</p>
                 </div>
                 {temSenha && <CheckCircle2 className="w-4 h-4 text-green-700" />}
               </div>
 
               {/* Google */}
-              <div className={`flex items-center gap-2 p-2.5 border-2 rounded-md ${temGoogle ? "border-black bg-green-50" : "border-gray-200 bg-gray-50"}`}>
-                <div className={`w-7 h-7 border-2 border-black rounded-md flex items-center justify-center ${temGoogle ? "bg-green-300" : "bg-gray-200"}`}>
+              <div className={`flex items-center gap-2 rounded-xl border border-gray-100 p-3 ${temGoogle ? "bg-emerald-50/60" : "bg-gray-50"}`}>
+                <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${temGoogle ? "bg-emerald-100" : "bg-gray-200"}`}>
                   <svg className="w-3.5 h-3.5" viewBox="0 0 24 24">
                     <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
                     <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
@@ -234,7 +294,7 @@ export default function ProfileModal({ open, onClose }) {
                   </svg>
                 </div>
                 <div className="flex-1">
-                  <p className="text-[11px] font-black text-black">Google</p>
+                  <p className="text-xs font-semibold text-gray-900">Google</p>
                   <p className="text-[9px] text-gray-500">{temGoogle ? "Vinculado" : "Não vinculado"}</p>
                 </div>
                 {temGoogle && <CheckCircle2 className="w-4 h-4 text-green-700" />}
@@ -246,14 +306,14 @@ export default function ProfileModal({ open, onClose }) {
           <div className="space-y-2 pt-2">
             {!temGoogle && (
               <button onClick={handleVincularGoogle} disabled={carregando}
-                className="w-full flex items-center justify-center gap-2 py-2.5 bg-pensi-yellow border-2 border-black rounded-md text-[10px] font-black uppercase tracking-wider shadow-[2px_2px_0px_#000] hover:shadow-none hover:translate-x-[2px] hover:translate-y-[2px] transition-all disabled:opacity-60">
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-black px-4 py-3 text-sm font-medium text-white transition hover:bg-gray-800 disabled:opacity-60">
                 {carregando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Link2 className="w-3.5 h-3.5" />}
                 Vincular conta do Google
               </button>
             )}
             {temGoogle && temSenha && (
               <button onClick={handleDesvincularGoogle} disabled={carregando}
-                className="w-full flex items-center justify-center gap-2 py-2.5 bg-white border-2 border-black rounded-md text-[10px] font-black uppercase tracking-wider shadow-[2px_2px_0px_#000] hover:bg-gray-50 hover:shadow-none hover:translate-x-[2px] hover:translate-y-[2px] transition-all disabled:opacity-60">
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-60">
                 {carregando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Unlink className="w-3.5 h-3.5" />}
                 Desvincular Google
               </button>
@@ -271,20 +331,20 @@ export default function ProfileModal({ open, onClose }) {
           </div>
 
           {/* TROCAR / CRIAR SENHA */}
-          <div className="pt-3 border-t-2 border-dashed border-gray-200">
+          <div className="border-t border-gray-100 pt-4">
             <button
               onClick={() => {
                 setSenhaAberta((v) => !v);
                 if (!senhaAberta) resetarFormSenha();
               }}
-              className="w-full flex items-center justify-center gap-2 py-2.5 bg-white border-2 border-black rounded-md text-[10px] font-black uppercase tracking-wider shadow-[2px_2px_0px_#000] hover:bg-gray-50 hover:shadow-none hover:translate-x-[2px] hover:translate-y-[2px] transition-all"
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
             >
               <KeyRound className="w-3.5 h-3.5" />
               {temSenha ? "Trocar senha" : "Criar senha"}
             </button>
 
             {senhaAberta && (
-              <form onSubmit={handleTrocarSenha} className="mt-3 space-y-2 p-3 border-2 border-black rounded-md bg-gray-50 animate-fade-in">
+              <form onSubmit={handleTrocarSenha} className="mt-3 space-y-3 rounded-xl border border-gray-100 bg-gray-50 p-4 animate-fade-in">
                 {erroSenha && (
                   <div className="flex items-start gap-1.5 p-1.5 bg-red-100 border border-red-400 rounded">
                     <AlertCircle className="w-3 h-3 text-red-700 shrink-0 mt-0.5" />
@@ -309,7 +369,7 @@ export default function ProfileModal({ open, onClose }) {
                         type={mostrarAtual ? "text" : "password"}
                         value={senhaAtual}
                         onChange={(e) => setSenhaAtual(e.target.value)}
-                        className="w-full border-2 border-black rounded-md pl-9 pr-9 py-2 text-[12px] outline-none focus:bg-white transition-colors"
+                        className="w-full rounded-lg border border-gray-200 bg-white py-2 pl-9 pr-9 text-sm outline-none transition-colors focus:border-gray-400"
                         placeholder="••••••••"
                       />
                       <button type="button" onClick={() => setMostrarAtual((v) => !v)}
@@ -330,7 +390,7 @@ export default function ProfileModal({ open, onClose }) {
                       type={mostrarNova ? "text" : "password"}
                       value={novaSenha}
                       onChange={(e) => setNovaSenha(e.target.value)}
-                      className="w-full border-2 border-black rounded-md pl-9 pr-9 py-2 text-[12px] outline-none focus:bg-white transition-colors"
+                      className="w-full rounded-lg border border-gray-200 bg-white py-2 pl-9 pr-9 text-sm outline-none transition-colors focus:border-gray-400"
                       placeholder="Mínimo 6 caracteres"
                     />
                     <button type="button" onClick={() => setMostrarNova((v) => !v)}
@@ -350,7 +410,7 @@ export default function ProfileModal({ open, onClose }) {
                       type={mostrarConf ? "text" : "password"}
                       value={confirmarSenha}
                       onChange={(e) => setConfirmarSenha(e.target.value)}
-                      className="w-full border-2 border-black rounded-md pl-9 pr-9 py-2 text-[12px] outline-none focus:bg-white transition-colors"
+                      className="w-full rounded-lg border border-gray-200 bg-white py-2 pl-9 pr-9 text-sm outline-none transition-colors focus:border-gray-400"
                       placeholder="••••••••"
                     />
                     <button type="button" onClick={() => setMostrarConf((v) => !v)}
@@ -364,14 +424,14 @@ export default function ProfileModal({ open, onClose }) {
                   <button
                     type="button"
                     onClick={() => { setSenhaAberta(false); resetarFormSenha(); }}
-                    className="flex-1 py-2 bg-white text-black border-2 border-black rounded-md text-[9px] font-black uppercase shadow-[2px_2px_0px_#000]"
+                    className="flex-1 rounded-xl border border-gray-200 bg-white py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
                   >
                     Cancelar
                   </button>
                   <button
                     type="submit"
                     disabled={salvandoSenha}
-                    className="flex-1 py-2 bg-pensi-yellow text-black border-2 border-black rounded-md text-[9px] font-black uppercase shadow-[2px_2px_0px_#000] disabled:opacity-60 flex items-center justify-center gap-1.5"
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-black py-2.5 text-sm font-medium text-white transition hover:bg-gray-800 disabled:opacity-60"
                   >
                     {salvandoSenha ? <Loader2 className="w-3 h-3 animate-spin" /> : <KeyRound className="w-3 h-3" />}
                     {temSenha ? "Salvar nova senha" : "Criar senha"}
@@ -381,15 +441,41 @@ export default function ProfileModal({ open, onClose }) {
             )}
           </div>
 
+          <section className="rounded-xl border border-gray-200 bg-white p-4 space-y-2">
+            <h3 className="text-sm font-bold text-gray-900">Armazenamento e cache</h3>
+            <p className="text-xs leading-relaxed text-gray-500">Seus dados são armazenados neste dispositivo para acelerar o carregamento do Sincronismo e reduzir consultas. Você pode limpar o cache quando quiser.</p>
+            <p className="text-xs text-gray-600">Aproximadamente {(cacheInfo?.bytes || 0) < 1024 * 1024 ? `${Math.max(1, Math.round((cacheInfo?.bytes || 0) / 1024))} KB` : `${((cacheInfo.bytes / (1024 * 1024))).toFixed(1)} MB`} · {cacheInfo?.count || 0} registros</p>
+            <p className="text-xs text-gray-600">Última sincronização: {cacheInfo?.lastSync ? new Date(cacheInfo.lastSync).toLocaleString("pt-BR") : "ainda não sincronizado"}</p>
+            <p className="text-[11px] text-gray-500">O Feed antigo sai do cache após 90 dias; Checks históricos são preservados. A limpeza não exclui dados da nuvem.</p>
+            {feedbackCache && <p role="status" className="text-xs font-semibold text-green-700">{feedbackCache}</p>}
+            <button onClick={() => { setLimpezaCompleta(false); setConfirmarLimpeza(true); }} className="rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold hover:bg-gray-50">Limpar cache</button>
+          </section>
+
+          {confirmarLimpeza && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="cache-confirm-title">
+            <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl space-y-4">
+              <h3 id="cache-confirm-title" className="font-bold text-gray-900">Limpar armazenamento local?</h3>
+              <p className="text-sm text-gray-600">Escolha quais dados locais remover. Nenhum dado na nuvem será apagado.</p>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={limpezaCompleta} onChange={(event) => setLimpezaCompleta(event.target.checked)} /> Incluir cache de outras contas neste navegador</label>
+              <div className="flex justify-end gap-2"><button onClick={() => setConfirmarLimpeza(false)} className="rounded-lg border px-3 py-2 text-sm">Cancelar</button><button disabled={limpandoCache} onClick={limparCache} className="rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-60">{limpandoCache ? "Limpando…" : "Confirmar limpeza"}</button></div>
+            </div>
+          </div>}
+
           {/* Logout */}
-          <div className="pt-3 border-t-2 border-dashed border-gray-200">
+          <div className="border-t border-gray-100 pt-4">
             <button onClick={() => { close(); window.setTimeout(logout, 300); }}
-              className="w-full flex items-center justify-center gap-2 py-2 bg-red-100 text-red-700 border-2 border-black rounded-md text-[10px] font-black uppercase tracking-wider shadow-[2px_2px_0px_#000] hover:bg-red-200 hover:shadow-none hover:translate-x-[2px] hover:translate-y-[2px] transition-all">
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 transition hover:bg-red-100">
               <LogOut className="w-3.5 h-3.5" /> Sair da conta
             </button>
           </div>
         </div>
       </div>
     </div>
+    {solicitacaoVinculoAberta && (
+      <TeacherAffiliationRequestModal
+        onClose={() => setSolicitacaoVinculoAberta(false)}
+        user={user}
+      />
+    )}
+    </>
   );
 }

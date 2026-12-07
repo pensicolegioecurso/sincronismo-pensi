@@ -1,7 +1,5 @@
 import { useState } from "react";
 import { useAuth } from "../hooks/useAuth";
-import { fetchSignInMethodsForEmail } from "firebase/auth";
-import { auth } from "../services/firebase";
 import { Mail, ArrowRight } from "lucide-react";
 
 import AuthBackButton from "../components/auth/AuthBackButton";
@@ -10,6 +8,7 @@ import AuthError from "../components/auth/AuthError";
 import AuthFormField from "../components/auth/AuthFormField";
 import RedefineSidePanel from "../components/redefine/RedefineSidePanel";
 import RedefineSuccess from "../components/redefine/RedefineSuccess";
+import TurnstileChallenge from "../components/auth/TurnstileChallenge";
 
 export default function Redefine({ onNavigate }) {
   const { redefine } = useAuth();
@@ -17,6 +16,8 @@ export default function Redefine({ onNavigate }) {
   const [enviado, setEnviado] = useState(false);
   const [erro, setErro] = useState("");
   const [loading, setLoading] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -31,31 +32,21 @@ export default function Redefine({ onNavigate }) {
 
     setLoading(true);
     try {
-      let metodos = [];
-      try {
-        metodos = await fetchSignInMethodsForEmail(auth, emailLimpo);
-      } catch (err) {
-        console.warn("Não foi possível verificar os métodos de login:", err);
-      }
-
-      if (metodos.length > 0 && metodos.includes("google.com") && !metodos.includes("password")) {
-        setErro(
-          "Esta conta foi criada com o Google e não possui senha para redefinir. " +
-          "Por favor, volte e use o botão 'Entrar com o Google'."
-        );
-        setLoading(false);
-        return;
-      }
-
-      const res = await redefine(emailLimpo);
+      const res = await redefine(emailLimpo, turnstileToken);
       if (res.ok) {
         setEnviado(true);
+      } else if (res.bloqueado) {
+        setErro(res.message);
+      } else if (res.googleOnly) {
+        setErro("Esta conta foi criada com o Google e não possui senha para redefinir. Volte e use o botão Entrar com o Google.");
       } else {
         setErro(res.message || "Não foi possível enviar o e-mail de recuperação.");
       }
     } catch {
       setErro("Ocorreu um erro ao enviar o e-mail. Tente novamente.");
     } finally {
+      setTurnstileToken("");
+      setTurnstileResetKey((key) => key + 1);
       setLoading(false);
     }
   }
@@ -82,6 +73,7 @@ export default function Redefine({ onNavigate }) {
             ) : (
               <>
                 <AuthError>{erro}</AuthError>
+                <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
 
                 <form onSubmit={handleSubmit} className="space-y-4">
                   <AuthFormField

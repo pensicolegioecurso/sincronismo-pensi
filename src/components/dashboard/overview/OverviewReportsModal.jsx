@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import * as XLSX from "xlsx";
 import {
@@ -26,6 +26,7 @@ import {
 import { obterDataAtual } from "../../../config/dataAtual";
 import { useBottomSheet } from "../../../hooks/useBottomSheet";
 import { informarUsuario } from "../../ConfirmSheetProvider";
+import { permitirAcaoLocal } from "../../../utils/actionRateLimit";
 
 const OPCOES = [
   {
@@ -193,6 +194,7 @@ export default function OverviewReportsModal({
   const [exportando, setExportando] = useState(false);
   const [buscaPreview, setBuscaPreview] = useState("");
   const [tela, setTela] = useState(null);
+  const ultimaExportacaoRef = useRef(0);
 
   useEffect(() => {
     setMontado(true);
@@ -455,6 +457,8 @@ export default function OverviewReportsModal({
   }));
 
   function exportarExcel() {
+    if (!permitirAcaoLocal("report-export", 5000) || Date.now() - ultimaExportacaoRef.current < 5000) return;
+    ultimaExportacaoRef.current = Date.now();
     if (!selecionados.length) return;
     setExportando(true);
 
@@ -507,6 +511,8 @@ export default function OverviewReportsModal({
   }
 
   function exportarPDF() {
+    if (!permitirAcaoLocal("report-export", 5000) || Date.now() - ultimaExportacaoRef.current < 5000) return;
+    ultimaExportacaoRef.current = Date.now();
     if (!selecionados.length) return;
 
     const conteudo = secoes

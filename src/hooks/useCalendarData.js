@@ -5,11 +5,11 @@ import { norm, nh, resolverReferencia } from "../utils/formatters";
 import {
   carregarLinhasGuia,
   obterGuiasSincronismo,
-  obterGuiasPorSegmento,
   obterSincronismosDoAno,
 } from "../services/sincronismos";
+import { getCachedData, saveCachedData } from "../services/cache/cacheService";
 
-export function useCalendarData() {
+export function useCalendarData(uid) {
   const [dadosCache, setDadosCache] = useState({});
   const [currentWeeks, setCurrentWeeks] = useState([]);
   const [currentAulas, setCurrentAulas] = useState({});
@@ -21,30 +21,89 @@ export function useCalendarData() {
   const abasRequestsRef = useRef(new Map());
   const linhasCacheRef = useRef(new Map());
   const linhasRequestsRef = useRef(new Map());
+  const sincronismosAnoCacheRef = useRef(new Map());
+  const sincronismosAnoRequestsRef = useRef(new Map());
+  const guiasCacheRef = useRef(new Map());
+  const guiasRequestsRef = useRef(new Map());
+  const sincronismosDoAno = async (ano) => {
+    const chave = `${uid || "public"}:${String(ano)}`;
+    if (sincronismosAnoCacheRef.current.has(chave)) return sincronismosAnoCacheRef.current.get(chave);
+    if (sincronismosAnoRequestsRef.current.has(chave)) return sincronismosAnoRequestsRef.current.get(chave);
+    const request = (async () => {
+      const cacheKey = `calplan:sincronismos:${chave}`;
+      const salvo = uid ? await getCachedData(uid, cacheKey) : null;
+      if (salvo) return salvo.data;
+      const dados = await obterSincronismosDoAno(ano, uid);
+      if (uid) await saveCachedData(uid, cacheKey, dados);
+      return dados;
+    })();
+    sincronismosAnoRequestsRef.current.set(chave, request);
+    try {
+      const dados = await request;
+      sincronismosAnoCacheRef.current.set(chave, dados);
+      return dados;
+    } finally {
+      sincronismosAnoRequestsRef.current.delete(chave);
+    }
+  };
+  const guiasDoSincronismo = async (id) => {
+    const cacheKey = `${uid || "public"}:${id}`;
+    if (guiasCacheRef.current.has(cacheKey)) return guiasCacheRef.current.get(cacheKey);
+    if (guiasRequestsRef.current.has(cacheKey)) return guiasRequestsRef.current.get(cacheKey);
+    const request = (async () => {
+      const persistentKey = `calplan:guias:${id}`;
+      const salvo = uid ? await getCachedData(uid, persistentKey) : null;
+      if (salvo) return salvo.data;
+      const dados = await obterGuiasSincronismo(id);
+      if (uid) await saveCachedData(uid, persistentKey, dados);
+      return dados;
+    })();
+    guiasRequestsRef.current.set(cacheKey, request);
+    try {
+      const dados = await request;
+      guiasCacheRef.current.set(cacheKey, dados);
+      return dados;
+    } finally {
+      guiasRequestsRef.current.delete(cacheKey);
+    }
+  };
   const sincronismoVisivelNaUnidade = (item, unidadesUsuario) => {
     if (!unidadesUsuario.length) return true;
-    const nomes = unidadesUsuario.map((unidade) => String(unidade).trim().toLocaleLowerCase("pt-BR"));
-    const excluidas = (item.unidadesExcluidas || []).map((unidade) => String(unidade).trim().toLocaleLowerCase("pt-BR"));
-    const permitidas = item.todasUnidades !== false || (item.unidades || []).some((unidade) => nomes.includes(String(unidade).trim().toLocaleLowerCase("pt-BR")));
-    return permitidas && !excluidas.some((unidade) => nomes.includes(unidade));
+    const normalizadas = new Set(unidadesUsuario.map((unidade) => norm(unidade)));
+    const excluidas = new Set((item.unidadesExcluidas || []).map((unidade) => norm(unidade)));
+    const permitidas = item.todasUnidades !== false
+      ? [...normalizadas]
+      : (item.unidades || []).map((unidade) => norm(unidade)).filter((unidade) => normalizadas.has(unidade));
+    return permitidas.some((unidade) => !excluidas.has(unidade));
   };
   const normalizarMateria = (valor) => String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR").replace(/[^a-z0-9]+/g, "");
   const sincronismosDaMateria = async (ano, key, disc) => {
-    const candidatos = await obterSincronismosDoAno(ano);
+    const candidatos = await sincronismosDoAno(ano);
     const chaves = new Set([normalizarMateria(key), normalizarMateria(disc?.nome)]);
     return candidatos.filter((item) => chaves.has(normalizarMateria(item.materia)) || chaves.has(normalizarMateria(item.materiaNome)));
   };
 
   const fetchAbas = useCallback(async (disc, ano, key, unidadesUsuario = []) => {
-    const cacheKey = `${ano}:${key}:${unidadesUsuario.join(",")}`;
+    const cacheKey = `${uid || "public"}:${ano}:${key}:${unidadesUsuario.join(",")}:unit-aware-v4`;
     if (abasCacheRef.current.has(cacheKey)) return abasCacheRef.current.get(cacheKey);
     if (abasRequestsRef.current.has(cacheKey)) return abasRequestsRef.current.get(cacheKey);
     const request = (async () => {
-      const sincronismos = (await sincronismosDaMateria(ano, key, disc)).filter((item) => sincronismoVisivelNaUnidade(item, unidadesUsuario));
+      const persistentKey = `calplan:abas:${cacheKey}`;
+      const salvo = uid ? await getCachedData(uid, persistentKey) : null;
+      if (salvo) { abasCacheRef.current.set(cacheKey, salvo.data); return salvo.data; }
+      const sincronismos = await sincronismosDaMateria(ano, key, disc);
       let lista;
       if (sincronismos.length) {
-        const guias = await Promise.all(sincronismos.map((sync) => obterGuiasSincronismo(sync.id)));
-        lista = sincronismos.flatMap((sync, index) => guias[index].flatMap((guia) => (guia.segmentos || (guia.segmento ? [guia.segmento] : [])).map((segmento) => ({ id: JSON.stringify({ syncId: sync.id, guiaId: guia.id, segmento }), segmento, rotulo: `${segmento} · ${sync.nome || "Sincronismo"} / ${guia.nome || "Guia"}` }))));
+        const guias = await Promise.all(sincronismos.map((sync) => guiasDoSincronismo(sync.id)));
+        lista = sincronismos.flatMap((sync, index) => guias[index].flatMap((guia) => (guia.segmentos || (guia.segmento ? [guia.segmento] : [])).map((segmento) => ({
+          id: JSON.stringify({ syncId: sync.id, guiaId: guia.id, segmento }),
+          segmento,
+          syncId: sync.id,
+          todasUnidades: sync.todasUnidades !== false,
+          unidades: Array.isArray(sync.unidades) ? sync.unidades : [],
+          unidadesExcluidas: Array.isArray(sync.unidadesExcluidas) ? sync.unidadesExcluidas : [],
+          rotulo: `${segmento} · ${sync.nome || "Sincronismo"} / ${guia.nome || "Guia"}`,
+        }))));
       } else if (disc.abas) lista = disc.abas;
       else {
         if (!disc.id) throw new Error("Não foi encontrado um sincronismo cadastrado para esta matéria e ano.");
@@ -53,17 +112,25 @@ export function useCalendarData() {
         lista = json.abas.filter((n) => norm(n).indexOf("orienta") === -1);
       }
       abasCacheRef.current.set(cacheKey, lista);
+      if (uid) await saveCachedData(uid, persistentKey, lista);
       return lista;
     })();
     abasRequestsRef.current.set(cacheKey, request);
     try { return await request; } finally { abasRequestsRef.current.delete(cacheKey); }
-  }, []);
+  }, [uid]);
 
   const carregarAba = useCallback(async (anoAtual, key, sheetName, discOverride, unidadesUsuario = []) => {
-    const cacheKey = `${anoAtual}:${key}:${sheetName}:${unidadesUsuario.join(",")}`;
+    const cacheKey = `${uid || "public"}:${anoAtual}:${key}:${sheetName}:${unidadesUsuario.join(",")}`;
     if (linhasCacheRef.current.has(cacheKey)) return linhasCacheRef.current.get(cacheKey);
     if (linhasRequestsRef.current.has(cacheKey)) return linhasRequestsRef.current.get(cacheKey);
     const request = (async () => {
+      const persistentKey = `calplan:linhas:${cacheKey}`;
+      const salvo = uid ? await getCachedData(uid, persistentKey) : null;
+      if (salvo) {
+        linhasCacheRef.current.set(cacheKey, salvo.data);
+        setDadosCache((prev) => ({ ...prev, [key]: { ...(prev[key] || {}), [sheetName]: salvo.data } }));
+        return salvo.data;
+      }
       const disc = discOverride || DISCIPLINAS_POR_ANO[anoAtual]?.[key] || DISCIPLINAS_POR_ANO["2026"]?.[key];
       const sincronismos = (await sincronismosDaMateria(anoAtual, key, disc)).filter((item) => sincronismoVisivelNaUnidade(item, unidadesUsuario));
       let rows;
@@ -71,12 +138,15 @@ export function useCalendarData() {
         const selecionada = (() => { try { return JSON.parse(sheetName); } catch { return null; } })();
         if (selecionada?.syncId && selecionada?.guiaId) {
           const sync = sincronismos.find((item) => item.id === selecionada.syncId);
-          const guia = sync && (await obterGuiasSincronismo(sync.id)).find((item) => item.id === selecionada.guiaId);
+          const guia = sync && (await guiasDoSincronismo(sync.id)).find((item) => item.id === selecionada.guiaId);
           rows = sync && guia ? await carregarLinhasGuia(sync.id, guia) : [];
         } else {
           rows = [];
           for (const sync of sincronismos) {
-            const guias = await obterGuiasPorSegmento(sync.id, sheetName);
+            const guias = (await guiasDoSincronismo(sync.id)).filter((guia) => {
+              const segmentos = guia.segmentos || (guia.segmento ? [guia.segmento] : []);
+              return segmentos.includes(sheetName);
+            });
             for (const guia of guias) rows.push(...await carregarLinhasGuia(sync.id, guia));
           }
         }
@@ -90,12 +160,13 @@ export function useCalendarData() {
         } else rows = (await loadGvizSheet(disc.id, sheetName)) || [];
       }
       linhasCacheRef.current.set(cacheKey, rows);
+      if (uid) await saveCachedData(uid, persistentKey, rows);
       setDadosCache((prev) => ({ ...prev, [key]: { ...(prev[key] || {}), [sheetName]: rows } }));
       return rows;
     })();
     linhasRequestsRef.current.set(cacheKey, request);
     try { return await request; } finally { linhasRequestsRef.current.delete(cacheKey); }
-  }, []);
+  }, [uid]);
 
   const detectarModelo = (rows) => {
     const limite = Math.min(rows.length, 30);

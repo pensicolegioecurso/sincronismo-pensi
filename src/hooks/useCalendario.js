@@ -1,8 +1,10 @@
 
 import { useState, useEffect, useCallback } from "react";
-import { collection, onSnapshot } from "firebase/firestore";
+import { collection, query, where } from "firebase/firestore";
 import { db } from "../services/firebase";
 import { useAuth } from "./useAuth";
+import { getCachedData } from "../services/cache/cacheService";
+import { subscribeCachedQuery } from "../services/cache/cacheSync";
 
 import {
   normalizarTurma,
@@ -43,36 +45,97 @@ function normalizarSerie(valor) {
   );
 }
 
-export function useCalendario() {
+export function useCalendario(enabled = true, unidadeAdicional = "") {
   const { user } = useAuth();
   const [calendarios, setCalendarios] = useState([]);
+  const [calendariosUid, setCalendariosUid] = useState(user?.uid || null);
   const [erroCarregamento, setErroCarregamento] = useState(false);
+  const [carregando, setCarregando] = useState(false);
+  const [excecoesCompartilhadas, setExcecoesCompartilhadas] = useState([]);
+  const [excecoesOwner, setExcecoesOwner] = useState("");
+
+  const escopoExcecoes = JSON.stringify([...new Set([
+    ...String(user?.unidade || "").split(","),
+    ...(Array.isArray(user?.unidadesComando) ? user.unidadesComando : String(user?.unidadesComando || "").split(",")),
+    unidadeAdicional,
+  ].map((item) => String(item || "").trim()).filter(Boolean))].sort());
+  const unidadesExcecoes = JSON.parse(escopoExcecoes);
+  const cargosUsuario = [...(user?.cargos || []), user?.cargo].map((cargo) => String(cargo || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase());
+  const podeVerTodasExcecoes = cargosUsuario.some((cargo) => ["admin", "administrador", "nucleo"].includes(cargo));
+  const chaveExcecoes = podeVerTodasExcecoes ? "excecoes_calendario:todos" : `excecoes_calendario:${unidadesExcecoes.map(normalizarUnidade).sort().join("|")}`;
+  const ownerExcecoesAtual = user?.uid ? `${user.uid}:${chaveExcecoes}` : "";
+  const excecoesAtuais = excecoesOwner === ownerExcecoesAtual ? excecoesCompartilhadas : [];
+  const calendariosAtuais = calendariosUid === user?.uid ? calendarios : [];
 
   useEffect(() => {
-    if (!user?.uid) {
-      setCalendarios([]);
-      setErroCarregamento(false);
+    if (!enabled || !user?.uid) {
+      if (!user?.uid) { setCalendarios([]); setErroCarregamento(false); setCarregando(false); }
       return undefined;
     }
-    const unsubscribe = onSnapshot(
+    let ativo = true;
+    setCalendariosUid(user.uid);
+    setCarregando(true);
+    let recebeuSnapshot = false;
+    const cancelarEntrega = subscribeCachedQuery(
+      user.uid,
+      "calendarios",
       collection(db, "calendarios"),
-      (snapshot) => {
-        setErroCarregamento(false);
-        setCalendarios(
-          snapshot.docs.map((item) => ({
-            id: item.id,
-            ...item.data(),
-          }))
-        );
+      (snapshot) => snapshot.docs.map((item) => ({ id: item.id, ...item.data() })),
+      (data) => {
+        recebeuSnapshot = true;
+        if (ativo) { setCalendarios(data); setErroCarregamento(false); setCarregando(false); }
       },
       (error) => {
-        console.error("Erro ao carregar calendários:", error);
-        setErroCarregamento(true);
+        if (ativo) { console.error("Erro ao sincronizar calendários:", error); setErroCarregamento(true); setCarregando(false); }
       }
     );
+    getCachedData(user.uid, "calendarios").then((record) => {
+      if (ativo && !recebeuSnapshot && record) { setCalendarios(record.data); setCarregando(false); }
+    }).catch((error) => console.warn("Erro ao abrir o cache de calendários:", error));
+    return () => { ativo = false; cancelarEntrega(); };
+  }, [user?.uid, enabled]);
 
-    return unsubscribe;
-  }, [user?.uid]);
+  useEffect(() => {
+    if (!enabled || !user?.uid) { setExcecoesCompartilhadas([]); return undefined; }
+    if (!podeVerTodasExcecoes && !unidadesExcecoes.length) { setExcecoesCompartilhadas([]); setExcecoesOwner(ownerExcecoesAtual); return undefined; }
+    if (!podeVerTodasExcecoes && unidadesExcecoes.length > 30) {
+      let active = true;
+      const partes = [];
+      const partesCache = unidadesExcecoes.reduce((lista, _, index) => {
+        if (index % 30 === 0) lista.push(unidadesExcecoes.slice(index, index + 30));
+        return lista;
+      }, []);
+      const stops = partesCache.map((grupo, index) => {
+        const chaveParte = `${chaveExcecoes}:parte:${index}`;
+        const consultaParte = query(collection(db, "excecoes_calendario"), where("unidade", "in", grupo));
+        const stop = subscribeCachedQuery(user.uid, chaveParte, consultaParte, (snapshot) => snapshot.docs.map((item) => ({ id: item.id, ...item.data() })), (data) => {
+          partes[index] = data;
+          if (active) { setExcecoesCompartilhadas(partes.flat()); setExcecoesOwner(ownerExcecoesAtual); }
+        }, (error) => console.error("Erro ao sincronizar exceções de unidades:", error));
+        getCachedData(user.uid, chaveParte).then((record) => {
+          if (!active || !record || partes[index]) return;
+          partes[index] = record.data;
+          setExcecoesCompartilhadas(partes.flat());
+          setExcecoesOwner(ownerExcecoesAtual);
+        }).catch(() => {});
+        return stop;
+      });
+      return () => { active = false; stops.forEach((stop) => stop()); };
+    }
+    const consulta = podeVerTodasExcecoes
+      ? collection(db, "excecoes_calendario")
+      : query(collection(db, "excecoes_calendario"), where("unidade", unidadesExcecoes.length === 1 ? "==" : "in", unidadesExcecoes.length === 1 ? unidadesExcecoes[0] : unidadesExcecoes.slice(0, 30)));
+    let active = true;
+    let gotSnapshot = false;
+    const stop = subscribeCachedQuery(user.uid, chaveExcecoes, consulta, (snapshot) => snapshot.docs.map((item) => ({ id: item.id, ...item.data() })), (data) => {
+      gotSnapshot = true;
+      if (active) { setExcecoesCompartilhadas(data); setExcecoesOwner(ownerExcecoesAtual); }
+    }, (error) => console.error("Erro ao sincronizar exceções compartilhadas:", error));
+    getCachedData(user.uid, chaveExcecoes).then((record) => {
+      if (active && !gotSnapshot && record) { setExcecoesCompartilhadas(record.data); setExcecoesOwner(ownerExcecoesAtual); }
+    }).catch(() => {});
+    return () => { active = false; stop(); };
+  }, [user?.uid, escopoExcecoes, enabled, podeVerTodasExcecoes, ownerExcecoesAtual, chaveExcecoes]);
 
   const isDiaLetivo = useCallback(
     (dataObj, turmaNome, serieNome, unidadeNome) => {
@@ -99,7 +162,7 @@ export function useCalendario() {
       const turmaAtual = normalizarTurma(turmaNome);
       const serieAtual = normalizarSerie(serieNome);
 
-      return !calendarios.some((calendario) => {
+      return !calendariosAtuais.some((calendario) => {
         const inicioCalendario = converterData(calendario.inicio);
         const fimCalendario = converterData(calendario.fim);
 
@@ -114,7 +177,11 @@ export function useCalendario() {
           return false;
         }
 
-        return (calendario.excecoes || []).some((excecao) => {
+        const excecoes = [
+          ...(calendario.excecoes || []),
+          ...excecoesAtuais.filter((item) => !item.calendarioId || item.calendarioId === calendario.id),
+        ];
+        return excecoes.some((excecao) => {
           const inicioExcecao = converterData(
             excecao.dataInicio
           );
@@ -167,12 +234,13 @@ export function useCalendario() {
         });
       });
     },
-    [calendarios]
+    [calendariosAtuais, excecoesAtuais]
   );
 
   return {
-    calendarios,
+    calendarios: calendariosAtuais,
     isDiaLetivo,
     erroCarregamento,
+    carregandoCalendarios: carregando,
   };
 }

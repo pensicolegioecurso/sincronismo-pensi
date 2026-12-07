@@ -1,5 +1,5 @@
-export const USAR_DATA_TESTE = false;
-export const DATA_TESTE = "2027-11-29";
+export const USAR_DATA_TESTE = true;
+export const DATA_TESTE = "2027-03-03";
 
 export function obterDataAtual() {
   const agoraReal = new Date();

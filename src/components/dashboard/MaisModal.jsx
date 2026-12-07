@@ -7,15 +7,18 @@ import {
 
 import {
   collection, addDoc, doc, getDoc, updateDoc, deleteDoc, serverTimestamp,
-  writeBatch, query, onSnapshot, getDocs, where,
+  writeBatch, query, onSnapshot, getDocs, where, documentId, limit, orderBy, startAfter,
 } from "firebase/firestore";
 
 import { onAuthStateChanged } from "firebase/auth";
 import * as XLSX from "xlsx";
 import { db, auth } from "../../services/firebase";
+import { getCachedData, saveCachedData } from "../../services/cache/cacheService";
 import { useTurmas } from "../../hooks/useTurmas";
 import { useUnidades } from "../../hooks/useUnidades";
 import { useSegmentos } from "../../hooks/useSegmentos";
+import { permitirAcaoLocal } from "../../utils/actionRateLimit";
+import { useMaterias } from "../../hooks/useMaterias";
 import { useBottomSheet } from "../../hooks/useBottomSheet";
 import { confirmarAcao } from "../ConfirmSheetProvider";
 
@@ -23,6 +26,7 @@ import CadastrarUsuario from "./users/CadastrarUsuario";
 import SyncModal from "./config/SyncModal";
 import MateriasModal from "./config/MateriasModal";
 import { removerSincronismo } from "../../services/sincronismos";
+import { removerMateria } from "../../services/materias";
 
 const TURNOS = ["M", "T"];
 
@@ -100,6 +104,32 @@ function unidadesDoUsuario(u) {
 const fmt = (iso) =>
   iso ? new Date(`${iso}T12:00:00`).toLocaleDateString("pt-BR") : "—";
 
+function mapearUsuarioParaCache(documento) {
+  const data = documento.data();
+  const criadoEm = data.criadoEm?.toDate?.() || (data.criadoEm instanceof Date ? data.criadoEm : new Date(data.criadoEm || 0));
+  return {
+    id: documento.id,
+    nome: data.nome || "Sem nome",
+    email: data.email || "Sem e-mail",
+    cargos: Array.isArray(data.cargos) ? data.cargos : data.cargo ? [data.cargo] : ["professor"],
+    cargo: data.cargo || "",
+    unidade: data.unidade || "",
+    unidadesComando: data.unidadesComando || [],
+    unidadesInativas: data.unidadesInativas || [],
+    turmasInativas: data.turmasInativas || [],
+    turmas: data.turmas || "",
+    disciplinas: data.disciplinas || [],
+    series: data.series || "",
+    status: data.status || "Ativo",
+    loginBloqueado: data.loginBloqueado === true,
+    acessoBloqueado: data.acessoBloqueado === true,
+    tentativasSenha: Number(data.tentativasSenha || 0),
+    criadoEm: data.criadoEm,
+    criadoEmMs: Number.isNaN(criadoEm.getTime()) ? 0 : criadoEm.getTime(),
+    photoURL: data.photoURL || data.fotoURL || data.photoUrl || data.avatarURL || data.imagem || "",
+  };
+}
+
 /* ---------- componentes visuais ---------- */
 
 function Label({ children }) {
@@ -161,6 +191,7 @@ export default function MaisModal({
   const { todas: turmas = [] } = useTurmas();
   const { todasUnidades = [], criarUnidade, excluirUnidade } = useUnidades();
   const { segmentos, criarSegmento, excluirSegmento } = useSegmentos();
+  const { materias, carregandoMaterias } = useMaterias();
 
   const [perfilAtivo, setPerfilAtivo] = useState(null);
   const [perfilCarregando, setPerfilCarregando] = useState(true);
@@ -260,6 +291,46 @@ export default function MaisModal({
   const [unidadesTemp, setUnidadesTemp] = useState([]);
 
   const [usuarios, setUsuarios] = useState([]);
+  const usuariosRef = useRef([]);
+  const [carregandoMaisUsuarios, setCarregandoMaisUsuarios] = useState(false);
+  const [temMaisUsuarios, setTemMaisUsuarios] = useState(true);
+  const metadataUsuariosRef = useRef({});
+  const carregandoUsuariosRef = useRef(false);
+  const sentinelaUsuariosRef = useRef(null);
+
+  async function carregarPaginaUsuarios(primeiraPagina = false) {
+    const uid = auth.currentUser?.uid;
+    if (!uid || carregandoUsuariosRef.current || (!primeiraPagina && !temMaisUsuarios)) return;
+    carregandoUsuariosRef.current = true;
+    setCarregandoMaisUsuarios(true);
+    try {
+      const cursor = primeiraPagina ? null : metadataUsuariosRef.current.lastDocumentId;
+      const snapshot = await getDocs(query(
+        collection(db, "users"),
+        orderBy(documentId()),
+        ...(cursor ? [startAfter(cursor)] : []),
+        limit(20)
+      ));
+      const porId = new Map(usuariosRef.current.map((usuario) => [usuario.id, usuario]));
+      snapshot.docs.forEach((item) => porId.set(item.id, mapearUsuarioParaCache(item)));
+      const lista = [...porId.values()];
+      usuariosRef.current = lista;
+      setUsuarios(lista);
+      metadataUsuariosRef.current = {
+        ...metadataUsuariosRef.current,
+        lastDocumentId: snapshot.docs[snapshot.docs.length - 1]?.id || cursor || null,
+        hasMore: snapshot.size === 20,
+      };
+      setTemMaisUsuarios(metadataUsuariosRef.current.hasMore);
+      await saveCachedData(uid, "users:directory", lista, metadataUsuariosRef.current);
+    } catch (error) {
+      console.error("Erro ao carregar a próxima página de usuários:", error);
+      setErro("Não foi possível carregar mais usuários.");
+    } finally {
+      carregandoUsuariosRef.current = false;
+      setCarregandoMaisUsuarios(false);
+    }
+  }
 
   useEffect(() => {
     const unsub = onSnapshot(
@@ -304,16 +375,113 @@ export default function MaisModal({
 
   useEffect(() => {
     if (tela !== "r-usuario") return;
+    let ativo = true;
+    let stopIndex = () => {};
+    const uid = auth.currentUser?.uid;
+    async function sincronizarUsuarios(revisionAlvo, databaseUpdatedAt = null) {
+      let revision = Number(metadataUsuariosRef.current.revision || 0);
+      while (ativo && revision < revisionAlvo) {
+        const changes = await getDocs(query(
+          collection(db, "_sync_changes", "users", "items"),
+          where("revision", ">", revision),
+          where("revision", "<=", revisionAlvo),
+          orderBy("revision", "asc"),
+          limit(50)
+        ));
+        if (changes.empty) break;
+        const atualizados = await Promise.all(changes.docs.map(async (change) => {
+          const item = change.data();
+          const usuario = await getDoc(doc(db, "users", item.entityId));
+          return {
+            id: item.entityId,
+            usuario: usuario.exists() ? mapearUsuarioParaCache(usuario) : null,
+          };
+        }));
+        if (!ativo) return;
+        const porId = new Map(usuariosRef.current.map((usuario) => [usuario.id, usuario]));
+        atualizados.forEach(({ id, usuario }) => usuario ? porId.set(id, usuario) : porId.delete(id));
+        usuariosRef.current = [...porId.values()];
+        setUsuarios(usuariosRef.current);
+        revision = Number(changes.docs[changes.docs.length - 1].data().revision);
+        metadataUsuariosRef.current = {
+          ...metadataUsuariosRef.current,
+          revision,
+          ...(databaseUpdatedAt ? { databaseUpdatedAt } : {}),
+        };
+        await saveCachedData(uid, "users:directory", usuariosRef.current, metadataUsuariosRef.current);
+      }
+      if (ativo && revision < revisionAlvo) {
+        metadataUsuariosRef.current = {
+          ...metadataUsuariosRef.current,
+          revision: revisionAlvo,
+          ...(databaseUpdatedAt ? { databaseUpdatedAt } : {}),
+        };
+        await saveCachedData(uid, "users:directory", usuariosRef.current, metadataUsuariosRef.current);
+      }
+    }
     (async () => {
       try {
-        const res = await getDocs(collection(db, "users"));
-        setUsuarios(res.docs.map((d) => ({ id: d.id, ...d.data() })));
+        if (!uid) return;
+        const cached = await getCachedData(uid, "users:directory");
+        if (!ativo) return;
+        if (cached) {
+          metadataUsuariosRef.current = cached.metadata || {};
+          const novos = cached.data.map((usuario) => ({
+            ...usuario,
+            criadoEmMs: usuario.criadoEmMs ?? (usuario.criadoEm?.toDate?.().getTime() || 0),
+          }));
+          usuariosRef.current = novos;
+          setUsuarios(novos);
+          setTemMaisUsuarios(cached.metadata?.hasMore !== false);
+        }
+        let index = null;
+        try {
+          index = await getDoc(doc(db, "_sync_indexes", "users"));
+        } catch (error) {
+          console.error("Erro ao consultar o índice de alterações de usuários:", error);
+          if (cached) return;
+        }
+        if (!ativo) return;
+        const revisionAtual = Number(index?.data()?.revision || 0);
+        if (cached) {
+          if (revisionAtual > Number(metadataUsuariosRef.current.revision || 0)) {
+            await sincronizarUsuarios(revisionAtual, index?.data()?.updatedAt);
+          }
+        } else {
+          metadataUsuariosRef.current = {
+            revision: revisionAtual,
+            databaseUpdatedAt: index?.data()?.updatedAt || null,
+          };
+          usuariosRef.current = [];
+          setUsuarios([]);
+          setTemMaisUsuarios(true);
+          await carregarPaginaUsuarios(true);
+        }
+        if (!ativo) return;
+        stopIndex = onSnapshot(doc(db, "_sync_indexes", "users"), (snapshot) => {
+          if (ativo && snapshot.exists() && Number(snapshot.data().revision || 0) > Number(metadataUsuariosRef.current.revision || 0)) {
+            sincronizarUsuarios(Number(snapshot.data().revision), snapshot.data().updatedAt).catch((error) => {
+              console.error("Erro ao sincronizar alterações de usuários:", error);
+              if (ativo) setErro("Não foi possível atualizar a lista de usuários.");
+            });
+          }
+        }, (error) => console.error("Erro ao observar alterações de usuários:", error));
       } catch (e) {
         console.error("Erro ao carregar usuários:", e);
         setErro("Erro ao carregar usuários.");
       }
     })();
+    return () => { ativo = false; stopIndex(); };
   }, [tela]);
+
+  useEffect(() => {
+    if (tela !== "r-usuario" || !sentinelaUsuariosRef.current || typeof IntersectionObserver === "undefined") return undefined;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting && !busca.trim()) carregarPaginaUsuarios();
+    }, { rootMargin: "200px" });
+    observer.observe(sentinelaUsuariosRef.current);
+    return () => observer.disconnect();
+  }, [tela, busca, usuarios.length, temMaisUsuarios, carregandoMaisUsuarios]);
 
   const calSel = calendarios.find((c) => c.id === calSelId) || null;
   const unidadesExc = adminNucleo ? ["Todas", ...unidadesPermitidas] : unidadesPermitidas;
@@ -494,12 +662,14 @@ export default function MaisModal({
   const handleFileUpload = async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    if (file.size > 10 * 1024 * 1024 || !permitirAcaoLocal("import-class-groups", 3000)) { setCsvData([]); setCsvErros(["Aguarde antes de importar novamente e use um arquivo de até 10 MB."]); event.target.value = ""; return; }
     if (!/\.(xlsx|xls)$/i.test(file.name)) {
       setCsvData([]); setCsvIgnoradas([]); setCsvErros(["Envie uma planilha Excel .xlsx ou .xls."]); event.target.value = ""; return;
     }
     try {
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
       const linhas = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { header: 1, defval: "", raw: false });
+      if (linhas.length > 5000) throw new Error("A planilha excede o limite de 5 mil linhas.");
       const canon = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
       const comCabecalho = canon(linhas[0]?.[0]).includes("unidade");
       const inicio = comCabecalho ? 1 : 0;
@@ -757,7 +927,21 @@ export default function MaisModal({
       await removerSincronismo(sincronismo.id);
     } catch (e) {
       console.error(e);
-      setErro("NÃ£o foi possÃ­vel remover o sincronismo.");
+      setErro("Não foi possível remover o sincronismo.");
+    }
+  };
+
+  const excluirMateria = async (materia) => {
+    if (!(await confirmarAcao({ title: "Remover matéria?", message: `Remover "${materia.nome}" e os sincronismos vinculados?`, danger: true, confirmLabel: "Remover" }))) return;
+    setSalvando(true);
+    setErro("");
+    try {
+      await removerMateria(materia);
+    } catch (e) {
+      console.error(e);
+      setErro("Não foi possível remover a matéria.");
+    } finally {
+      setSalvando(false);
     }
   };
 
@@ -794,7 +978,8 @@ export default function MaisModal({
     if (!(await confirmarAcao({ title: "Excluir usuário?", message: `Excluir o usuário "${u.nome || u.email}"? Esta ação é permanente.`, danger: true, confirmLabel: "Excluir" }))) return;
     try {
       await deleteDoc(doc(db, "users", u.id));
-      setUsuarios((a) => a.filter((x) => x.id !== u.id));
+      usuariosRef.current = usuariosRef.current.filter((x) => x.id !== u.id);
+      setUsuarios(usuariosRef.current);
     } catch (e) {
       console.error(e);
       setErro("Não foi possível excluir o usuário.");
@@ -818,7 +1003,7 @@ export default function MaisModal({
   ].filter((a) => a.ok);
 
   const REM = [
-    { id: "materia", icon: Layers, label: "Remover/Editar matéria", desc: "Gerenciar disciplinas", ok: adminNucleo },
+    { id: "r-materia", icon: Layers, label: "Remover/Editar matéria", desc: "Gerenciar disciplinas", ok: adminNucleo },
     { id: "r-sincronismo", icon: FileSpreadsheet, label: "Remover/Editar sincronismo", desc: "Gerenciar planilhas", ok: adminNucleo },
     { id: "r-excecao", icon: CalendarX, label: "Remover/Editar exceção", desc: "Gerenciar exceções", ok: podeTurma },
     { id: "r-turma", icon: GraduationCap, label: "Remover/Editar turma", desc: "Gerenciar turmas", ok: podeTurma },
@@ -837,7 +1022,7 @@ export default function MaisModal({
     sincronismo: "Novo sincronismo", "r-sincronismo": "Remover sincronismo",
     "r-turma": "Remover/Editar turma", "r-unidade": "Remover/Editar unidade",
     "r-calendario": "Remover/Editar calendário", "r-excecao": "Remover/Editar exceção",
-    "r-usuario": "Remover usuário", "r-segmento": "Remover segmento",
+    "r-usuario": "Remover usuário", "r-segmento": "Remover segmento", "r-materia": "Remover/Editar matéria",
   };
 
   if (perfilCarregando) {
@@ -955,7 +1140,7 @@ export default function MaisModal({
   return (
     <div className={`bottom-sheet-backdrop fixed inset-0 z-[999] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
       <div
-        className={`bottom-sheet-panel max-h-[94dvh] w-full max-w-4xl overflow-y-auto rounded-t-[28px] border border-gray-100 bg-white p-5 pb-[max(24px,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,0.12)] sm:p-8 ${closing ? "is-closing" : ""}`}
+        className={`bottom-sheet-panel max-h-[94dvh] w-full ${tela === "segmento" ? "max-w-lg" : "max-w-3xl"} overflow-y-auto rounded-t-[28px] border border-gray-100 bg-white p-5 pb-[max(24px,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,0.12)] sm:p-8 ${closing ? "is-closing" : ""}`}
         style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -1073,9 +1258,9 @@ export default function MaisModal({
         {/* ============ NOVO SEGMENTO ============ */}
         {tela === "segmento" && (
           <div className="space-y-4">
-            <div className="rounded-2xl border-2 border-black bg-[#f2f2f2] p-5">
+            <div className="space-y-4 rounded-2xl bg-gray-50 p-5">
               <div className="mb-4 flex items-start gap-3">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-black bg-pensi-yellow shadow-[2px_2px_0_#000]"><Layers size={20} /></span>
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-gray-700"><Layers size={20} /></span>
                 <div><h3 className="text-sm font-black uppercase">Novo segmento</h3><p className="mt-1 text-xs leading-relaxed text-gray-500">Cadastre uma série ou segmento para usar nas turmas, exceções e guias de sincronismo.</p></div>
               </div>
               <form onSubmit={(event) => { event.preventDefault(); adicionarSegmento(); }} className="space-y-3">
@@ -1083,11 +1268,11 @@ export default function MaisModal({
                   <Label>Nome do segmento / série</Label>
                   <input autoFocus value={novoSegmento} onChange={(event) => setNovoSegmento(event.target.value)} placeholder="Ex.: 1ª série Ensino Médio" className={field} />
                 </div>
-                <div className="rounded-2xl border-2 border-black bg-white p-4">
+                <div className="rounded-2xl border border-gray-100 bg-white p-4">
                   <p className="mb-2 text-[11px] font-black uppercase tracking-wide">Disponibilidade por unidade</p>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                     {[["todas", "Todas"], ["uma", "Uma unidade"], ["personalizadas", "Escolher unidades"]].map(([valor, rotulo]) => (
-                      <button key={valor} type="button" onClick={() => { setModoUnidadesSegmento(valor); if (valor === "personalizadas" && !unidadesSelecionadasSegmento.length) setUnidadesSelecionadasSegmento([...todasUnidades]); }} className={`rounded-xl border-2 px-3 py-2 text-[10px] font-black uppercase transition-colors ${modoUnidadesSegmento === valor ? "border-black bg-pensi-yellow shadow-[2px_2px_0_#000]" : "border-gray-200 bg-white text-gray-500 hover:border-black"}`}>{rotulo}</button>
+                      <button key={valor} type="button" onClick={() => { setModoUnidadesSegmento(valor); if (valor === "personalizadas" && !unidadesSelecionadasSegmento.length) setUnidadesSelecionadasSegmento([...todasUnidades]); }} className={`rounded-xl border px-3 py-2 text-[10px] font-semibold transition-colors ${modoUnidadesSegmento === valor ? "border-gray-300 bg-gray-100 text-gray-900" : "border-gray-200 bg-white text-gray-500 hover:bg-gray-50"}`}>{rotulo}</button>
                     ))}
                   </div>
                   {modoUnidadesSegmento === "todas" && <p className="mt-2 text-[11px] text-gray-500">O segmento ficará disponível em todas as unidades.</p>}
@@ -1451,6 +1636,7 @@ export default function MaisModal({
                 />
               ))}
               {usuariosRemover.length === 0 && <Vazio>Nenhum usuário encontrado.</Vazio>}
+              {temMaisUsuarios && <div ref={sentinelaUsuariosRef} className="flex min-h-10 items-center justify-center py-3 text-xs text-gray-400">{carregandoMaisUsuarios ? "Carregando mais usuários..." : busca.trim() ? <button type="button" onClick={() => carregarPaginaUsuarios()} className="font-semibold underline">Buscar em mais usuários</button> : "Role para carregar mais usuários"}</div>}
             </div>
           </div>
         )}
@@ -1483,6 +1669,24 @@ export default function MaisModal({
         )}
 
         {/* ============ REMOVER SEGMENTO ============ */}
+        {tela === "r-materia" && (
+          <div>
+            <label className="mb-3 flex items-center gap-3 rounded-2xl bg-[#f2f2f2] px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar matéria..." className="flex-1 bg-transparent text-sm outline-none" /></label>
+            <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
+              {carregandoMaterias ? <Vazio>Carregando matérias...</Vazio> : materias.filter((materia) => filtra(materia.nome, materia.key)).length === 0 ? <Vazio>Nenhuma matéria encontrada.</Vazio> : materias.filter((materia) => filtra(materia.nome, materia.key)).map((materia) => (
+                <ItemLista
+                  key={materia.key}
+                  titulo={materia.nome}
+                  subtitulo="Matéria"
+                  editar={() => abrirEditor("matéria", [{ id: "nome", label: "Nome da matéria", value: materia.nome }], async (valores) => updateDoc(doc(db, "materias_db", materia.key), { nome: valores.nome.trim() }))}
+                  excluir={() => excluirMateria(materia)}
+                  desabilitado={salvando}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
         {tela === "r-segmento" && (
           <div>
             <label className="mb-3 flex items-center gap-3 rounded-2xl bg-[#f2f2f2] px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar série ou segmento..." className="flex-1 bg-transparent text-sm outline-none" /></label>

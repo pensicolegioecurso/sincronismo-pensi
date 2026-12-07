@@ -1,11 +1,12 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   MessageSquare, CheckCircle2, Send, MapPin,
   User, AlertCircle, CalendarDays, Loader2,
 } from "lucide-react";
-import { collection, addDoc, onSnapshot, query, orderBy, serverTimestamp } from "firebase/firestore";
+import { addDoc, collection, getDocs, query, orderBy, limit, startAfter, serverTimestamp } from "firebase/firestore";
 import { db } from "../../../services/firebase";
 import { obterDataAtual } from "../../../config/dataAtual";
+import { permitirAcaoLocal } from "../../../utils/actionRateLimit";
 
 function formatarHorario(timestamp) {
   if (!timestamp) return "";
@@ -63,37 +64,83 @@ function SkeletonPost() {
 }
 
 function ComentariosPost({ post, aberto, user }) {
+  const TAMANHO_LOTE_COMENTARIOS = 20;
   const [comentarios, setComentarios] = useState([]);
   const [texto, setTexto] = useState("");
-  const [carregandoComentarios, setCarregandoComentarios] = useState(true);
+  const [carregandoComentarios, setCarregandoComentarios] = useState(false);
+  const [temMaisComentarios, setTemMaisComentarios] = useState(true);
+  const [comentariosCarregados, setComentariosCarregados] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
+  const cursorComentariosRef = useRef(null);
+  const carregamentoAtivoRef = useRef(false);
+  const listaComentariosRef = useRef(null);
+  const sentinelaComentariosRef = useRef(null);
+
+  const carregarMaisComentarios = useCallback(async () => {
+    if (!aberto || carregamentoAtivoRef.current || !temMaisComentarios) return;
+    carregamentoAtivoRef.current = true;
+    setCarregandoComentarios(true);
+    try {
+      const comentariosRef = collection(db, "checks", post.id, "comentarios");
+      const restricoes = [orderBy("criadoEm", "asc"), limit(TAMANHO_LOTE_COMENTARIOS)];
+      if (cursorComentariosRef.current) restricoes.splice(1, 0, startAfter(cursorComentariosRef.current));
+      const snapshot = await getDocs(query(comentariosRef, ...restricoes));
+      cursorComentariosRef.current = snapshot.docs.at(-1) || cursorComentariosRef.current;
+      setTemMaisComentarios(snapshot.docs.length === TAMANHO_LOTE_COMENTARIOS);
+      setComentarios((atuais) => {
+        const novos = new Map(atuais.map((item) => [item.id, item]));
+        snapshot.docs.forEach((item) => novos.set(item.id, { id: item.id, ...item.data() }));
+        return [...novos.values()].sort((a, b) => {
+          const dataA = a.criadoEm?.toMillis?.() ?? new Date(a.criadoEm || 0).getTime();
+          const dataB = b.criadoEm?.toMillis?.() ?? new Date(b.criadoEm || 0).getTime();
+          return dataA - dataB;
+        });
+      });
+      setComentariosCarregados(true);
+    } catch (error) {
+      console.error("Erro ao carregar comentarios:", error);
+      setErro("Nao foi possivel carregar os comentarios.");
+      setTemMaisComentarios(false);
+    } finally {
+      carregamentoAtivoRef.current = false;
+      setCarregandoComentarios(false);
+    }
+  }, [aberto, post.id, temMaisComentarios]);
 
   useEffect(() => {
-    const comentariosRef = collection(db, "checks", post.id, "comentarios");
-    const consulta = query(comentariosRef, orderBy("criadoEm", "asc"));
-    const unsubscribe = onSnapshot(consulta, (snapshot) => {
-      setComentarios(snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
-      setCarregandoComentarios(false);
-    }, (error) => {
-      console.error("Erro ao carregar comentários:", error);
-      setCarregandoComentarios(false);
-      setErro("Não foi possível carregar os comentários.");
-    });
-    return unsubscribe;
-  }, [post.id]);
+    if (aberto && !comentariosCarregados) carregarMaisComentarios();
+  }, [aberto, comentariosCarregados, carregarMaisComentarios]);
+
+  useEffect(() => {
+    const raiz = listaComentariosRef.current;
+    const sentinela = sentinelaComentariosRef.current;
+    if (!aberto || !comentariosCarregados || !temMaisComentarios || carregandoComentarios || !raiz || !sentinela) return undefined;
+    const observer = new IntersectionObserver(([entrada]) => {
+      if (entrada.isIntersecting) carregarMaisComentarios();
+    }, { root: raiz, rootMargin: "80px" });
+    observer.observe(sentinela);
+    return () => observer.disconnect();
+  }, [aberto, comentariosCarregados, temMaisComentarios, carregandoComentarios, comentarios.length, carregarMaisComentarios]);
 
   async function enviarComentario(e) {
     e.preventDefault();
     const mensagem = texto.trim();
     if (!mensagem || enviando) return;
+    if (mensagem.length > 1000) { setErro("O comentario pode ter no maximo 1000 caracteres."); return; }
     if (!user?.uid) { setErro("Você precisa estar autenticado para comentar."); return; }
+    if (!permitirAcaoLocal(`comment:${user.uid}`, 3000)) { setErro("Aguarde alguns segundos antes de comentar novamente."); return; }
     setEnviando(true); setErro("");
     try {
-      const nome = user.nome || user.displayName || user.email?.split("@")[0] || "Usuário";
-      await addDoc(collection(db, "checks", post.id, "comentarios"), {
-        texto: mensagem, autorUid: user.uid, autorNome: nome, criadoEm: serverTimestamp(),
+      const nome = String(user.nome || user.displayName || user.email?.split("@")[0] || "Usuario").slice(0, 100);
+      const resultado = await addDoc(collection(db, "checks", post.id, "comentarios"), {
+        texto: mensagem,
+        autorUid: user.uid,
+        autorNome: nome,
+        criadoEm: serverTimestamp(),
       });
+      const novoComentario = { texto: mensagem, autorUid: user.uid, autorNome: nome, criadoEm: new Date() };
+      setComentarios((atuais) => [...atuais, { ...novoComentario, id: resultado.id }]);
       setTexto("");
     } catch (error) {
       console.error("Erro ao enviar comentário:", error);
@@ -105,7 +152,7 @@ function ComentariosPost({ post, aberto, user }) {
 
   return (
     <div className="border-t border-gray-100 bg-gray-50/60 p-4 animate-fade-in w-full mt-3">
-      <div className="space-y-3 mb-4 max-h-72 overflow-y-auto">
+      <div ref={listaComentariosRef} className="space-y-3 mb-4 max-h-72 overflow-y-auto">
         {carregandoComentarios && (
           <div className="space-y-3 animate-pulse">
             <div className="flex gap-3">
@@ -114,7 +161,7 @@ function ComentariosPost({ post, aberto, user }) {
             </div>
           </div>
         )}
-        {!carregandoComentarios && comentarios.length === 0 && (
+        {comentariosCarregados && comentarios.length === 0 && (
           <p className="text-sm text-gray-400 italic py-2 text-center">Nenhum comentário ainda.</p>
         )}
         {comentarios.map((comentario) => (
@@ -131,6 +178,8 @@ function ComentariosPost({ post, aberto, user }) {
             </div>
           </div>
         ))}
+        {temMaisComentarios && comentarios.length > 0 && <div ref={sentinelaComentariosRef} className="h-2" aria-hidden="true" />}
+        {carregandoComentarios && comentarios.length > 0 && <p className="py-2 text-center text-xs text-gray-400">Carregando mais comentários...</p>}
       </div>
       {erro && <p className="text-[11px] text-red-600 font-bold mb-2">{erro}</p>}
       
@@ -151,7 +200,7 @@ function ComentariosPost({ post, aberto, user }) {
   );
 }
 
-function FeedPost({ post, comentariosAbertos, toggleComentarios, user, qtdComentarios, perfil, favorito, onToggleFavorito, onProfileOpen, podeDecidirJustificativa, onDecidirJustificativa }) {
+function FeedPost({ post, comentariosAbertos, toggleComentarios, user, perfil, favorito, onToggleFavorito, onProfileOpen, podeDecidirJustificativa, onDecidirJustificativa }) {
   const aberto = !!comentariosAbertos[post.id];
   const inicialProf = post.professor ? post.professor.charAt(0).toUpperCase() : "P";
   const handle = `@${post.professor?.toLowerCase().replace(/\s/g, '') || 'user'}`;
@@ -198,12 +247,12 @@ function FeedPost({ post, comentariosAbertos, toggleComentarios, user, qtdComent
           {post.tipo === "justificativa" && <div className="flex flex-wrap items-center gap-2"><span className={`text-xs font-medium ${post.decisaoJustificativa === "aprovada" ? "text-emerald-700" : post.decisaoJustificativa === "rejeitada" ? "text-rose-700" : "text-amber-800"}`}>{post.decisaoJustificativa === "aprovada" ? "Justificativa aceita" : post.decisaoJustificativa === "rejeitada" ? "Justificativa recusada · check pendente" : "Aguardando análise"}</span>{podeDecidirJustificativa && post.professorUid !== user?.uid && post.decisaoJustificativa !== "aprovada" && post.decisaoJustificativa !== "rejeitada" && <><button type="button" onClick={() => onDecidirJustificativa?.(post, "aprovada")} className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100">Aceitar</button><button type="button" onClick={() => onDecidirJustificativa?.(post, "rejeitada")} className="rounded-lg bg-gray-100 px-3 py-2 text-xs font-semibold text-gray-700 transition hover:bg-rose-50 hover:text-rose-700">Recusar</button></>}</div>}
           {post.professorUid && post.professorUid !== user?.uid && (
             <button type="button" onClick={() => onToggleFavorito?.(post.professorUid)} className={`rounded-full px-3 py-2 text-xs font-bold transition ${favorito ? "bg-amber-100 text-amber-800" : "text-gray-500 hover:bg-gray-100"}`} aria-pressed={favorito}>
-              {favorito ? "★ Favorito" : "☆ Favoritar"}
+              {favorito ? "â˜… Favorito" : "â˜† Favoritar"}
             </button>
           )}
           <button onClick={() => toggleComentarios(post.id)} className="flex items-center gap-1.5 text-gray-500 hover:text-black transition group">
             <div className="p-2 rounded-full group-hover:bg-gray-100 transition"><MessageSquare size={18} /></div>
-            <span className="text-xs font-bold">{qtdComentarios > 0 ? `${qtdComentarios} Comentários` : "Comentar"}</span>
+            <span className="text-xs font-bold">Comentar</span>
           </button>
         </div>
 
@@ -213,7 +262,7 @@ function FeedPost({ post, comentariosAbertos, toggleComentarios, user, qtdComent
   );
 }
 
-export default function FeedList({ carregando, posts, comentariosAbertos, toggleComentarios, user, contagemComentarios, perfis = {}, favoritos = [], onToggleFavorito, onProfileOpen, podeDecidirJustificativa, onDecidirJustificativa }) {
+export default function FeedList({ carregando, posts, comentariosAbertos, toggleComentarios, user, perfis = {}, favoritos = [], onToggleFavorito, onProfileOpen, podeDecidirJustificativa, onDecidirJustificativa }) {
   return (
     <div className="w-full space-y-3">
       {/* Substituído o Spinner pelo Skeleton */}
@@ -239,7 +288,6 @@ export default function FeedList({ carregando, posts, comentariosAbertos, toggle
           comentariosAbertos={comentariosAbertos} 
           toggleComentarios={toggleComentarios} 
           user={user} 
-          qtdComentarios={contagemComentarios[post.id] || 0}
           perfil={perfis[post.professorUid]}
           favorito={favoritos.includes(post.professorUid)}
           onToggleFavorito={onToggleFavorito}

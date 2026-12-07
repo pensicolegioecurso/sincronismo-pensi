@@ -3,9 +3,10 @@ import { ChevronLeft, ChevronRight, ArrowLeft } from "lucide-react";
 export default function CalendarHeader({
   onBack, mesIdx, setMesIdx, meses,
   user, abas, opcoesProfessor,
-  turmaSelecionada, setTurmaSelecionada,
+  opcoesDaUnidade = opcoesProfessor, unidadesProfessor = [], unidadeSelecionada = "", setUnidadeSelecionada, onUnidadeChange,
+  turmaSelecionada, setTurmaSelecionada, onTurmaChange,
   serie, setSerie,
-  mostrarSeletor, turmaPreSelecionada, unicaOpcao, modoConferencia = false,
+  mostrarSeletor, unicaOpcao, modoConferencia = false,
 }) {
   return (
     <div className="sticky top-6 z-40 max-w-[1200px] mx-auto px-6 pt-2">
@@ -30,6 +31,13 @@ export default function CalendarHeader({
         </div>
 
         <div className="flex items-center gap-2">
+          {user && !modoConferencia && unidadesProfessor.length > 1 && (
+            <div className="bg-white rounded-full px-3 py-2.5">
+              <select value={unidadeSelecionada} onChange={(e) => (onUnidadeChange || setUnidadeSelecionada)(e.target.value)} className="max-w-36 bg-transparent font-bold text-[#111111] text-[12px] focus:outline-none cursor-pointer">
+                {unidadesProfessor.map((unidade) => <option key={unidade} value={unidade}>{unidade}</option>)}
+              </select>
+            </div>
+          )}
           {mostrarSeletor && (
             <div className="bg-pensi-yellow rounded-full px-4 py-2.5">
               <select
@@ -37,20 +45,23 @@ export default function CalendarHeader({
                 onChange={(e) => {
                   if (user && !modoConferencia) {
                     const turma = e.target.value;
-                    const opcao = opcoesProfessor.find((o) => o.turma === turma);
-                    setTurmaSelecionada(turma);
-                    if (opcao) setSerie(opcao.aba);
+                    if (onTurmaChange) onTurmaChange(turma);
+                    else {
+                      const opcao = opcoesDaUnidade.find((o) => o.turma === turma);
+                      setTurmaSelecionada(turma);
+                      if (opcao) setSerie(opcao.aba);
+                    }
                   } else { setSerie(e.target.value); }
                 }}
                 className="bg-transparent font-black text-[#111111] text-[13px] uppercase focus:outline-none cursor-pointer"
               >
-                {user && !modoConferencia ? opcoesProfessor.map((o) => <option key={`${o.unidade}-${o.turma}`} value={o.turma}>{o.serie} - {o.turma}</option>) : abas.map((a) => <option key={a.id || a} value={a.id || a}>{a.rotulo || a}</option>)}
+                {user && !modoConferencia ? opcoesDaUnidade.map((o) => <option key={`${o.unidade}-${o.turma}`} value={o.turma}>{o.serie} - {o.turma}</option>) : abas.map((a) => <option key={a.id || a} value={a.id || a}>{a.rotulo || a}</option>)}
               </select>
             </div>
           )}
-          {!mostrarSeletor && user && (turmaPreSelecionada || unicaOpcao) && (
+          {!mostrarSeletor && user && unicaOpcao && (
             <div className="bg-pensi-yellow rounded-full px-4 py-2.5 text-[11px] font-black uppercase tracking-wider text-[#111111]">
-              {turmaPreSelecionada ? (opcoesProfessor.find((o) => o.turma === turmaPreSelecionada)?.serie || "") + " - " + turmaPreSelecionada : `${unicaOpcao?.serie} - ${unicaOpcao?.turma}`}
+              {`${unicaOpcao.serie} - ${unicaOpcao.turma}`}
             </div>
           )}
         </div>

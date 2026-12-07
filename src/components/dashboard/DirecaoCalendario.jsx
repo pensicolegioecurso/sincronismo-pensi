@@ -13,7 +13,6 @@ import {
 import {
   doc,
   collection,
-  onSnapshot,
   query,
   where,
   addDoc,
@@ -22,6 +21,8 @@ import {
 } from "firebase/firestore";
 
 import { db, auth } from "../../services/firebase";
+import { subscribeCachedSnapshot } from "../../services/cache/cacheSync";
+import { getCachedData } from "../../services/cache/cacheService";
 import { useAuth } from "../../hooks/useAuth";
 import { useTurmas } from "../../hooks/useTurmas";
 import CalendarExceptionsModal from "./config/CalendarExceptionsModal";
@@ -134,6 +135,7 @@ export default function DirecaoCalendario({ perfilAtivo }) {
 
   const [calendarios, setCalendarios] = useState([]);
   const [excecoes, setExcecoes] = useState([]);
+  const [excecoesScope, setExcecoesScope] = useState("");
   const [carregandoCal, setCarregandoCal] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState("");
@@ -154,7 +156,12 @@ export default function DirecaoCalendario({ perfilAtivo }) {
   // ==========================================
 
   useEffect(() => {
-    const unsubscribe = onSnapshot(
+    if (!user?.uid) return undefined;
+    let ativo = true;
+    getCachedData(user.uid, "calendarios").then((record) => {
+      if (ativo && record) { setCalendarios(record.data); setCarregandoCal(false); }
+    }).catch(() => {});
+    const unsubscribe = subscribeCachedSnapshot(user.uid, "calendarios",
       collection(db, "calendarios"),
       (snapshot) => {
         const lista = snapshot.docs.map((item) => ({
@@ -178,8 +185,8 @@ export default function DirecaoCalendario({ perfilAtivo }) {
       }
     );
 
-    return unsubscribe;
-  }, []);
+    return () => { ativo = false; unsubscribe(); };
+  }, [user?.uid]);
 
   // ==========================================
   // EXCEÇÕES DA UNIDADE
@@ -197,8 +204,14 @@ export default function DirecaoCalendario({ perfilAtivo }) {
       where("unidade", "==", unidadePerfil)
     );
 
-    const unsubscribe = onSnapshot(
-      consulta,
+    if (!user?.uid) { setExcecoes([]); return undefined; }
+    let ativo = true;
+    const chaveCacheExcecoes = `excecoes_calendario:${normalizarUnidade(unidadePerfil)}`;
+    const scopeExcecoesAtual = `${user.uid}:${chaveCacheExcecoes}`;
+    getCachedData(user.uid, chaveCacheExcecoes).then((record) => {
+      if (ativo && record) { setExcecoes(record.data); setExcecoesScope(scopeExcecoesAtual); }
+    }).catch(() => {});
+    const unsubscribe = subscribeCachedSnapshot(user.uid, chaveCacheExcecoes, consulta,
       (snapshot) => {
         const lista = snapshot.docs.map((item) => ({
           id: item.id,
@@ -206,6 +219,7 @@ export default function DirecaoCalendario({ perfilAtivo }) {
         }));
 
         setExcecoes(lista);
+        setExcecoesScope(scopeExcecoesAtual);
       },
       (error) => {
         console.error("Erro ao carregar exceções:", error);
@@ -213,8 +227,10 @@ export default function DirecaoCalendario({ perfilAtivo }) {
       }
     );
 
-    return unsubscribe;
-  }, [unidadePerfil]);
+    return () => { ativo = false; unsubscribe(); };
+  }, [unidadePerfil, user?.uid]);
+
+  const excecoesAutorizadas = excecoesScope === `${user?.uid}:excecoes_calendario:${normalizarUnidade(unidadePerfil)}` ? excecoes : [];
 
   // ==========================================
   // UNIFICAR EXCEÇÕES ANTIGAS E NOVAS
@@ -226,7 +242,7 @@ export default function DirecaoCalendario({ perfilAtivo }) {
         ? cal.excecoes
         : [];
 
-      const excecoesNovas = excecoes.filter(
+      const excecoesNovas = excecoesAutorizadas.filter(
         (item) => item.calendarioId === cal.id
       );
 
@@ -251,7 +267,7 @@ export default function DirecaoCalendario({ perfilAtivo }) {
         excecoes: unicas,
       };
     });
-  }, [calendarios, excecoes]);
+  }, [calendarios, excecoesAutorizadas]);
 
   // ==========================================
   // CALENDÁRIOS DA UNIDADE

@@ -1,7 +1,10 @@
 import { useRef, useState } from "react";
+import { permitirAcaoLocal } from "../../../utils/actionRateLimit";
 import { salvarUsuarioComCPF, verificarCPFDisponivel } from "../../../services/cpfService";
 import { criarUsuarioSecundario } from "../../../services/criarUsuarioSecundario";
 import { AlertCircle, CheckCircle2, FileSpreadsheet } from "lucide-react";
+import TurnstileChallenge from "../../auth/TurnstileChallenge";
+import { validarTurnstile } from "../../../services/turnstile";
 import { btnPrimary, btnSecondary, panelClass } from "./ui";
 
 const DOMINIO_PERMITIDO = import.meta.env.VITE_DOMINIO_PERMITIDO || "@pensi.com.br";
@@ -129,6 +132,8 @@ export default function CsvImport({ onClose, onSuccess, setErro, perfilAtivo, un
   const [csvErros, setCsvErros] = useState([]);
   const [resultado, setResultado] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   const cargosPerfil = [...(perfilAtivo?.cargos || []), perfilAtivo?.cargo].filter(Boolean).map((cargo) => String(cargo).toLowerCase());
   const regional = cargosPerfil.includes("regional");
@@ -139,6 +144,7 @@ export default function CsvImport({ onClose, onSuccess, setErro, perfilAtivo, un
   const handleFileUpload = (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    if (file.size > 2 * 1024 * 1024 || !permitirAcaoLocal("import-users-csv", 5000)) { setCsvErros(["Aguarde antes de importar novamente e use um CSV de até 2 MB."]); event.target.value = ""; return; }
 
     setCsvData([]);
     setCsvErros([]);
@@ -150,13 +156,15 @@ export default function CsvImport({ onClose, onSuccess, setErro, perfilAtivo, un
     reader.onload = (e) => {
       const texto = String(e.target.result || "");
       const { dados, erros } = interpretarArquivo(texto);
+      if (dados.length > 100) { setCsvData([]); setCsvErros(["O CSV pode conter no máximo 100 usuários por importação."]); return; }
+
       const restricoes = [];
       if (regional || direcao) {
         dados.forEach((usuario) => {
           const papeisPermitidos = regional ? ["diretor", "coordenador", "professor"] : ["professor"];
-          if (!papeisPermitidos.includes(usuario.cargo)) restricoes.push(`Linha ${usuario.numeroLinha}: este perfil nÃ£o pode cadastrar o cargo ${usuario.cargo}.`);
+          if (!papeisPermitidos.includes(usuario.cargo)) restricoes.push(`Linha ${usuario.numeroLinha}: este perfil não pode cadastrar o cargo ${usuario.cargo}.`);
           const escopo = regional ? unidadesPermitidas : unidadesGestor;
-          if (!usuario.unidades.length || usuario.unidades.some((unidade) => !escopo.includes(unidade))) restricoes.push(`Linha ${usuario.numeroLinha}: a unidade informada nÃ£o pertence ao seu escopo.`);
+          if (!usuario.unidades.length || usuario.unidades.some((unidade) => !escopo.includes(unidade))) restricoes.push(`Linha ${usuario.numeroLinha}: a unidade informada não pertence ao seu escopo.`);
         });
       }
       setCsvData(dados);
@@ -176,6 +184,18 @@ export default function CsvImport({ onClose, onSuccess, setErro, perfilAtivo, un
     setLoading(true);
     setErro("");
     setResultado([]);
+
+    try {
+      await validarTurnstile(turnstileToken);
+    } catch (error) {
+      setErro(error.message || "Resolva a verificação de segurança para continuar.");
+      setTurnstileToken("");
+      setTurnstileResetKey((key) => key + 1);
+      setLoading(false);
+      return;
+    }
+    setTurnstileToken("");
+    setTurnstileResetKey((key) => key + 1);
 
     const resultados = [];
 
@@ -411,6 +431,8 @@ export default function CsvImport({ onClose, onSuccess, setErro, perfilAtivo, un
           </div>
         </div>
       )}
+
+      {csvData.length > 0 && csvErros.length === 0 && !importacaoConcluida && <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />}
 
       <div className="flex gap-3 border-t border-gray-100 pt-4">
         <button type="button" onClick={onClose} disabled={loading} className={`${btnSecondary} flex-1`}>

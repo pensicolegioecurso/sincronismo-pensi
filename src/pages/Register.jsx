@@ -4,12 +4,24 @@ import { useMaterias } from "../hooks/useMaterias";
 import { UNIDADES } from "../data/unidades";
 import { useTurmas } from "../hooks/useTurmas";
 import { validarEmailInstitucional } from "../utils/validators";
+import {
+  formatarCPF,
+  mascararCPF,
+  normalizarCPF,
+  validarCPF,
+  verificarCPFPreCadastradoPublico,
+} from "../services/cpfService";
+import {
+  definirCooldownLocal,
+  limparFalhaLocal,
+  obterCooldownRestanteMs,
+  permitirAcaoLocal,
+  registrarFalhaLocal,
+} from "../utils/actionRateLimit";
 
 import { signInWithPopup, GoogleAuthProvider, signOut } from "firebase/auth";
-import { auth } from "../services/firebase";
+import { auth, db } from "../services/firebase";
 import { doc, getDoc } from "firebase/firestore";
-import { db } from "../services/firebase";
-
 
 import {
   Mail, Lock, User, ArrowRight, Eye, EyeOff, BookOpen, MapPin, Users,
@@ -27,24 +39,34 @@ import RegisterPasswordStrength from "../components/register/RegisterPasswordStr
 import RegisterSelectionGroup from "../components/register/RegisterSelectionGroup";
 import RegisterCountBadge from "../components/register/RegisterCountBadge";
 import RegisterGoogleBanner from "../components/register/RegisterGoogleBanner";
+import TurnstileChallenge from "../components/auth/TurnstileChallenge";
+import { validarTurnstile } from "../services/turnstile";
 
 const DOMINIO_PERMITIDO = import.meta.env.VITE_DOMINIO_PERMITIDO || "@pensi.com.br";
+const RATE_LIMIT_KEY = "register-cpf-check";
 
 function traduzirErro(error, padrao) {
   if (error?.code === "permission-denied") {
-    return "Sem permissão para validar o CPF. Verifique se sua conta é institucional e tente novamente.";
+    return "Sem permissão para validar o CPF. Verifique os dados e tente novamente.";
   }
   return error?.message || padrao;
 }
 
 export default function Register({ onNavigate }) {
-  const { register, atualizarPerfil, user } = useAuth();
+  const { register, atualizarPerfil, vincularCPF, user } = useAuth();
   const { materias } = useMaterias();
   const { getSeriesPorUnidades, getTurmasPorUnidadesESeries } = useTurmas({ somenteAtivas: true });
 
-  const [baseStep, setBaseStep] = useState(1);
+  // Passo 0 = Validação obrigatória de CPF; 1 = Dados/Google; 2 = Disciplinas; 3 = Unidades; 4 = Séries/Turmas
+  const [baseStep, setBaseStep] = useState(0);
   const [parIdx, setParIdx] = useState(0);
   const [subStep, setSubStep] = useState(null);
+
+  const [cpf, setCpf] = useState("");
+  const [cpfTicket, setCpfTicket] = useState(null);
+  const [cooldownSegundos, setCooldownSegundos] = useState(() =>
+    Math.ceil(obterCooldownRestanteMs(RATE_LIMIT_KEY) / 1000)
+  );
 
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
@@ -61,6 +83,23 @@ export default function Register({ onNavigate }) {
   const [erro, setErro] = useState("");
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const renovarTurnstile = () => { setTurnstileToken(""); setTurnstileResetKey((key) => key + 1); };
+
+  const cpfVerificado = Boolean(
+    cpfTicket?.verificationTicket &&
+    cpfTicket.cpfNormalizado === normalizarCPF(cpf)
+  );
+
+  useEffect(() => {
+    if (cooldownSegundos <= 0) return undefined;
+    const timer = setInterval(() => {
+      const restante = Math.ceil(obterCooldownRestanteMs(RATE_LIMIT_KEY) / 1000);
+      setCooldownSegundos(restante);
+    }, 500);
+    return () => clearInterval(timer);
+  }, [cooldownSegundos]);
 
   useEffect(() => {
     if (googleLoading) return;
@@ -72,7 +111,7 @@ export default function Register({ onNavigate }) {
       });
       setNome(user.nome || "");
       setEmail(user.email || "");
-      setBaseStep(1);
+      setBaseStep((prev) => (prev === 0 ? 0 : 2));
     }
   }, [user, googleUser, googleLoading]);
 
@@ -80,8 +119,8 @@ export default function Register({ onNavigate }) {
 
   const nomeDisciplina = useMemo(() => {
     const mapa = {};
-    disciplinasLista.forEach(([key, nome]) => {
-      mapa[key] = nome;
+    disciplinasLista.forEach(([key, nomeItem]) => {
+      mapa[key] = nomeItem;
     });
     return mapa;
   }, [disciplinasLista]);
@@ -114,16 +153,19 @@ export default function Register({ onNavigate }) {
   };
 
   const currentStepNumber = (() => {
-    if (baseStep === 1) return 1;
-    if (baseStep === 2) return googleUser ? 1 : 2;
-    if (baseStep === 3) return googleUser ? 2 : 3;
-    const offset = googleUser ? 2 : 3;
+    if (baseStep === 0) return 1;
+    if (baseStep === 1) return 2;
+    if (baseStep === 2) return googleUser ? 2 : 3;
+    if (baseStep === 3) return googleUser ? 3 : 4;
+    const offset = googleUser ? 3 : 4;
     return offset + parIdx * 2 + (subStep === "turma" ? 2 : 1);
   })();
 
   const totalSteps = Math.max(
     currentStepNumber,
-    baseStep === 4 ? (googleUser ? 2 : 3) + 2 * pares.length : currentStepNumber
+    baseStep === 4
+      ? (googleUser ? 3 : 4) + 2 * pares.length
+      : (googleUser ? 4 : 5)
   );
 
   const parAtual = pares[parIdx] || null;
@@ -167,6 +209,7 @@ export default function Register({ onNavigate }) {
   };
 
   const tituloEtapa = (() => {
+    if (baseStep === 0) return "Validação de CPF";
     if (baseStep === 1) return "Seus dados";
     if (baseStep === 2) return "Disciplinas";
     if (baseStep === 3) return "Unidades";
@@ -174,14 +217,102 @@ export default function Register({ onNavigate }) {
     return `Turmas — ${parAtual?.unidade || ""}`;
   })();
 
+  const reiniciarValidacaoCPF = (mensagem = "") => {
+    setCpfTicket(null);
+    setBaseStep(0);
+    setSubStep(null);
+    setErro(mensagem);
+    renovarTurnstile();
+  };
+
+  const validarEtapaCPF = async () => {
+    const restanteMs = obterCooldownRestanteMs(RATE_LIMIT_KEY);
+    if (restanteMs > 0) {
+      const segs = Math.ceil(restanteMs / 1000);
+      setCooldownSegundos(segs);
+      setErro(`Muitas tentativas. Aguarde ${segs}s antes de tentar novamente.`);
+      return;
+    }
+
+    if (!permitirAcaoLocal(RATE_LIMIT_KEY, 2500)) {
+      setErro("Aguarde alguns segundos antes de tentar novamente.");
+      return;
+    }
+
+    if (!validarCPF(cpf)) {
+      const esperaMs = registrarFalhaLocal(RATE_LIMIT_KEY, { baseMs: 2500, maxMs: 60000 });
+      setCooldownSegundos(Math.ceil(esperaMs / 1000));
+      setErro("Informe um CPF válido.");
+      return;
+    }
+
+    if (!turnstileToken) {
+      setErro("Resolva a verificação de segurança antes de continuar.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const resultado = await verificarCPFPreCadastradoPublico({ cpf, turnstileToken });
+      limparFalhaLocal(RATE_LIMIT_KEY);
+      setCooldownSegundos(0);
+      setCpfTicket({
+        verificationTicket: resultado.verificationTicket,
+        expiresAt: resultado.expiresAt,
+        cpfNormalizado: resultado.cpf,
+      });
+      renovarTurnstile();
+      setBaseStep(googleUser ? 2 : 1);
+    } catch (error) {
+      if (Number(error?.retryAfterSeconds || 0) > 0) {
+        definirCooldownLocal(RATE_LIMIT_KEY, error.retryAfterSeconds * 1000);
+        setCooldownSegundos(error.retryAfterSeconds);
+      } else if (error?.code !== "turnstile/missing-token") {
+        const esperaMs = registrarFalhaLocal(RATE_LIMIT_KEY, { baseMs: 3000, maxMs: 120000 });
+        setCooldownSegundos(Math.ceil(esperaMs / 1000));
+      }
+      setCpfTicket(null);
+      setErro(traduzirErro(error, "CPF não autorizado para cadastro."));
+      renovarTurnstile();
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const avancar = async () => {
     setErro("");
+    if (baseStep === 0) {
+      await validarEtapaCPF();
+      return;
+    }
+
+    if (!cpfVerificado || Date.now() >= Number(cpfTicket?.expiresAt || 0)) {
+      reiniciarValidacaoCPF("Valide seu CPF pré-cadastrado antes de continuar.");
+      return;
+    }
+
     if (baseStep === 1) {
       if (!googleUser) {
-        if (!nome.trim() || !email.trim() || !senha || !senha2) { setErro("Preencha todos os campos."); return; }
-        if (!validarEmailInstitucional(email.trim())) { setErro("E-mail institucional inválido. Use @pensi.com.br."); return; }
+        if (!nome.trim() || !email.trim() || !senha || !senha2) {
+          setErro("Preencha todos os campos.");
+          return;
+        }
+        const emailNormalizado = email.trim().toLowerCase();
+        if (
+          !validarEmailInstitucional(emailNormalizado) ||
+          !emailNormalizado.endsWith(DOMINIO_PERMITIDO.toLowerCase())
+        ) {
+          setErro(`E-mail institucional inválido. Use ${DOMINIO_PERMITIDO}.`);
+          return;
+        }
         if (senha !== senha2) { setErro("As senhas não coincidem."); return; }
-        const requisitos = [senha.length >= 8, /[A-Z]/.test(senha), /[a-z]/.test(senha), /[0-9]/.test(senha), /[^A-Za-z0-9]/.test(senha)].filter(Boolean).length;
+        const requisitos = [
+          senha.length >= 8,
+          /[A-Z]/.test(senha),
+          /[a-z]/.test(senha),
+          /[0-9]/.test(senha),
+          /[^A-Za-z0-9]/.test(senha),
+        ].filter(Boolean).length;
         if (requisitos < 5) { setErro("A senha não atende a todos os requisitos."); return; }
         setBaseStep(2);
         return;
@@ -217,8 +348,13 @@ export default function Register({ onNavigate }) {
 
   const voltar = () => {
     setErro("");
-    if (baseStep === 1) { onNavigate("home"); return; }
-    if (baseStep === 2) { setBaseStep(1); return; }
+    if (baseStep === 0) { onNavigate("home"); return; }
+    if (baseStep === 1) { setBaseStep(0); renovarTurnstile(); return; }
+    if (baseStep === 2) {
+      if (googleUser) { setBaseStep(0); renovarTurnstile(); }
+      else { setBaseStep(1); }
+      return;
+    }
     if (baseStep === 3) { setBaseStep(2); return; }
     if (subStep === "turma") { setSubStep("serie"); return; }
     if (subStep === "serie") {
@@ -229,6 +365,11 @@ export default function Register({ onNavigate }) {
 
   const handleSubmitFinal = async () => {
     setErro("");
+    if (!cpfVerificado || Date.now() >= Number(cpfTicket?.expiresAt || 0) - 5000) {
+      reiniciarValidacaoCPF("Sua validação de CPF expirou. Valide seu CPF novamente para concluir.");
+      return;
+    }
+
     const turmasPorUnidade = {};
     const todasSeries = new Set();
     Object.entries(selecoesPorPar).forEach(([chave, sel]) => {
@@ -240,10 +381,11 @@ export default function Register({ onNavigate }) {
       sel.series.forEach((s) => todasSeries.add(s));
     });
     const turmasString = Object.entries(turmasPorUnidade)
-      .filter(([_, turmas]) => turmas.length > 0)
+      .filter(([, turmas]) => turmas.length > 0)
       .map(([unidade, turmas]) => `${unidade}: ${turmas.join(", ")}`)
       .join(" | ");
     if (!turmasString) { setErro("Selecione ao menos uma turma."); return; }
+
     setLoading(true);
     try {
       const payload = {
@@ -255,18 +397,32 @@ export default function Register({ onNavigate }) {
         turmas: turmasString,
       };
       if (googleUser) {
+        await validarTurnstile(turnstileToken);
         const res = await atualizarPerfil(payload);
         if (!res?.ok) throw new Error(res?.message || "Não foi possível salvar os dados.");
+        const cpfResult = await vincularCPF(cpf, {
+          verificationTicket: cpfTicket.verificationTicket,
+        });
+        if (!cpfResult?.ok) {
+          throw new Error(cpfResult?.message || "Não foi possível vincular o CPF.");
+        }
         onNavigate("home");
       } else {
-        const res = await register({ ...payload, senha });
+        const res = await register({ ...payload, senha, tokenTurnstile: turnstileToken });
         if (!res?.ok) throw new Error(res?.message || "Não foi possível criar a conta.");
+        const cpfResult = await vincularCPF(cpf, {
+          verificationTicket: cpfTicket.verificationTicket,
+        });
+        if (!cpfResult?.ok) {
+          throw new Error(cpfResult?.message || "Não foi possível vincular o CPF à conta.");
+        }
         onNavigate("home");
       }
     } catch (error) {
       console.error("Erro ao finalizar cadastro:", error);
       setErro(traduzirErro(error, "Ocorreu um erro ao finalizar o cadastro. Tente novamente."));
     } finally {
+      renovarTurnstile();
       setLoading(false);
     }
   };
@@ -278,8 +434,14 @@ export default function Register({ onNavigate }) {
 
   const handleGoogleLogin = async () => {
     setErro("");
+    if (!cpfVerificado || Date.now() >= Number(cpfTicket?.expiresAt || 0)) {
+      reiniciarValidacaoCPF("Valide seu CPF pré-cadastrado antes de continuar com o Google.");
+      return;
+    }
+
     setGoogleLoading(true);
     try {
+      await validarTurnstile(turnstileToken);
       const provider = new GoogleAuthProvider();
       const result = await signInWithPopup(auth, provider);
       const gUser = result.user;
@@ -299,7 +461,9 @@ export default function Register({ onNavigate }) {
       setBaseStep(2);
     } catch (error) {
       console.error("Erro no login com Google:", error);
-      if (error.code === "auth/popup-closed-by-user") {
+      if (String(error.code || "").startsWith("turnstile/")) {
+        setErro(error.message);
+      } else if (error.code === "auth/popup-closed-by-user") {
         setErro("Login cancelado. Tente novamente.");
       } else if (error.code === "account-exists-with-different-credential") {
         setErro("Já existe uma conta com este e-mail usando outro método de login.");
@@ -309,17 +473,21 @@ export default function Register({ onNavigate }) {
         setErro(traduzirErro(error, "Não foi possível entrar com Google."));
       }
     } finally {
+      renovarTurnstile();
       setGoogleLoading(false);
     }
   };
 
   const EtapaIcone = (() => {
+    if (baseStep === 0) return ShieldCheck;
     if (baseStep === 1) return User;
     if (baseStep === 2) return BookOpen;
     if (baseStep === 3) return MapPin;
     if (subStep === "serie") return GraduationCap;
     return Users;
   })();
+
+  const precisaTurnstileVisivel = baseStep === 0 || baseStep === 1 || (baseStep === 4 && subStep === "turma" && parIdx === pares.length - 1);
 
   return (
     <main className="relative min-h-screen flex items-center justify-center bg-[#F1F2F4] px-4 sm:px-6 py-12">
@@ -330,7 +498,7 @@ export default function Register({ onNavigate }) {
 
       <AuthCard>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-start mt-4">
-          
+
           {/* Painel Lateral Esquerdo (Estilo Home) */}
           <div className="flex flex-col items-start text-left h-full pt-2 order-2 lg:order-1">
             {/* Ícone Solto e Grande */}
@@ -348,7 +516,9 @@ export default function Register({ onNavigate }) {
             </div>
 
             <p className="text-[15px] sm:text-[16px] font-medium leading-relaxed text-gray-500 max-w-[320px] mb-8">
-              Leva menos de 2 minutos. Informe seus dados, escolha suas disciplinas e turmas, e comece a usar.
+              {baseStep === 0
+                ? "Primeiro, confirme seu CPF pré-cadastrado pela administração para liberar seu acesso."
+                : "Leva menos de 2 minutos. Informe seus dados, escolha suas disciplinas e turmas, e comece a usar."}
             </p>
 
             <RegisterProgress
@@ -362,6 +532,28 @@ export default function Register({ onNavigate }) {
           <div className="order-1 lg:order-2 w-full max-w-md mx-auto lg:max-w-none lg:border-l border-gray-100 lg:pl-12">
             <AuthError>{erro}</AuthError>
 
+            <div className={precisaTurnstileVisivel ? "block" : "hidden"}>
+              <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
+            </div>
+
+            {baseStep > 0 && cpfVerificado && (
+              <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span className="text-[12px] font-bold text-emerald-900 truncate">
+                    CPF validado: {mascararCPF(cpf)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => reiniciarValidacaoCPF("")}
+                  className="text-[11px] font-bold text-emerald-800 hover:underline shrink-0"
+                >
+                  Alterar
+                </button>
+              </div>
+            )}
+
             {baseStep === 1 && !googleUser && (
               <>
                 <AuthGoogleButton
@@ -373,28 +565,50 @@ export default function Register({ onNavigate }) {
               </>
             )}
 
-            {googleUser && baseStep === 1 && (
-              <RegisterGoogleBanner email={googleUser.email} />
-            )}
-
-            {googleUser && baseStep === 2 && (
+            {googleUser && baseStep >= 1 && baseStep <= 2 && (
               <RegisterGoogleBanner email={googleUser.email} />
             )}
 
             <form onSubmit={handleFormSubmit} className="space-y-4">
-              {baseStep === 1 && (
+              {baseStep === 0 && (
                 <div className="space-y-4">
-                  {!googleUser && (
-                    <>
-                      <AuthFormField id="register-nome" label="Nome completo" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Seu nome" icon={User} />
-                      <AuthFormField id="register-email" label="E-mail institucional" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nome@pensi.com.br" icon={Mail} />
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <AuthFormField id="register-senha" label="Senha" type={mostrarSenha ? "text" : "password"} value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="••••••••" icon={Lock} rightElement={<button type="button" onClick={() => setMostrarSenha(!mostrarSenha)} className="text-gray-400 hover:text-[#111111] transition-colors">{mostrarSenha ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button>} />
-                        <AuthFormField id="register-senha2" label="Repetir" type={mostrarSenha2 ? "text" : "password"} value={senha2} onChange={(e) => setSenha2(e.target.value)} placeholder="••••••••" icon={ShieldCheck} rightElement={<button type="button" onClick={() => setMostrarSenha2(!mostrarSenha2)} className="text-gray-400 hover:text-[#111111] transition-colors">{mostrarSenha2 ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button>} />
-                      </div>
-                      <RegisterPasswordStrength senha={senha} />
-                    </>
-                  )}
+                  <div className="rounded-2xl border border-pensi-yellow/40 bg-pensi-yellow/10 px-4 py-3">
+                    <p className="text-[12px] font-bold text-[#111111]">
+                      Etapa obrigatória de segurança
+                    </p>
+                    <p className="text-[12px] text-gray-600 mt-0.5 leading-relaxed">
+                      Apenas CPFs pré-cadastrados pela administração podem avançar para a criação de conta.
+                    </p>
+                  </div>
+
+                  <AuthFormField
+                    id="register-cpf"
+                    label="CPF pré-cadastrado"
+                    value={cpf}
+                    onChange={(e) => {
+                      setCpf(formatarCPF(e.target.value));
+                      setCpfTicket(null);
+                      setErro("");
+                    }}
+                    placeholder="000.000.000-00"
+                    icon={ShieldCheck}
+                    inputMode="numeric"
+                    maxLength={14}
+                    autoComplete="off"
+                    required
+                  />
+                </div>
+              )}
+
+              {baseStep === 1 && !googleUser && (
+                <div className="space-y-4">
+                  <AuthFormField id="register-nome" label="Nome completo" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Seu nome" icon={User} />
+                  <AuthFormField id="register-email" label="E-mail institucional" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nome@pensi.com.br" icon={Mail} />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <AuthFormField id="register-senha" label="Senha" type={mostrarSenha ? "text" : "password"} value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="••••••••" icon={Lock} rightElement={<button type="button" onClick={() => setMostrarSenha(!mostrarSenha)} className="text-gray-400 hover:text-[#111111] transition-colors">{mostrarSenha ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button>} />
+                    <AuthFormField id="register-senha2" label="Repetir" type={mostrarSenha2 ? "text" : "password"} value={senha2} onChange={(e) => setSenha2(e.target.value)} placeholder="••••••••" icon={ShieldCheck} rightElement={<button type="button" onClick={() => setMostrarSenha2(!mostrarSenha2)} className="text-gray-400 hover:text-[#111111] transition-colors">{mostrarSenha2 ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button>} />
+                  </div>
+                  <RegisterPasswordStrength senha={senha} />
                 </div>
               )}
 
@@ -404,7 +618,7 @@ export default function Register({ onNavigate }) {
                     <p className="text-[13px] text-gray-500 font-medium">Marque todas as disciplinas que você leciona.</p>
                     <RegisterCountBadge count={disciplinas.length} singular="selecionada" plural="selecionadas" />
                   </div>
-                  <RegisterSelectionGroup titulo="Disciplinas" icon={BookOpen} items={disciplinasLista.map(([key, nome]) => ({ value: key, label: nome }))} selecionados={disciplinas} onToggle={(item) => toggleItem(setDisciplinas, item)} altura="max-h-[320px]" />
+                  <RegisterSelectionGroup titulo="Disciplinas" icon={BookOpen} items={disciplinasLista.map(([key, nomeItem]) => ({ value: key, label: nomeItem }))} selecionados={disciplinas} onToggle={(item) => toggleItem(setDisciplinas, item)} altura="max-h-[320px]" />
                 </div>
               )}
 
@@ -452,8 +666,27 @@ export default function Register({ onNavigate }) {
                     {loading ? <><span className="w-4 h-4 border-[2px] border-white border-t-transparent rounded-full animate-spin" /> Salvando...</> : <>Finalizar Cadastro <CheckCircle2 className="w-4 h-4" strokeWidth={2.5} /></>}
                   </button>
                 ) : (
-                  <button type="submit" disabled={loading} className="w-full flex items-center justify-center gap-2 bg-pensi-yellow text-[#111111] rounded-full px-5 py-4 text-[14px] font-bold hover:bg-pensi-yellow-hover transition-colors disabled:opacity-60">
-                    {loading ? <><span className="w-4 h-4 border-[2px] border-[#111111] border-t-transparent rounded-full animate-spin" /> Validando...</> : <>Próximo passo <ArrowRight className="w-4 h-4" strokeWidth={2.5} /></>}
+                  <button
+                    type="submit"
+                    disabled={loading || (baseStep === 0 && cooldownSegundos > 0)}
+                    className="w-full flex items-center justify-center gap-2 bg-pensi-yellow text-[#111111] rounded-full px-5 py-4 text-[14px] font-bold hover:bg-pensi-yellow-hover transition-colors disabled:opacity-60"
+                  >
+                    {loading ? (
+                      <>
+                        <span className="w-4 h-4 border-[2px] border-[#111111] border-t-transparent rounded-full animate-spin" />
+                        Validando...
+                      </>
+                    ) : baseStep === 0 && cooldownSegundos > 0 ? (
+                      <>Aguarde {cooldownSegundos}s...</>
+                    ) : baseStep === 0 ? (
+                      <>
+                        Validar CPF e continuar <ArrowRight className="w-4 h-4" strokeWidth={2.5} />
+                      </>
+                    ) : (
+                      <>
+                        Próximo passo <ArrowRight className="w-4 h-4" strokeWidth={2.5} />
+                      </>
+                    )}
                   </button>
                 )}
                 {currentStepNumber > 1 && (
@@ -464,7 +697,7 @@ export default function Register({ onNavigate }) {
               </div>
             </form>
 
-            {baseStep === 1 && !googleUser && (
+            {baseStep === 0 && !googleUser && (
               <div className="mt-6 text-center pt-5 border-t border-gray-100">
                 <p className="text-[13px] font-medium text-gray-500">
                   Já tem uma conta?{" "}

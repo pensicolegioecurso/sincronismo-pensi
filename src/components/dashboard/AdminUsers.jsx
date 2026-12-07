@@ -1,11 +1,10 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-import { collection, getDocs, doc, updateDoc, deleteDoc } from "firebase/firestore";
+import { collection, deleteDoc, doc, documentId, getDoc, getDocs, limit, onSnapshot, orderBy, query, startAfter, updateDoc, where } from "firebase/firestore";
 
-import { db } from "../../services/firebase";
-import { functions } from "../../services/firebase";
-import { httpsCallable } from "firebase/functions";
+import { auth, db } from "../../services/firebase";
+import { getCachedData, saveCachedData } from "../../services/cache/cacheService";
 import { useTurmas } from "../../hooks/useTurmas";
 import { useUnidades } from "../../hooks/useUnidades";
 import { useCalendario } from "../../hooks/useCalendario";
@@ -14,7 +13,6 @@ import { parseTurmasPorUnidade } from "../../utils/turmas";
 
 import UsersHeader from "./users/UsersHeader";
 import UsersList from "./users/UsersList";
-import UsersPagination from "./users/UsersPagination";
 
 import StatusModal from "./users/StatusModal";
 import PermissionsModal from "./users/PermissionsModal";
@@ -27,7 +25,7 @@ import { useChatModal } from "../../features/chat/hooks/useChatModal";
 import { informarUsuario } from "../ConfirmSheetProvider";
 import { useBottomSheet } from "../../hooks/useBottomSheet";
 
-const POR_PAGINA = 10;
+const USUARIOS_POR_PAGINA = 20;
 
 function normalizarTexto(texto) {
   return String(texto || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -128,8 +126,10 @@ export default function AdminUsers({
   const { calendarios } = useCalendario();
 
   const [users, setUsers] = useState([]);
+  const [usersScope, setUsersScope] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [processando, setProcessando] = useState(false);
+  const [erroUsuarios, setErroUsuarios] = useState("");
 
   const [isCadastroOpen, setIsCadastroOpen] = useState(false);
 
@@ -140,7 +140,11 @@ export default function AdminUsers({
   const [filtroStatus, setFiltroStatus] = useState("todos");
   const [filtroRegional, setFiltroRegional] = useState([]);
 
-  const [paginaAtual, setPaginaAtual] = useState(1);
+  const [carregandoMaisUsuarios, setCarregandoMaisUsuarios] = useState(false);
+  const [temMaisUsuarios, setTemMaisUsuarios] = useState(true);
+  const sentinelaUsuariosRef = useRef(null);
+  const usuariosRef = useRef([]);
+  const metadadosCacheRef = useRef({});
 
   const [modalPermissoes, setModalPermissoes] = useState(null);
   const [modalMaterias, setModalMaterias] = useState(null);
@@ -160,63 +164,191 @@ export default function AdminUsers({
   const podeGerenciar = ["admin", "nucleo", "regional"].includes(perfilAtivo);
   const ehRegional = perfilAtivo === "regional";
   const ehDirecao = ["diretor", "coordenador"].includes(perfilAtivo);
+  const chaveCacheUsers = "users:directory";
 
-  async function carregarUsers() {
+  function mapearUsuario(d) {
+    const data = d.data();
+    return {
+      id: d.id, nome: data.nome || "Sem nome", email: data.email || "Sem e-mail",
+      cargos: Array.isArray(data.cargos) ? data.cargos : data.cargo ? [data.cargo] : ["professor"],
+      cargo: data.cargo || "", unidade: data.unidade || "", unidadesComando: data.unidadesComando || [],
+      unidadesInativas: data.unidadesInativas || [], turmasInativas: data.turmasInativas || [],
+      turmas: data.turmas || "", disciplinas: data.disciplinas || [], series: data.series || "",
+      status: data.status || "Ativo", loginBloqueado: data.loginBloqueado === true,
+      acessoBloqueado: data.acessoBloqueado === true, tentativasSenha: Number(data.tentativasSenha || 0),
+      criadoEm: data.criadoEm, criadoEmMs: dataParaMs(data.criadoEm),
+      photoURL: data.photoURL || data.fotoURL || data.photoUrl || data.avatarURL || data.imagem || "",
+    };
+  }
+
+  function atualizarUsuarios(atualizar) {
+    const novos = typeof atualizar === "function" ? atualizar(usuariosRef.current) : atualizar;
+    usuariosRef.current = novos;
+    setUsers(novos);
+    return novos;
+  }
+
+  async function sincronizarUsuarios(revisionAlvo, databaseUpdatedAt = null) {
+    let revision = Number(metadadosCacheRef.current.revision || 0);
+    while (revision < revisionAlvo) {
+      const mudancas = await getDocs(query(
+        collection(db, "_sync_changes", "users", "items"),
+        where("revision", ">", revision),
+        where("revision", "<=", revisionAlvo),
+        orderBy("revision", "asc"),
+        limit(50)
+      ));
+      if (mudancas.empty) break;
+      const documentos = await Promise.all(mudancas.docs.map(async (mudanca) => {
+        const alteracao = mudanca.data();
+        const perfil = await getDoc(doc(db, "users", alteracao.entityId));
+        return { id: alteracao.entityId, user: perfil.exists() ? mapearUsuario(perfil) : null, revision: alteracao.revision };
+      }));
+      const porId = new Map(usuariosRef.current.map((usuario) => [usuario.id, usuario]));
+      documentos.forEach(({ id, user }) => user ? porId.set(id, user) : porId.delete(id));
+      const lista = [...porId.values()];
+      atualizarUsuarios(lista);
+      revision = Number(mudancas.docs[mudancas.docs.length - 1].data().revision);
+      metadadosCacheRef.current = {
+        ...metadadosCacheRef.current,
+        revision,
+        ...(databaseUpdatedAt ? { databaseUpdatedAt } : {}),
+      };
+      await saveCachedData(currentUser.uid, chaveCacheUsers, lista, metadadosCacheRef.current);
+    }
+    if (revision < revisionAlvo) {
+      revision = revisionAlvo;
+      metadadosCacheRef.current = {
+        ...metadadosCacheRef.current,
+        revision,
+        ...(databaseUpdatedAt ? { databaseUpdatedAt } : {}),
+      };
+      await saveCachedData(currentUser.uid, chaveCacheUsers, usuariosRef.current, metadadosCacheRef.current);
+    }
+  }
+
+  async function carregarMaisUsuarios(force = false) {
+    if (!currentUser?.uid || carregandoMaisUsuarios || !temMaisUsuarios || (!force && erroUsuarios)) return;
+    setCarregandoMaisUsuarios(true);
     try {
-      const snap = await getDocs(collection(db, "users"));
-      const lista = [];
-
-      snap.forEach((d) => {
-        const data = d.data();
-
-        lista.push({
-          id: d.id,
-          nome: data.nome || "Sem nome",
-          email: data.email || "Sem e-mail",
-          cargos: Array.isArray(data.cargos) ? data.cargos : data.cargo ? [data.cargo] : ["professor"],
-          cargo: data.cargo || "",
-          unidade: data.unidade || "",
-          unidadesComando: data.unidadesComando || [],
-          unidadesInativas: data.unidadesInativas || [],
-          turmasInativas: data.turmasInativas || [],
-          turmas: data.turmas || "",
-          disciplinas: data.disciplinas || [],
-          series: data.series || "",
-          status: data.status || "Ativo",
-          loginBloqueado: data.loginBloqueado === true,
-          criadoEm: data.criadoEm,
-          criadoEmMs: dataParaMs(data.criadoEm),
-        });
-      });
-
-      setUsers(lista);
-    } catch (err) {
-      console.error("Erro ao buscar usuários:", err);
+      const cursor = metadadosCacheRef.current.lastDocumentId;
+      const consulta = query(
+        collection(db, "users"),
+        orderBy(documentId()),
+        ...(cursor ? [startAfter(cursor)] : []),
+        limit(USUARIOS_POR_PAGINA)
+      );
+      const pagina = await getDocs(consulta);
+      const porId = new Map(usuariosRef.current.map((usuario) => [usuario.id, usuario]));
+      pagina.docs.forEach((documento) => porId.set(documento.id, mapearUsuario(documento)));
+      const lista = [...porId.values()];
+      atualizarUsuarios(lista);
+      const ultimoId = pagina.docs[pagina.docs.length - 1]?.id || cursor || null;
+      metadadosCacheRef.current = {
+        ...metadadosCacheRef.current,
+        lastDocumentId: ultimoId,
+        hasMore: pagina.size === USUARIOS_POR_PAGINA,
+      };
+      setTemMaisUsuarios(metadadosCacheRef.current.hasMore);
+      setUsersScope(`${currentUser.uid}:${chaveCacheUsers}`);
+      await saveCachedData(currentUser.uid, chaveCacheUsers, lista, metadadosCacheRef.current);
+      setErroUsuarios("");
+    } catch (error) {
+      console.error("Erro ao buscar a próxima página de usuários:", error);
+      setErroUsuarios("Não foi possível carregar mais usuários.");
     } finally {
       setCarregando(false);
+      setCarregandoMaisUsuarios(false);
     }
   }
 
   useEffect(() => {
-    carregarUsers();
-  }, []);
+    if (!currentUser?.uid) { setUsers([]); setCarregando(false); return undefined; }
+    let active = true;
+    let stopIndex = () => {};
+    setCarregando(true);
+    usuariosRef.current = [];
+    metadadosCacheRef.current = {};
+    setTemMaisUsuarios(true);
+    async function iniciar() {
+      try {
+        const record = await getCachedData(currentUser.uid, chaveCacheUsers);
+        if (!active) return;
+        if (record) {
+          atualizarUsuarios(record.data);
+          metadadosCacheRef.current = record.metadata || {};
+          setTemMaisUsuarios(record.metadata?.hasMore !== false);
+          setUsersScope(`${currentUser.uid}:${chaveCacheUsers}`);
+          setCarregando(false);
+        }
+        let index;
+        try {
+          index = await getDoc(doc(db, "_sync_indexes", "users"));
+        } catch (error) {
+          console.error("Não foi possível consultar o índice de usuários:", error);
+          if (!record) throw error;
+          return;
+        }
+        if (record) {
+          if (index.exists() && Number(index.data().revision || 0) > Number(record.metadata?.revision || 0)) {
+            await sincronizarUsuarios(Number(index.data().revision), index.data().updatedAt);
+          }
+        } else {
+          metadadosCacheRef.current = {
+            revision: Number(index.data()?.revision || 0),
+            databaseUpdatedAt: index.data()?.updatedAt || null,
+          };
+          await carregarMaisUsuarios();
+        }
+        if (!active) return;
+        stopIndex = onSnapshot(doc(db, "_sync_indexes", "users"), (snapshot) => {
+          if (active && snapshot.exists() && Number(snapshot.data().revision || 0) > Number(metadadosCacheRef.current.revision || 0)) {
+            sincronizarUsuarios(Number(snapshot.data().revision), snapshot.data().updatedAt).catch((error) => {
+              console.error("Erro ao sincronizar alterações de usuários:", error);
+              if (active) setErroUsuarios("Não foi possível atualizar a lista de usuários.");
+            });
+          }
+        }, (error) => console.error("Erro ao observar o índice de usuários:", error));
+      } catch (error) {
+        console.error("Erro ao inicializar usuários:", error);
+        if (active) {
+          setErroUsuarios("Não foi possível carregar os usuários.");
+          setCarregando(false);
+        }
+      }
+    }
+    iniciar();
+    return () => { active = false; stopIndex(); };
+  }, [currentUser?.uid, chaveCacheUsers]);
+
+  useEffect(() => {
+    const sentinela = sentinelaUsuariosRef.current;
+    if (!sentinela || typeof IntersectionObserver === "undefined") return undefined;
+    const observer = new IntersectionObserver(([entry]) => {
+      const existeFiltro = busca.trim() || filtroCargo !== "todos" || filtroUnidade.length || filtroStatus !== "todos" || filtroRegional.length;
+      if (entry.isIntersecting && !existeFiltro && !erroUsuarios) carregarMaisUsuarios();
+    }, { rootMargin: "240px" });
+    observer.observe(sentinela);
+    return () => observer.disconnect();
+  }, [busca, carregando, carregandoMaisUsuarios, erroUsuarios, filtroCargo, filtroRegional, filtroStatus, filtroUnidade, temMaisUsuarios, users.length]);
+
+  const usersAtivos = usersScope === `${currentUser?.uid}:${chaveCacheUsers}` ? users : [];
 
   const regionaisDisponiveis = useMemo(() => {
-    return users
+    return usersAtivos
       .filter((u) => u.cargos.includes("regional"))
       .map((u) => ({ id: u.id, nome: u.nome, unidades: u.unidadesComando || [] }))
       .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-  }, [users]);
+  }, [usersAtivos]);
 
   const cargosDisponiveis = useMemo(() => {
-    return [...new Set(users.filter((u) => !u.cargos.includes("admin")).flatMap((u) => u.cargos || []))].sort(
+    return [...new Set(usersAtivos.filter((u) => !u.cargos.includes("admin")).flatMap((u) => u.cargos || []))].sort(
       (a, b) => a.localeCompare(b, "pt-BR")
     );
-  }, [users]);
+  }, [usersAtivos]);
 
   const usersVisiveis = useMemo(() => {
-    return users.filter((u) => {
-      if (u.cargos.includes("admin")) return false;
+    return usersAtivos.filter((u) => {
       if (currentUser && u.id === currentUser.uid) return false;
 
       if (ehDirecao || ehRegional) {
@@ -228,7 +360,7 @@ export default function AdminUsers({
 
       return true;
     });
-  }, [users, ehRegional, ehDirecao, unidadesEscopo, currentUser]);
+  }, [usersAtivos, ehRegional, ehDirecao, unidadesEscopo, currentUser]);
 
   const desbloquearAcesso = async (alvo) => {
     if (!isAdminOrNucleo && !ehDirecao) return;
@@ -242,36 +374,73 @@ export default function AdminUsers({
 
   const desbloquearLogin = async (alvo) => {
     try {
-      await httpsCallable(functions, "desbloquearLoginProfessor")({ uid: alvo.id });
-      setUsers((atuais) => atuais.map((item) => item.id === alvo.id ? { ...item, loginBloqueado: false } : item));
+      const idToken = await auth.currentUser?.getIdToken();
+      const resp = await fetch("/api/login-attempt", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
+        body: JSON.stringify({ action: "unlock", uid: alvo.id }),
+      });
+      const dados = await resp.json().catch(() => null);
+      if (!resp.ok || !dados?.success) throw new Error(dados?.message || "Falha ao desbloquear");
+      setUsers((atuais) => atuais.map((item) => item.id === alvo.id ? {
+        ...item,
+        loginBloqueado: false,
+        acessoBloqueado: false,
+        tentativasSenha: 0,
+      } : item));
     } catch (error) {
       console.error("Erro ao desbloquear login:", error);
       informarUsuario("Não foi possível desbloquear o login deste professor.", "Falha ao desbloquear");
     }
   };
 
+  const alterarBloqueioAcesso = async (alvo) => {
+    try {
+      const bloqueioAtivo = alvo.acessoBloqueado || alvo.loginBloqueado || Number(alvo.tentativasSenha || 0) >= 3;
+      const bloquear = !bloqueioAtivo;
+      const dadosAcesso = bloquear
+        ? { acessoBloqueado: true }
+        : { acessoBloqueado: false, tentativasSenha: 0, loginBloqueado: false };
+      await updateDoc(doc(db, "users", alvo.id), dadosAcesso);
+      setUsers((atuais) => atuais.map((item) => item.id === alvo.id ? {
+        ...item,
+        acessoBloqueado: bloquear,
+        loginBloqueado: bloquear ? item.loginBloqueado : false,
+        tentativasSenha: bloquear ? Number(item.tentativasSenha || 0) : 0,
+      } : item));
+    } catch (error) {
+      console.error("Erro ao alterar bloqueio de acesso:", error);
+      informarUsuario("Não foi possível alterar o acesso desta pessoa.", "Falha ao bloquear acesso");
+    }
+  };
+
   useEffect(() => {
-    if (!lembreteAberto) return;
+    if (!lembreteAberto || !currentUser?.uid) return undefined;
     let cancelado = false;
+    let recebeuSnapshot = false;
     setCarregandoPendentesEmail(true);
     setResultadoLembrete("");
-    (async () => {
-      try {
-        const snapshot = await getDocs(collection(db, "checks"));
-        if (cancelado) return;
-        const checks = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-        const professores = calcularProfessoresPendentesEmail(users, checks, calendarios);
-        setProfessoresPendentesEmail(professores);
-        setDestinatariosLembrete(professores.map((professor) => professor.id));
-        setResultadoLembrete("");
-      } catch (error) {
-        if (!cancelado) setResultadoLembrete(error?.message || "Não foi possível carregar as pendências.");
-      } finally {
-        if (!cancelado) setCarregandoPendentesEmail(false);
-      }
-    })();
-    return () => { cancelado = true; };
-  }, [lembreteAberto, users, calendarios]);
+    const chaveChecks = `checks:gestao:${perfilAtivo}`;
+    const atualizarPendencias = (checks) => {
+      if (cancelado) return;
+      const professores = calcularProfessoresPendentesEmail(usersAtivos, checks, calendarios);
+      setProfessoresPendentesEmail(professores);
+      setDestinatariosLembrete(professores.map((professor) => professor.id));
+      setCarregandoPendentesEmail(false);
+    };
+    const stop = subscribeCachedQuery(currentUser.uid, chaveChecks, collection(db, "checks"), (snapshot) => snapshot.docs.map((item) => ({ id: item.id, ...item.data() })), (checks) => { recebeuSnapshot = true; atualizarPendencias(checks); }, (error) => {
+      if (!cancelado) { setResultadoLembrete(error?.message || "Não foi possível carregar as pendências."); setCarregandoPendentesEmail(false); }
+    });
+    getCachedData(currentUser.uid, chaveChecks).then((record) => {
+      if (!cancelado && !recebeuSnapshot && record) atualizarPendencias(record.data);
+    }).catch((error) => {
+      if (!cancelado) { setResultadoLembrete(error?.message || "Não foi possível carregar as pendências."); setCarregandoPendentesEmail(false); }
+    });
+    return () => { cancelado = true; stop(); };
+  }, [lembreteAberto, usersAtivos, calendarios, currentUser?.uid, perfilAtivo]);
 
   function abrirRascunhoGmail() {
     const selecionados = professoresPendentesEmail.filter((professor) => destinatariosLembrete.includes(professor.id) && (!unidadesLembrete.length || professor.unidadesPendentes.some((unidade) => unidadesLembrete.includes(unidade))));
@@ -339,20 +508,13 @@ export default function AdminUsers({
       .sort((a, b) => b.criadoEmMs - a.criadoEmMs || a.nome.localeCompare(b.nome, "pt-BR"));
   }, [usersVisiveis, busca, filtroCargo, filtroUnidade, filtroStatus, filtroRegional, regionaisDisponiveis]);
 
-  useEffect(() => {
-    setPaginaAtual(1);
-  }, [busca, filtroCargo, filtroUnidade, filtroStatus, filtroRegional]);
+  const filtrosAtivos = Boolean(busca.trim() || filtroCargo !== "todos" || filtroUnidade.length || filtroStatus !== "todos" || filtroRegional.length);
 
   useEffect(() => {
     if (filtroUnidade.some((u) => !unidadesUnicas.includes(u))) {
       setFiltroUnidade((atual) => atual.filter((u) => unidadesUnicas.includes(u)));
     }
   }, [unidadesUnicas, filtroUnidade]);
-
-  const totalPaginas = Math.max(1, Math.ceil(usersFiltrados.length / POR_PAGINA));
-  const paginaSegura = Math.min(paginaAtual, totalPaginas);
-  const inicio = (paginaSegura - 1) * POR_PAGINA;
-  const usersPaginados = usersFiltrados.slice(inicio, inicio + POR_PAGINA);
 
   const totalInativos = usersVisiveis.filter((u) => obterStatus(u) === "Inativo").length;
   const totalAtivos = usersVisiveis.length - totalInativos;
@@ -429,7 +591,7 @@ export default function AdminUsers({
       );
       return true;
     } catch (error) {
-      console.error("Erro ao vincular unidade ou turma ao usuÃ¡rio:", error);
+      console.error("Erro ao vincular unidade ou turma ao usuário:", error);
       informarUsuario("Não foi possível salvar a unidade ou turma deste usuário.", "Não foi possível salvar");
       return false;
     }
@@ -490,7 +652,14 @@ export default function AdminUsers({
 
         <UsersList
           carregando={carregando} // Passando para exibir o Skeleton
-          users={usersPaginados}
+          users={usersFiltrados}
+          sentinelaRef={sentinelaUsuariosRef}
+          carregandoMais={carregandoMaisUsuarios}
+          temMais={temMaisUsuarios}
+          erroUsuarios={erroUsuarios}
+          onRetryLoadMore={() => { setErroUsuarios(""); carregarMaisUsuarios(true); }}
+          filtrosAtivos={filtrosAtivos}
+          onLoadMore={() => carregarMaisUsuarios(true)}
           totalFiltrado={usersFiltrados.length}
           totalGeral={usersVisiveis.length}
           ativos={totalAtivos}
@@ -503,18 +672,10 @@ export default function AdminUsers({
           onOpenSubjects={isAdminOrNucleo ? setModalMaterias : undefined}
           onDelete={setDeleteUser}
           onUnlock={isAdminOrNucleo || ehDirecao ? desbloquearAcesso : undefined}
-          onUnlockLogin={isAdminOrNucleo || ehDirecao ? desbloquearLogin : undefined}
+          onUnlockLogin={isAdminOrNucleo ? desbloquearLogin : undefined}
+          onToggleAccess={isAdminOrNucleo ? alterarBloqueioAcesso : undefined}
         />
 
-        {/* Paginação só aparece se não estiver carregando */}
-        {!carregando && (
-          <UsersPagination
-            paginaAtual={paginaSegura}
-            setPaginaAtual={setPaginaAtual}
-            totalPaginas={totalPaginas}
-            total={usersFiltrados.length}
-          />
-        )}
       </div>
 
       {modalStatus && (
@@ -557,10 +718,7 @@ export default function AdminUsers({
       {isCadastroOpen && (
         <CadastrarUsuario
           onClose={() => setIsCadastroOpen(false)}
-          onSuccess={() => {
-            setIsCadastroOpen(false);
-            carregarUsers();
-          }}
+          onSuccess={() => setIsCadastroOpen(false)}
           perfilAtivo={perfilAtivo}
           unidadesEscopo={unidadesEscopo}
         />

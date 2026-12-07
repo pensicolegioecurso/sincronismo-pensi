@@ -33,6 +33,7 @@ export default function UserCard({
   onDelete,
   onUnlock,
   onUnlockLogin,
+  onToggleAccess,
 }) {
   const unidades = (user.unidade || "").split(",").map((i) => i.trim()).filter(Boolean);
   const inativas = user.unidadesInativas || [];
@@ -40,6 +41,15 @@ export default function UserCard({
 
   const temAtiva = unidades.some((u) => !inativas.includes(u));
   const status = !inativas.length ? "Ativo" : temAtiva ? "Parcial" : "Inativo";
+  const bloqueadoPorTentativas = user.loginBloqueado === true || Number(user.tentativasSenha || 0) >= 3;
+  const acessoBloqueadoManualmente = user.acessoBloqueado === true;
+  const acessoBloqueado = acessoBloqueadoManualmente || bloqueadoPorTentativas;
+  const acaoBloqueio = acessoBloqueadoManualmente
+    ? onToggleAccess
+    : bloqueadoPorTentativas && onUnlockLogin ? onUnlockLogin : onToggleAccess;
+  const textoBloqueio = acessoBloqueadoManualmente
+    ? "Desbloquear acesso"
+    : bloqueadoPorTentativas ? "Desbloquear login" : "Bloquear acesso";
 
   const Icone = ICONE_CARGO[cargos[0]] || UserRound;
   const cargosTexto = cargos.map((c) => CARGOS[c]?.[0] || c).join(", ");
@@ -71,7 +81,7 @@ export default function UserCard({
             {cargosTexto} · {unidadesTexto}
           </p>
           <p className="truncate text-[10px] font-medium text-gray-400 mt-0.5">{user.email}</p>
-          {user.loginBloqueado && <p className="mt-1 text-[10px] font-bold text-rose-700">Login bloqueado por tentativas de senha</p>}
+          {acessoBloqueado && <p className="mt-1 text-[10px] font-bold text-rose-700">{acessoBloqueadoManualmente ? "Acesso bloqueado pela gestão" : "Login bloqueado após tentativas de senha"}</p>}
         </div>
 
         {/* Status Mobile */}
@@ -81,7 +91,8 @@ export default function UserCard({
 
         {/* Ações */}
         <div className="flex items-center gap-1.5 max-sm:w-full max-sm:justify-end max-sm:border-t max-sm:border-black/5 max-sm:pt-3">
-          {!ehDirecao && (
+          {acaoBloqueio && <button type="button" onClick={acaoBloqueio} title={textoBloqueio} aria-label={textoBloqueio} className={`${acao} !w-auto gap-1 px-3 text-[10px] font-bold ${acessoBloqueado ? "text-emerald-700" : "text-rose-700"}`}>{textoBloqueio}</button>}
+          {!ehDirecao && onOpenStatus && (
             <button type="button" onClick={onOpenStatus} title="Acessos" aria-label="Acessos" className={acao}>
               <SlidersHorizontal size={14} />
             </button>
@@ -90,7 +101,6 @@ export default function UserCard({
           {cargos.includes("professor") && (
             <>
               {(user.unidadesInativas || []).length > 0 && onUnlock && <button type="button" onClick={onUnlock} title="Desbloquear acesso" aria-label="Desbloquear acesso" className={`${acao} !w-auto gap-1 px-3 text-[10px] font-bold text-emerald-700`}>Desbloquear</button>}
-              {user.loginBloqueado && onUnlockLogin && <button type="button" onClick={onUnlockLogin} title="Desbloquear login após tentativas de senha" aria-label="Desbloquear login" className={`${acao} !w-auto gap-1 px-3 text-[10px] font-bold text-rose-700`}>Desbloquear login</button>}
               {onOpenSubjects && <button type="button" onClick={onOpenSubjects} title="Editar matérias" aria-label="Editar matérias" className={acao}><BookOpen size={14}/></button>}
               <button type="button" onClick={onOpenProfile} title="Perfil" aria-label="Perfil" className={acao}><Eye size={14} /></button>
             </>

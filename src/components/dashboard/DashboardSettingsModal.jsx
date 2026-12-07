@@ -4,6 +4,78 @@ import { doc, updateDoc } from "firebase/firestore";
 import { Check, Settings, X } from "lucide-react";
 import { db } from "../../services/firebase";
 import { useBottomSheet } from "../../hooks/useBottomSheet";
+import { DISCIPLINAS_POR_ANO } from "../../utils/disciplinas";
+import { chaveTurma, parseTurmasPorUnidade } from "../../utils/turmas";
+
+function obterDisciplinas(perfil) {
+  const disciplinas = Array.isArray(perfil?.disciplinas)
+    ? perfil.disciplinas
+    : String(perfil?.disciplinas || "").split(",");
+
+  return disciplinas.map((valor) => {
+    const key = String(valor || "").trim();
+    if (!key) return null;
+    for (const [ano, catalogo] of Object.entries(DISCIPLINAS_POR_ANO)) {
+      if (catalogo[key]) return { key, ano, nome: catalogo[key].nome };
+    }
+    return null;
+  }).filter(Boolean);
+}
+
+function criarAtalhosDePerfil(perfil, incluirNomeDoPerfil) {
+  if (!perfil?.id) return [];
+  const disciplinas = obterDisciplinas(perfil);
+  if (!disciplinas.length) return [];
+
+  const prefixo = incluirNomeDoPerfil ? `${perfil.nome || "Professor"} · ` : "";
+  const turmasPorUnidade = parseTurmasPorUnidade(perfil.turmas || "");
+  const unidadesInativas = new Set(perfil.unidadesInativas || []);
+  const turmasInativas = new Set(perfil.turmasInativas || []);
+  const primeiroComponente = disciplinas[0];
+  const atalhos = [];
+
+  Object.entries(turmasPorUnidade).forEach(([unidade, turmas]) => {
+    if (unidadesInativas.has(unidade)) return;
+
+    atalhos.push({
+      id: `${perfil.id}:unidade:${unidade}`,
+      tipo: "unidade",
+      label: `${prefixo}${unidade}`,
+      key: primeiroComponente.key,
+      ano: primeiroComponente.ano,
+      unidade,
+      turma: "",
+    });
+
+    turmas.forEach((turma) => {
+      if (turmasInativas.has(chaveTurma(unidade, turma))) return;
+      atalhos.push({
+        id: `${perfil.id}:turma:${unidade}:${turma}`,
+        tipo: "turma",
+        label: `${prefixo}${turma} · ${unidade}`,
+        key: primeiroComponente.key,
+        ano: primeiroComponente.ano,
+        unidade,
+        turma,
+      });
+    });
+  });
+
+  disciplinas.forEach((disciplina) => {
+    const unidade = Object.keys(turmasPorUnidade).find((nome) => !unidadesInativas.has(nome)) || "";
+    atalhos.push({
+      id: `${perfil.id}:materia:${disciplina.key}`,
+      tipo: "materia",
+      label: `${prefixo}${disciplina.nome}`,
+      key: disciplina.key,
+      ano: disciplina.ano,
+      unidade,
+      turma: "",
+    });
+  });
+
+  return atalhos;
+}
 
 export default function DashboardSettingsModal({ user, navItems, roleKey = "professor", multipleRoles = false, onClose, onSave }) {
   const { closing, close } = useBottomSheet(onClose);
@@ -12,10 +84,22 @@ export default function DashboardSettingsModal({ user, navItems, roleKey = "prof
   const [itensNav, setItensNav] = useState(preferenciasDoPerfil || preferenciasLegadas || navItems.map((item) => item.key));
   const [atalhos, setAtalhos] = useState(user?.atalhosInicio || []);
   const [atalhosPessoa, setAtalhosPessoa] = useState(user?.atalhosPessoa || []);
+  const [atalhosEntidade, setAtalhosEntidade] = useState(user?.atalhosEntidade || []);
   const [saving, setSaving] = useState(false);
   const [erro, setErro] = useState("");
   const cargos = [...(user?.cargos || []), user?.cargo].filter(Boolean).map((cargo) => String(cargo).toLowerCase());
   const isManager = cargos.some((cargo) => ["admin", "administrador", "nucleo", "regional", "diretor", "direcao", "coordenador"].includes(cargo));
+  const perfisParaAtalhos = roleKey === "professor"
+    ? [{ ...user, id: user?.uid }]
+    : ["admin", "administrador", "nucleo", "regional"].includes(roleKey)
+      ? atalhosPessoa
+      : [];
+  const opcoesAtalhosEntidade = [
+    ...new Map([
+      ...perfisParaAtalhos.flatMap((perfil) => criarAtalhosDePerfil(perfil, roleKey !== "professor")),
+      ...atalhosEntidade,
+    ].map((atalho) => [atalho.id, atalho])).values(),
+  ];
   const acoesInicio = [
     { id: "feed", label: "Abrir o feed" },
     { id: "directs", label: "Meus directs" },
@@ -35,8 +119,8 @@ export default function DashboardSettingsModal({ user, navItems, roleKey = "prof
         ...(user.navbarItensPorCargo || {}),
         [roleKey]: itensNav,
       };
-      await updateDoc(doc(db, "users", user.uid), { navbarItensPorCargo, atalhosInicio: atalhos, atalhosPessoa });
-      onSave({ navbarItens: itensNav, navbarItensPorCargo, atalhosInicio: atalhos, atalhosPessoa });
+      await updateDoc(doc(db, "users", user.uid), { navbarItensPorCargo, atalhosInicio: atalhos, atalhosPessoa, atalhosEntidade });
+      onSave({ navbarItens: itensNav, navbarItensPorCargo, atalhosInicio: atalhos, atalhosPessoa, atalhosEntidade });
       close();
     } catch (error) {
       console.error("Erro ao salvar atalhos:", error);
@@ -79,6 +163,23 @@ export default function DashboardSettingsModal({ user, navItems, roleKey = "prof
                   <label key={pessoa.id} className="flex cursor-pointer items-center gap-2 rounded-xl border border-gray-200 p-3 text-sm font-bold">
                     <input type="checkbox" checked={atalhosPessoa.some((item) => item.id === pessoa.id)} onChange={() => setAtalhosPessoa((items) => items.some((item) => item.id === pessoa.id) ? items.filter((item) => item.id !== pessoa.id) : [...items, pessoa])} className="accent-black" />
                     {pessoa.nome}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          {opcoesAtalhosEntidade.length > 0 && (
+            <fieldset>
+              <legend className="mb-2 text-xs font-black uppercase tracking-wide text-gray-500">Atalhos de unidades, turmas e matérias</legend>
+              <p className="mb-3 text-xs text-gray-500">
+                {roleKey === "professor" ? "Acesse diretamente os itens vinculados ao seu perfil." : "Salve um perfil de professor para incluir os itens vinculados a ele."}
+              </p>
+              <div className="max-h-60 space-y-2 overflow-y-auto">
+                {opcoesAtalhosEntidade.map((atalho) => (
+                  <label key={atalho.id} className={`flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-bold ${atalhosEntidade.some((item) => item.id === atalho.id) ? "border-amber-300 bg-amber-50" : "border-gray-200"}`}>
+                    <input type="checkbox" checked={atalhosEntidade.some((item) => item.id === atalho.id)} onChange={() => setAtalhosEntidade((items) => items.some((item) => item.id === atalho.id) ? items.filter((item) => item.id !== atalho.id) : [...items, atalho])} className="accent-black" />
+                    <span className="min-w-0 flex-1 truncate">{atalho.label}</span>
+                    <span className="shrink-0 text-[10px] font-semibold uppercase text-gray-400">{atalho.tipo}</span>
                   </label>
                 ))}
               </div>

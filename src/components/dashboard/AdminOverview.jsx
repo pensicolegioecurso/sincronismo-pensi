@@ -1,10 +1,14 @@
-import { useState, useEffect, useMemo } from "react";
-import { collection, getDocs } from "firebase/firestore";
+import { useState, useEffect, useMemo, useRef } from "react";
+import { collection, query, where } from "firebase/firestore";
 import { db } from "../../services/firebase";
+import { getCachedData } from "../../services/cache/cacheService";
+import { subscribeCachedQuery } from "../../services/cache/cacheSync";
 import { getRegionalDaUnidade } from "../../data/unidades";
-import { parseTurmasPorUnidade } from "../../utils/turmas";
+import { extrairSerieTurma, normalizarTurma, parseTurmasPorUnidade } from "../../utils/turmas";
+import { obterTurmasAtivas } from "../../utils/turmasAtivas";
+import { calcularResumoPorTurma } from "../../utils/classDaySummary";
 import { obterDataAtual, obterLimiteDePendencias } from "../../config/dataAtual";
-import { ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 
 
 import { ChatModal } from "../../features/chat/components/ChatModal";
@@ -154,10 +158,10 @@ function excecaoAbrangeUnidade(excecao, unidade) {
 }
 
 function excecaoAbrangeDia(excecao, dia) {
-  const inicio = excecao?.dataInicio;
-  const fim = excecao?.dataFim || excecao?.dataInicio;
+  const inicio = converterData(excecao?.dataInicio);
+  const fim = converterData(excecao?.dataFim) || inicio;
   if (!inicio || !fim) return false;
-  return dia >= inicio && dia <= fim;
+  return dia >= dataLocalString(inicio) && dia <= dataLocalString(fim);
 }
 
 // --- SKELETON COMPONENTS ---
@@ -219,7 +223,11 @@ export default function AdminOverview({
   onBack,
   onProfileOpen,
   onDirects,
+  solicitacoesVinculo,
   atalhosInicio = [],
+  atalhosPessoa = [],
+  atalhosEntidade = [],
+  onNavigate,
   onFamily,
   onDownloadPDF,
   reportRequestPending = false,
@@ -250,118 +258,130 @@ export default function AdminOverview({
   const [regionais, setRegionais] = useState([]);
   const [unidadesCadastradas, setUnidadesCadastradas] = useState([]);
   const [turmasCadastradas, setTurmasCadastradas] = useState([]);
+  const [secoesVisiveis, setSecoesVisiveis] = useState({ resumo: true, unidades: false, ranking: false });
+  const algumaSecaoVisivel = Object.values(secoesVisiveis).some(Boolean);
+  const precisaBaseCompleta = secoesVisiveis.resumo || secoesVisiveis.unidades;
+  const baseCarregadaRef = useRef(false);
+  const usuariosCarregadosRef = useRef(false);
 
-  const [carregando, setCarregando] = useState(true);
+  const [carregandoBase, setCarregandoBase] = useState(false);
+  const [carregandoChecks, setCarregandoChecks] = useState(false);
+  const carregando = carregandoBase || carregandoChecks;
   const [unidadeSelecionada, setUnidadeSelecionada] = useState(null);
   const [paginaAtual, setPaginaAtual] = useState(1);
 
   const ITENS_POR_PAGINA = 6;
 
-  const isDiretor = Boolean(unidadeFoco);
-  const isRegional = !isDiretor && Array.isArray(unidadesEscopo) && unidadesEscopo.length > 0;
+  const cargoNormalizado = normalizarTexto(cargoUsuario);
+  const unidadesEscopoNormalizadas = Array.isArray(unidadesEscopo) ? unidadesEscopo : [];
+  const isDiretor = ["diretor", "direcao", "coordenador"].includes(cargoNormalizado)
+    && unidadesEscopoNormalizadas.length <= 1
+    && Boolean(unidadeFoco);
+  const isRegional = !isDiretor && unidadesEscopoNormalizadas.length > 0;
 
   useEffect(() => {
+    if (!algumaSecaoVisivel) { setCarregandoBase(false); return undefined; }
+    if (!currentUser?.uid) { setCarregandoBase(false); return undefined; }
     let cancelado = false;
-
-    async function carregarColecao(nome) {
-      try {
-        return await getDocs(collection(db, nome));
-      } catch (erro) {
-        console.warn(`Erro ao carregar ${nome}:`, erro);
-        return null;
+    const escopoCache = JSON.stringify({ cargo: cargoUsuario || "", unidadeFoco: unidadeFoco || "", unidades: (unidadesEscopo || []).slice().sort() });
+    const esperados = precisaBaseCompleta ? ["users", "calendarios", "excecoes_calendario", "unidades_db", "turmas_escolares"] : ["users"];
+    const carregados = new Set();
+    const cancelar = [];
+    setCarregandoBase(true);
+    const concluir = (nome) => {
+      carregados.add(nome);
+      if (carregados.size === esperados.length) {
+        if (precisaBaseCompleta) baseCarregadaRef.current = true;
+        setCarregandoBase(false);
       }
+    };
+    const observar = (nome, converter, aplicar) => {
+      const chave = `overview:${escopoCache}:${nome}`;
+      let recebeuSnapshot = false;
+      const stop = subscribeCachedQuery(currentUser.uid, chave, collection(db, nome), converter, (lista) => {
+        recebeuSnapshot = true;
+        if (!cancelado) { aplicar(lista); concluir(nome); }
+      }, (error) => {
+        console.warn(`Erro ao sincronizar ${nome}:`, error);
+        if (!cancelado) concluir(nome);
+      });
+      cancelar.push(stop);
+      getCachedData(currentUser.uid, chave).then((record) => {
+        if (!cancelado && !recebeuSnapshot && record) { aplicar(record.data); concluir(nome); }
+      }).catch(() => {});
+    };
+    observar("users", (snap) => snap.docs.map((documento) => {
+      const data = documento.data();
+      return {
+        id: documento.id, uid: data.uid || documento.id, nome: data.nome || "",
+        email: normalizarTexto(data.email || ""), cargo: data.cargo || "", unidade: data.unidade || "",
+        criadoEm: converterData(data.criadoEm) || new Date(0), turmas: data.turmas || "",
+        disciplinas: data.disciplinas || [], unidadesInativas: data.unidadesInativas || [],
+        turmasInativas: data.turmasInativas || [], cargos: data.cargos || [], unidadesComando: data.unidadesComando || [],
+      };
+    }), (lista) => {
+      usuariosCarregadosRef.current = true;
+      setUsers(lista);
+      setRegionais(lista.filter((usuario) => (usuario.cargos || []).some((cargo) => normalizarTexto(cargo) === "regional")));
+    });
+    if (precisaBaseCompleta) {
+      observar("calendarios", (snap) => snap.docs.map((item) => ({ id: item.id, ...item.data() })), setCalendarios);
+      observar("excecoes_calendario", (snap) => snap.docs.map((item) => ({ id: item.id, ...item.data() })), setExcecoesCalendario);
+      observar("unidades_db", (snap) => snap.docs.map((item) => ({ id: item.id, nome: item.data().nome })).filter((item) => item.nome), setUnidadesCadastradas);
+      observar("turmas_escolares", (snap) => snap.docs.map((item) => {
+        const data = item.data();
+        return !data.unidade || !data.turma || data.ativo === false ? null : { id: item.id, unidade: data.unidade, turma: data.turma, serie: data.serie || "", turno: data.turno || "" };
+      }).filter(Boolean), setTurmasCadastradas);
     }
+    return () => { cancelado = true; cancelar.forEach((stop) => stop()); };
+  }, [algumaSecaoVisivel, precisaBaseCompleta, currentUser?.uid, cargoUsuario, unidadeFoco, JSON.stringify(unidadesEscopo || [])]);
 
-    async function carregar() {
-      try {
-        const [snapChecks, snapUsers, snapCalendarios, snapExcecoes, snapUnidades, snapTurmas] = await Promise.all([
-          carregarColecao("checks"),
-          carregarColecao("users"),
-          carregarColecao("calendarios"),
-          carregarColecao("excecoes_calendario"),
-          carregarColecao("unidades_db"),
-          carregarColecao("turmas_escolares"),
-        ]);
+  useEffect(() => {
+    if (!algumaSecaoVisivel || !currentUser?.uid) { setCarregandoChecks(false); return undefined; }
+    let cancelado = false;
+    let recebeuSnapshot = false;
+    let inicio;
+    let fim;
+    if (filtroPeriodo === "mes") {
+      inicio = dataLocalString(new Date(mesFiltro.getFullYear(), mesFiltro.getMonth(), 1));
+      fim = dataLocalString(new Date(mesFiltro.getFullYear(), mesFiltro.getMonth() + 1, 0));
+    } else if (filtroPeriodo === "anual") {
+      inicio = `${mesFiltro.getFullYear()}-01-01`;
+      fim = `${mesFiltro.getFullYear()}-12-31`;
+    } else if (dataInicioCustom && dataFimCustom) {
+      inicio = dataInicioCustom;
+      fim = dataFimCustom;
+    } else { setChecks([]); setCarregandoChecks(false); return undefined; }
 
-        if (cancelado) return;
-
-        const listaChecks = [];
-        snapChecks?.forEach((documento) => {
-          const data = documento.data();
-          listaChecks.push({
-            id: documento.id,
-            professorUid: data.professorUid || data.uid || "",
-            professorEmail: normalizarTexto(data.professorEmail || data.email || ""),
-            unidade: data.unidade || "",
-            dataReal: data.dataReal || "",
-            status: normalizarTexto(data.status),
-            tipo: normalizarTexto(data.tipo),
-            turma: data.turma || "",
-            serie: data.serie || "",
-            observacao: data.observacao || data.observacaoAula || data.descricao || data.comentario || "",
-            justificativa: data.justificativa || data.motivo || data.descricaoJustificativa || "",
-            motivo: data.motivo || "",
-            descricao: data.descricao || "",
-            comentario: data.comentario || "",
-            comentarios: data.comentarios || "",
-          });
-        });
-        setChecks(listaChecks);
-
-        const listaUsers = [];
-        snapUsers?.forEach((documento) => {
-          const data = documento.data();
-          listaUsers.push({
-            id: documento.id,
-            uid: data.uid || documento.id,
-            nome: data.nome || "",
-            email: normalizarTexto(data.email || ""),
-            cargo: data.cargo || "",
-            unidade: data.unidade || "",
-            criadoEm: converterData(data.criadoEm) || new Date(0),
-            turmas: data.turmas || "",
-            disciplinas: data.disciplinas || [],
-            unidadesInativas: data.unidadesInativas || [],
-            turmasInativas: data.turmasInativas || [],
-            cargos: data.cargos || [],
-            unidadesComando: data.unidadesComando || [],
-          });
-        });
-        setUsers(listaUsers);
-        setRegionais(listaUsers.filter((user) => (user.cargos || []).some((cargo) => normalizarTexto(cargo) === "regional")));
-
-        const listaCalendarios = [];
-        snapCalendarios?.forEach((documento) => listaCalendarios.push({ id: documento.id, ...documento.data() }));
-        setCalendarios(listaCalendarios);
-
-        const listaExcecoes = [];
-        snapExcecoes?.forEach((documento) => listaExcecoes.push({ id: documento.id, ...documento.data() }));
-        setExcecoesCalendario(listaExcecoes);
-
-        const listaUnidades = [];
-        snapUnidades?.forEach((documento) => {
-          const data = documento.data();
-          if (data.nome) listaUnidades.push({ id: documento.id, nome: data.nome });
-        });
-        setUnidadesCadastradas(listaUnidades);
-
-        const listaTurmas = [];
-        snapTurmas?.forEach((documento) => {
-          const data = documento.data();
-          if (!data.unidade || !data.turma || data.ativo === false) return;
-          listaTurmas.push({ id: documento.id, unidade: data.unidade, turma: data.turma, serie: data.serie || "", turno: data.turno || "" });
-        });
-        setTurmasCadastradas(listaTurmas);
-      } catch (erro) {
-        console.error("Erro ao carregar overview:", erro);
-      } finally {
-        if (!cancelado) setCarregando(false);
-      }
-    }
-
-    carregar();
-    return () => { cancelado = true; };
-  }, []);
+    const escopoCache = JSON.stringify({ cargo: cargoUsuario || "", unidadeFoco: unidadeFoco || "", unidades: (unidadesEscopo || []).slice().sort(), inicio, fim });
+    const chave = `overview:checks:${escopoCache}`;
+    const consulta = query(collection(db, "checks"), where("dataReal", ">=", inicio), where("dataReal", "<=", fim));
+    setCarregandoChecks(true);
+    const mapear = (snapshot) => snapshot.docs.map((documento) => {
+      const data = documento.data();
+      return {
+        id: documento.id, professorUid: data.professorUid || data.uid || "",
+        professorEmail: normalizarTexto(data.professorEmail || data.email || ""), unidade: data.unidade || "",
+        dataReal: data.dataReal || "", status: normalizarTexto(data.status), tipo: normalizarTexto(data.tipo),
+        decisaoJustificativa: normalizarTexto(data.decisaoJustificativa || ""),
+        turma: data.turma || "", serie: data.serie || "",
+        observacao: data.observacao || data.observacaoAula || data.descricao || data.comentario || "",
+        justificativa: data.justificativa || data.motivo || data.descricaoJustificativa || "",
+        motivo: data.motivo || "", descricao: data.descricao || "", comentario: data.comentario || "", comentarios: data.comentarios || "",
+      };
+    });
+    const stop = subscribeCachedQuery(currentUser.uid, chave, consulta, mapear, (lista) => {
+      recebeuSnapshot = true;
+      if (!cancelado) { setChecks(lista); setCarregandoChecks(false); }
+    }, (error) => {
+      console.error("Erro ao sincronizar Checks do período:", error);
+      if (!cancelado) { setChecks([]); setCarregandoChecks(false); }
+    }, { keepAlive: false });
+    getCachedData(currentUser.uid, chave).then((record) => {
+      if (!cancelado && !recebeuSnapshot && record) { setChecks(record.data); setCarregandoChecks(false); }
+    }).catch(() => {});
+    return () => { cancelado = true; stop(); };
+  }, [filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom, algumaSecaoVisivel, currentUser?.uid, cargoUsuario, unidadeFoco, JSON.stringify(unidadesEscopo || [])]);
 
   const dadosFiltrados = useMemo(() => {
     const vazio = { total: { concluidas: 0, pendentes: 0, justificadas: 0 }, porUnidade: [] };
@@ -437,7 +457,7 @@ export default function AdminOverview({
     });
 
     users.forEach((user) => {
-      const mapaTurmas = parseTurmasPorUnidade(user.turmas);
+      const mapaTurmas = obterTurmasAtivas(user);
       Object.entries(mapaTurmas || {}).forEach(([unidade, turmas]) => {
         if (!unidadeEstaVisivel(unidade)) return;
         garantirUnidade(unidade);
@@ -454,47 +474,24 @@ export default function AdminOverview({
       return checkEhConcluido(check) || checkEhJustificado(check) || checkEstaPendente(check);
     });
 
-    checksValidos.forEach((check) => {
-      const unidadeAtual = garantirUnidade(check.unidade);
-      if (!unidadeAtual) return;
-
-      const registroHistorico = {
-        id: check.id,
-        tipo: check.tipo || "aula",
-        status: checkEhJustificado(check) ? "justificado" : checkEstaPendente(check) ? "pendente" : "realizado",
-        unidade: check.unidade,
-        data: check.dataReal,
-        dataFormatada: formatarData(check.dataReal),
-        turma: check.turma || check.serie || "",
-        responsavel: "",
-        responsavelUid: check.professorUid,
-        observacao: check.observacao || "",
-        justificativa: check.justificativa || "",
-        motivo: check.motivo || "",
-        descricao: check.descricao || "",
-        comentario: check.comentario || "",
-        comentarios: check.comentarios || "",
-      };
-
-      if (checkEhJustificado(check)) { total.justificadas++; unidadeAtual.j++; }
-      else if (checkEhConcluido(check)) { total.concluidas++; unidadeAtual.c++; }
-      else if (checkEstaPendente(check)) { total.pendentes++; unidadeAtual.p++; }
-
-      unidadeAtual.historico.push(registroHistorico);
+    const datasCalendarios = new Set();
+    calendarios.forEach((calendario) => {
+      const inicio = converterData(calendario.inicio);
+      const fim = converterData(calendario.fim);
+      if (!inicio || !fim) return;
+      gerarDiasUteis(inicio, fim).forEach((dia) => datasCalendarios.add(dia));
     });
+    const diasUteisAno = [...datasCalendarios].sort();
 
-    const calendarioAtivo = calendarios[0];
-    let diasUteisAno = [];
-    if (calendarioAtivo?.inicio && calendarioAtivo?.fim) {
-      const inicio = converterData(calendarioAtivo.inicio);
-      const fim = converterData(calendarioAtivo.fim);
-      if (inicio && fim) diasUteisAno = gerarDiasUteis(inicio, fim);
+    function excecaoAbrangeTurma(excecao, unidade, turma) {
+      if (!excecaoAbrangeUnidade(excecao, unidade)) return false;
+      if (excecao.tipo === "todas") return true;
+      if (excecao.tipo === "serie") {
+        return normalizarTurma(excecao.serie) === normalizarTurma(extrairSerieTurma(turma) || turma);
+      }
+      if (excecao.tipo === "turma") return normalizarTurma(excecao.turma) === normalizarTurma(turma);
+      return false;
     }
-
-    const excecoes = [
-      ...(Array.isArray(calendarioAtivo?.excecoes) ? calendarioAtivo.excecoes : []),
-      ...excecoesCalendario.filter((excecao) => !excecao.calendarioId || !calendarioAtivo?.id || excecao.calendarioId === calendarioAtivo.id),
-    ];
 
     let professoresVisiveis = users.filter((user) => (user.disciplinas || []).length > 0);
 
@@ -512,48 +509,74 @@ export default function AdminOverview({
     }
 
     professoresVisiveis.forEach((professor) => {
-      const dataCadastro = obterDataInicioCadastro(professor);
-      const unidadesProfessor = new Set([
-        ...obterUnidadesDoCampo(professor.unidade),
-        ...Object.keys(parseTurmasPorUnidade(professor.turmas) || {}),
-      ]);
-      const unidadesInativas = new Set((professor.unidadesInativas || []).map(normalizarTexto));
+      const turmasAtivas = obterTurmasAtivas(professor);
+      const turmasVisiveis = Object.fromEntries(
+        Object.entries(turmasAtivas).filter(([unidade]) => unidadeEstaVisivel(unidade))
+      );
+      if (!Object.values(turmasVisiveis).some((turmas) => turmas.length > 0)) return;
 
-      unidadesProfessor.forEach((unidade) => {
-        if (!unidadeEstaVisivel(unidade) || unidadesInativas.has(normalizarTexto(unidade))) return;
-        const unidadeAtual = garantirUnidade(unidade);
-        if (!unidadeAtual) return;
+      const checksProfessor = checksValidos.filter((check) => {
+        if (check.professorUid) return check.professorUid === professor.uid;
+        return Boolean(check.professorEmail && check.professorEmail === normalizarTexto(professor.email));
+      });
 
-        const checksProfessorUnidade = checksValidos.filter((check) => {
-          if (!mesmaUnidade(check.unidade, unidade)) return false;
-          if (check.professorUid) return check.professorUid === professor.uid;
-          return check.professorEmail && check.professorEmail === professor.email;
-        });
-
-        const diasComRegistro = new Set(checksProfessorUnidade.map((check) => check.dataReal));
-
-        diasUteisAno.forEach((dia) => {
-          if (dia < dataCadastro || dia > limitePendencias || !periodoInclui(dia) || diasComRegistro.has(dia)) return;
-          const estaEmExcecao = excecoes.some((excecao) => excecaoAbrangeDia(excecao, dia) && excecaoAbrangeUnidade(excecao, unidade));
-          if (estaEmExcecao) return;
-
-          total.pendentes++;
-          unidadeAtual.p++;
-          unidadeAtual.historico.push({
-            id: `pendente-${professor.uid}-${normalizarTexto(unidade)}-${dia}`,
-            tipo: "aula",
-            status: "pendente",
-            unidade,
-            data: dia,
-            dataFormatada: formatarData(dia),
-            turma: "",
-            responsavel: professor.nome || "",
-            responsavelUid: professor.uid,
-            observacao: "",
-            justificativa: "",
-            motivo: "",
-            descricao: "",
+      const resumoProfessor = calcularResumoPorTurma({
+        turmasPorUnidade: turmasVisiveis,
+        checks: checksProfessor,
+        dias: diasUteisAno,
+        dataCadastro: obterDataInicioCadastro(professor),
+        hoje: hojeString,
+        limitePendencias,
+        pertenceAoPeriodo: (data) => periodoInclui(dataLocalString(data)),
+        isDiaLetivo: (data, turma, _serie, unidade) => {
+          const dia = dataLocalString(data);
+          return !calendarios.some((calendario) => {
+            const inicio = converterData(calendario.inicio);
+            const fim = converterData(calendario.fim);
+            if (!inicio || !fim || dia < dataLocalString(inicio) || dia > dataLocalString(fim)) return false;
+            const excecoesDoCalendario = [
+              ...(Array.isArray(calendario.excecoes) ? calendario.excecoes : []),
+              ...excecoesCalendario.filter((excecao) => !excecao.calendarioId || excecao.calendarioId === calendario.id),
+            ];
+            return excecoesDoCalendario.some((excecao) =>
+              excecaoAbrangeDia(excecao, dia) && excecaoAbrangeTurma(excecao, unidade, turma)
+            );
           });
+        },
+      });
+
+      total.concluidas += resumoProfessor.total.concluidas;
+      total.pendentes += resumoProfessor.total.pendentes;
+      total.justificadas += resumoProfessor.total.justificadas;
+
+      resumoProfessor.porUnidade.forEach((resumoUnidade) => {
+        const unidadeAtual = garantirUnidade(resumoUnidade.unidade);
+        if (!unidadeAtual) return;
+        unidadeAtual.c += resumoUnidade.c;
+        unidadeAtual.p += resumoUnidade.p;
+        unidadeAtual.j += resumoUnidade.j;
+      });
+
+      resumoProfessor.slots.forEach((slot) => {
+        const unidadeAtual = garantirUnidade(slot.unidade);
+        if (!unidadeAtual) return;
+        const check = slot.check || {};
+        unidadeAtual.historico.push({
+          id: check.id || `pendente-${professor.uid}-${normalizarTexto(slot.unidade)}-${normalizarTurma(slot.turma)}-${slot.dia}`,
+          tipo: check.tipo || "aula",
+          status: slot.status === "justificadas" ? "justificado" : slot.status === "concluidas" ? "realizado" : "pendente",
+          unidade: slot.unidade,
+          data: slot.dia,
+          dataFormatada: formatarData(slot.dia),
+          turma: slot.turma,
+          responsavel: professor.nome || "",
+          responsavelUid: professor.uid,
+          observacao: check.observacao || "",
+          justificativa: check.justificativa || "",
+          motivo: check.motivo || "",
+          descricao: check.descricao || "",
+          comentario: check.comentario || "",
+          comentarios: check.comentarios || "",
         });
       });
     });
@@ -659,6 +682,7 @@ export default function AdminOverview({
     setUnidadeSelecionada(unidade);
   };
   const percentualConcluidas = totalGeral > 0 ? Math.round((dadosFiltrados.total.concluidas / totalGeral) * 100) : 0;
+  const alternarSecao = (secao) => setSecoesVisiveis((atual) => ({ ...atual, [secao]: !atual[secao] }));
   const totalPaginas = Math.ceil(unidadesBuscadas.length / ITENS_POR_PAGINA);
 
   const unidadesPaginadas = useMemo(() => {
@@ -686,6 +710,7 @@ export default function AdminOverview({
             onReports={() => setMostrarRelatorios(true)}
             onChat={chat.abrir}
             onDirects={onDirects}
+            solicitacoesVinculo={solicitacoesVinculo}
             chatAberto={chat.aberto}
             busca={busca} setBusca={setBusca}
             filtroPeriodo={filtroPeriodo} setFiltroPeriodo={setFiltroPeriodo}
@@ -699,13 +724,6 @@ export default function AdminOverview({
           />
 
           <div className="px-4 sm:px-6 mt-6">
-            {carregando ? (
-              <div className="mt-8 space-y-10">
-                <SkeletonSummary />
-                <SkeletonUnits />
-              </div>
-            ) : (
-              <>
                 {/* SAUDAÇÃO */}
                 <div className="mb-8 flex flex-col gap-1 px-1 mt-10">
                   <h2 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight flex flex-wrap items-center gap-2">
@@ -725,6 +743,9 @@ export default function AdminOverview({
                   percentualConcluidas={percentualConcluidas}
                   total={dadosFiltrados.total}
                   onClick={isDiretor ? abrirUnidadeDoResumo : undefined}
+                  visivel={secoesVisiveis.resumo}
+                  onAlternarVisibilidade={() => alternarSecao("resumo")}
+                  carregando={carregando}
                 />
 
                 {atalhosInicio.some((atalho) => ["relatorio-excel", "relatorio-pdf"].includes(atalho)) && (
@@ -734,11 +755,21 @@ export default function AdminOverview({
                   </div>
                 )}
 
+                {(atalhosPessoa.length > 0 || atalhosEntidade.length > 0) && (
+                  <div className="my-4 flex flex-wrap gap-2" aria-label="Atalhos">
+                    {atalhosPessoa.map((pessoa) => <button key={pessoa.id} type="button" onClick={() => onProfileOpen?.(pessoa)} className="rounded-full border border-gray-200 bg-white px-4 py-2 text-xs font-bold text-gray-700 shadow-sm transition hover:border-amber-300 hover:bg-amber-50">Perfil: {pessoa.nome}</button>)}
+                    {atalhosEntidade.map((atalho) => <button key={atalho.id} type="button" onClick={() => onNavigate?.(atalho)} className="rounded-full border border-gray-200 bg-white px-4 py-2 text-xs font-bold text-gray-700 shadow-sm transition hover:border-amber-300 hover:bg-amber-50">{atalho.label}</button>)}
+                  </div>
+                )}
+
                 {!isDiretor && (
                   <OverviewUnits
                     isDiretor={false}
                     porUnidade={unidadesPaginadas}
                     onOpenUnit={setUnidadeSelecionada}
+                    visivel={secoesVisiveis.unidades}
+                    onAlternarVisibilidade={() => alternarSecao("unidades")}
+                    carregando={carregando}
                   />
                 )}
 
@@ -769,9 +800,10 @@ export default function AdminOverview({
                 <OverviewTeacherRanking
                   professores={rankingProfessores}
                   unidades={dadosFiltrados.porUnidade.map((unidade) => unidade.nome)}
+                  visivel={secoesVisiveis.ranking}
+                  onAlternarVisibilidade={() => alternarSecao("ranking")}
+                  carregando={carregando}
                 />
-              </>
-            )}
           </div>
         </div>
 

@@ -24,7 +24,7 @@ export default function HowItWorks() {
           </p>
 
           <button
-            onClick={() => document.getElementById("acesso-rapido")?.scrollIntoView({ behavior: "smooth" })}
+            onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
             className="border border-white/30 text-white px-5 py-2.5 rounded-full text-xs font-bold flex items-center gap-2 hover:bg-white hover:text-black transition-colors w-fit"
           >
             Acessar painel <ArrowRight size={14} />

@@ -1,6 +1,6 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { DISCIPLINAS_POR_ANO } from "../../utils/disciplinas";
-import { collection, onSnapshot } from "firebase/firestore";
+import { collection, getDocs } from "firebase/firestore";
 import { db } from "../../services/firebase";
 import { useMaterias } from "../../hooks/useMaterias";
 import SubjectCard from "../SubjectCard";
@@ -14,17 +14,37 @@ export default function QuickAccess({ onNavigate }) {
   const [isMobile, setIsMobile] = useState(false);
   const [sincronismos, setSincronismos] = useState([]);
   const [erroSincronismos, setErroSincronismos] = useState(false);
-  const { materias } = useMaterias();
+  const [visivel, setVisivel] = useState(false);
+  const secaoRef = useRef(null);
+  const { materias } = useMaterias({ enabled: visivel });
 
   useEffect(() => {
-    return onSnapshot(collection(db, "sincronismos"), (snapshot) => {
+    const elemento = secaoRef.current;
+    if (!elemento || visivel) return undefined;
+    const observer = new IntersectionObserver(([entrada]) => {
+      if (entrada.isIntersecting) {
+        setVisivel(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: "200px" });
+    observer.observe(elemento);
+    return () => observer.disconnect();
+  }, [visivel]);
+
+  useEffect(() => {
+    if (!visivel) return undefined;
+    let ativo = true;
+    getDocs(collection(db, "sincronismos")).then((snapshot) => {
+      if (!ativo) return;
       setErroSincronismos(false);
       setSincronismos(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })).filter((item) => item.ativo !== false));
-    }, (error) => {
+    }).catch((error) => {
+      if (!ativo) return;
       console.error("Erro ao carregar sincronismos:", error);
       setErroSincronismos(true);
     });
-  }, []);
+    return () => { ativo = false; };
+  }, [visivel]);
 
   const anos = useMemo(
     () => [...new Set(sincronismos.map((item) => String(item.ano || "").trim()).filter(Boolean))]
@@ -67,7 +87,7 @@ export default function QuickAccess({ onNavigate }) {
   }, [disciplinas, paginaAtual, itensPorPagina]);
 
   return (
-    <section id="acesso-rapido" className="py-14 sm:py-20 px-4 max-w-[930px] mx-auto mt-[-90px]">
+    <section ref={secaoRef} id="acesso-rapido" className="py-14 sm:py-20 px-4 max-w-[930px] mx-auto mt-[-90px]">
       {/* Cabeçalho */}
       <div className="flex flex-col md:flex-row-reverse justify-between items-end mb-8 sm:mb-10 gap-4 sm:gap-5">
         <div className="text-right">

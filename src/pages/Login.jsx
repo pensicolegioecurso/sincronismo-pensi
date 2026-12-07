@@ -8,8 +8,12 @@ import {
   signInWithEmailAndPassword,
   linkWithCredential,
   EmailAuthProvider,
+  setPersistence,
+  browserLocalPersistence,
+  browserSessionPersistence,
 } from "firebase/auth";
-import { auth } from "../services/firebase";
+import { auth, db } from "../services/firebase";
+import { doc, getDoc } from "firebase/firestore";
 import { Mail, Lock, Eye, EyeOff, LogIn, ArrowRight, Link2, Loader2 } from "lucide-react";
 
 import LoginBackButton from "../components/auth/AuthBackButton";
@@ -19,6 +23,8 @@ import LoginError from "../components/auth/AuthError";
 import LoginFormField from "../components/auth/AuthFormField";
 import LoginGoogleButton from "../components/auth/AuthGoogleButton";
 import LoginDivider from "../components/auth/AuthDivider";
+import TurnstileChallenge from "../components/auth/TurnstileChallenge";
+import { validarTurnstile } from "../services/turnstile";
 
 const DOMINIO_PERMITIDO = import.meta.env.VITE_DOMINIO_PERMITIDO || "@pensi.com.br";
 
@@ -36,11 +42,15 @@ export default function Login({ onNavigate }) {
   const [erro, setErro] = useState("");
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [manterConectado, setManterConectado] = useState(true);
 
   const [vinculoPendente, setVinculoPendente] = useState(null);
   const [senhaVinculo, setSenhaVinculo] = useState("");
   const [mostrarSenhaVinculo, setMostrarSenhaVinculo] = useState(false);
   const [vinculando, setVinculando] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const renovarTurnstile = () => { setTurnstileToken(""); setTurnstileResetKey((key) => key + 1); };
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -49,12 +59,19 @@ export default function Login({ onNavigate }) {
       setErro("Por favor, preencha todos os campos.");
       return;
     }
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     setLoading(true);
     try {
-      const res = await login(email, senha);
-      if (!res.ok) setErro(res.message || "Não foi possível realizar o login.");
+      const res = await login(email, senha, turnstileToken, manterConectado);
+      if (!res.ok) {
+        setErro(res.message || "Não foi possível realizar o login.");
+        renovarTurnstile();
+      }
     } catch {
       setErro("Ocorreu um erro ao entrar. Tente novamente.");
+      renovarTurnstile();
     } finally {
       setLoading(false);
     }
@@ -68,16 +85,31 @@ export default function Login({ onNavigate }) {
     provider.setCustomParameters({ prompt: "select_account" });
 
     try {
+      await validarTurnstile(turnstileToken);
+      await setPersistence(auth, manterConectado ? browserLocalPersistence : browserSessionPersistence);
       const result = await signInWithPopup(auth, provider);
       const firebaseUser = result.user;
       if (!emailPertenceAoDominio(firebaseUser.email)) {
         await signOut(auth);
         setErro(`Acesso negado. Use um e-mail ${DOMINIO_PERMITIDO}.`);
+        renovarTurnstile();
+        return;
+      }
+      const perfilSnap = await getDoc(doc(db, "users", firebaseUser.uid));
+      if (perfilSnap.exists() && (perfilSnap.data().acessoBloqueado === true || perfilSnap.data().loginBloqueado === true)) {
+        await signOut(auth);
+        setErro("Conta bloqueada. Para acessar novamente, solicite o desbloqueio ao Admin ou ao Núcleo.");
+        renovarTurnstile();
         return;
       }
     } catch (error) {
       console.error("Erro no login com Google:", error);
-      if (error.code === "auth/popup-closed-by-user") {
+      renovarTurnstile();
+      if (String(error.code || "").startsWith("turnstile/")) {
+        setErro(error.message);
+      } else if (error.code === "auth/user-disabled") {
+        setErro("Conta bloqueada. Para acessar novamente, solicite o desbloqueio ao Admin ou ao Núcleo.");
+      } else if (error.code === "auth/popup-closed-by-user") {
         setErro("Login cancelado. Tente novamente.");
       } else if (error.code === "auth/unauthorized-domain") {
         setErro("Domínio não autorizado. Configure o domínio no Console do Firebase.");
@@ -125,7 +157,15 @@ export default function Login({ onNavigate }) {
     setVinculando(true);
     try {
       const { email: emailVinc, credentialGoogle } = vinculoPendente;
+      await validarTurnstile(turnstileToken);
+      await setPersistence(auth, manterConectado ? browserLocalPersistence : browserSessionPersistence);
       const userCred = await signInWithEmailAndPassword(auth, emailVinc, senhaVinculo);
+      const perfilSnap = await getDoc(doc(db, "users", userCred.user.uid));
+      if (perfilSnap.exists() && (perfilSnap.data().acessoBloqueado === true || perfilSnap.data().loginBloqueado === true)) {
+        await signOut(auth);
+        setErro("Conta bloqueada. Para acessar novamente, solicite o desbloqueio ao Admin ou ao Núcleo.");
+        return;
+      }
       if (credentialGoogle) {
         await linkWithCredential(userCred.user, credentialGoogle);
       } else {
@@ -138,7 +178,11 @@ export default function Login({ onNavigate }) {
       setSenhaVinculo("");
     } catch (err) {
       console.error("Erro ao vincular:", err);
-      if (err.code === "auth/wrong-password" || err.code === "auth/invalid-credential") {
+      if (String(err.code || "").startsWith("turnstile/")) {
+        setErro(err.message);
+      } else if (err.code === "auth/user-disabled") {
+        setErro("Conta bloqueada. Para acessar novamente, solicite o desbloqueio ao Admin ou ao Núcleo.");
+      } else if (err.code === "auth/wrong-password" || err.code === "auth/invalid-credential") {
         setErro("Senha incorreta. Tente novamente.");
       } else if (err.code === "auth/credential-already-in-use") {
         setErro("Esta conta do Google já está vinculada a outro usuário.");
@@ -149,6 +193,7 @@ export default function Login({ onNavigate }) {
         setErro("Não foi possível vincular. Tente novamente.");
       }
     } finally {
+      renovarTurnstile();
       setVinculando(false);
     }
   };
@@ -169,6 +214,20 @@ export default function Login({ onNavigate }) {
           {/* Coluna do Formulário com Divisória */}
           <div className="order-2 lg:order-1 flex flex-col justify-center w-full max-w-md mx-auto lg:max-w-none lg:border-r border-gray-100 lg:pr-12">
             <LoginError>{erro}</LoginError>
+            <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
+            <label htmlFor="manter-conectado" className="mb-5 flex cursor-pointer items-start gap-3 text-sm text-gray-700">
+              <input
+                id="manter-conectado"
+                type="checkbox"
+                checked={manterConectado}
+                onChange={(event) => setManterConectado(event.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-gray-300 accent-black"
+              />
+              <span>
+                <span className="block font-semibold text-gray-900">Manter-me conectado</span>
+                <span className="block text-xs text-gray-500">Desmarque em dispositivos compartilhados.</span>
+              </span>
+            </label>
 
             {vinculoPendente ? (
               <div className="space-y-5 animate-fade-in">

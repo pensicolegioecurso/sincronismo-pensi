@@ -12,6 +12,7 @@ export default function OverviewHeader({
   currentUser,
   onBack,
   onProfile,
+  solicitacoesVinculo,
   onChat, onDirects,
   onReports,
   chatAberto,
@@ -79,7 +80,7 @@ export default function OverviewHeader({
               className={`flex items-center justify-center w-10 h-10 rounded-full transition-all duration-300 ${
                 hasActiveFilters 
                   ? "bg-gray-900 text-white shadow-sm ring-2 ring-amber-300 ring-offset-2"
-                  : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                  : "bg-black text-white hover:bg-gray-800"
               }`}
             >
               <Filter size={18} />
@@ -182,51 +183,53 @@ export default function OverviewHeader({
         </div>
 
         {/* DIREITA: Chat, Relatórios e Avatar */}
-        <div className="hidden items-center gap-2 shrink-0 sm:flex">
-          {/* FORÇANDO O BOTÃO A SER UM BUTTON NATIVO E CHAMAR A FUNÇÃO */}
-          {onDirects && <button
-            type="button"
-            onClick={onDirects}
-            aria-label="Abrir meus directs"
-            title="Meus directs"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition hover:bg-gray-100 hover:text-gray-950"
-          >
-            <MessagesSquare size={18} />
-          </button>}
-          <button
-            onClick={onChat}
-            aria-label={chatAberto ? "Fechar chat" : "Abrir chat"}
-            title="Chat"
-            className={`relative flex h-9 w-9 items-center justify-center rounded-lg transition ${
-              chatAberto ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-100 hover:text-gray-950"
-            }`}
-          >
-            <MessageCircle size={18} />
-          </button>
-          
-          <button
-            type="button"
-            onClick={onReports}
-            aria-label="Abrir relatórios"
-            title="Relatórios"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition hover:bg-gray-100 hover:text-gray-950"
-          >
-            <FileSpreadsheet size={18} />
-          </button>
-          
-          <button type="button" onClick={onProfile} aria-label="Abrir meu perfil" title="Meu perfil" className="w-9 h-9 rounded-full border border-gray-200 bg-gray-100 text-gray-700 overflow-hidden flex items-center justify-center font-semibold text-sm transition hover:bg-gray-200">
-            {currentUser?.nome ? currentUser.nome.charAt(0).toUpperCase() : "U"}
-          </button>
-        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {solicitacoesVinculo}
+          <div className="hidden items-center gap-2 sm:flex">
+            {onDirects && <button
+              type="button"
+              onClick={onDirects}
+              aria-label="Abrir meus directs"
+              title="Meus directs"
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition hover:bg-gray-100 hover:text-gray-950"
+            >
+              <MessagesSquare size={18} />
+            </button>}
+            <button
+              onClick={onChat}
+              aria-label={chatAberto ? "Fechar chat" : "Abrir chat"}
+              title="Chat"
+              className={`relative flex h-9 w-9 items-center justify-center rounded-lg transition ${
+                chatAberto ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-100 hover:text-gray-950"
+              }`}
+            >
+              <MessageCircle size={18} />
+            </button>
 
-        <div className="relative sm:hidden">
-          <button type="button" onClick={() => setIsMenuOpen((open) => !open)} aria-label="Abrir menu" className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-100 text-gray-700"><Menu size={19} /></button>
-          {isMenuOpen && <div className="absolute right-0 top-12 z-50 w-52 rounded-2xl border border-gray-100 bg-white p-2 shadow-xl">
-            {onDirects && <button type="button" onClick={() => { setIsMenuOpen(false); onDirects(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold hover:bg-gray-50"><MessagesSquare size={17}/>Meus directs</button>}
-            <button type="button" onClick={() => { setIsMenuOpen(false); onChat?.(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold hover:bg-gray-50"><MessageCircle size={17}/>Chat</button>
-            <button type="button" onClick={() => { setIsMenuOpen(false); onReports?.(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold hover:bg-gray-50"><FileSpreadsheet size={17}/>Relatórios</button>
-            <button type="button" onClick={() => { setIsMenuOpen(false); onProfile?.(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold hover:bg-gray-50">Meu perfil</button>
-          </div>}
+            <button
+              type="button"
+              onClick={onReports}
+              aria-label="Abrir relatórios"
+              title="Relatórios"
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition hover:bg-gray-100 hover:text-gray-950"
+            >
+              <FileSpreadsheet size={18} />
+            </button>
+
+            <button type="button" onClick={onProfile} aria-label="Abrir meu perfil" title="Meu perfil" className="w-9 h-9 rounded-full bg-black text-white overflow-hidden flex items-center justify-center font-semibold text-sm transition hover:bg-gray-800">
+              {currentUser?.nome ? currentUser.nome.charAt(0).toUpperCase() : "U"}
+            </button>
+          </div>
+
+          <div className="relative sm:hidden">
+            <button type="button" onClick={() => setIsMenuOpen((open) => !open)} aria-label="Abrir menu" className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-100 text-gray-700"><Menu size={19} /></button>
+            {isMenuOpen && <div className="absolute right-0 top-12 z-50 w-52 rounded-2xl border border-gray-100 bg-white p-2 shadow-xl">
+              {onDirects && <button type="button" onClick={() => { setIsMenuOpen(false); onDirects(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold hover:bg-gray-50"><MessagesSquare size={17}/>Meus directs</button>}
+              <button type="button" onClick={() => { setIsMenuOpen(false); onChat?.(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold hover:bg-gray-50"><MessageCircle size={17}/>Chat</button>
+              <button type="button" onClick={() => { setIsMenuOpen(false); onReports?.(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold hover:bg-gray-50"><FileSpreadsheet size={17}/>Relatórios</button>
+              <button type="button" onClick={() => { setIsMenuOpen(false); onProfile?.(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold hover:bg-gray-50">Meu perfil</button>
+            </div>}
+          </div>
         </div>
 
       </div>

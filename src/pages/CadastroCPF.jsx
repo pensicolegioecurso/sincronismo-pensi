@@ -1,10 +1,18 @@
-
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "../hooks/useAuth";
 
 import {
   formatarCPF,
+  validarCPF,
 } from "../services/cpfService";
+import TurnstileChallenge from "../components/auth/TurnstileChallenge";
+import {
+  definirCooldownLocal,
+  limparFalhaLocal,
+  obterCooldownRestanteMs,
+  permitirAcaoLocal,
+  registrarFalhaLocal,
+} from "../utils/actionRateLimit";
 
 import {
   CreditCard,
@@ -14,12 +22,28 @@ import {
   AlertCircle,
 } from "lucide-react";
 
+const RATE_LIMIT_KEY = "cadastro-cpf-check";
+
 export default function CadastroCPF({ onNavigate }) {
   const { user, logout, vincularCPF } = useAuth();
 
   const [cpf, setCpf] = useState("");
   const [erro, setErro] = useState("");
   const [loading, setLoading] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [cooldownSegundos, setCooldownSegundos] = useState(() =>
+    Math.ceil(obterCooldownRestanteMs(RATE_LIMIT_KEY) / 1000)
+  );
+  const renovarTurnstile = () => { setTurnstileToken(""); setTurnstileResetKey((k) => k + 1); };
+
+  useEffect(() => {
+    if (cooldownSegundos <= 0) return undefined;
+    const timer = setInterval(() => {
+      setCooldownSegundos(Math.ceil(obterCooldownRestanteMs(RATE_LIMIT_KEY) / 1000));
+    }, 500);
+    return () => clearInterval(timer);
+  }, [cooldownSegundos]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -30,11 +54,47 @@ export default function CadastroCPF({ onNavigate }) {
       return;
     }
 
+    const restanteMs = obterCooldownRestanteMs(RATE_LIMIT_KEY);
+    if (restanteMs > 0) {
+      const segs = Math.ceil(restanteMs / 1000);
+      setCooldownSegundos(segs);
+      setErro(`Muitas tentativas. Aguarde ${segs}s antes de tentar novamente.`);
+      return;
+    }
+
+    if (!permitirAcaoLocal(RATE_LIMIT_KEY, 2500)) {
+      setErro("Aguarde alguns segundos antes de tentar novamente.");
+      return;
+    }
+
+    if (!validarCPF(cpf)) {
+      const esperaMs = registrarFalhaLocal(RATE_LIMIT_KEY, { baseMs: 2500, maxMs: 60000 });
+      setCooldownSegundos(Math.ceil(esperaMs / 1000));
+      setErro("O CPF informado é inválido.");
+      return;
+    }
+
+    if (!turnstileToken) {
+      setErro("Resolva a verificação de segurança antes de continuar.");
+      return;
+    }
+
     setLoading(true);
 
     try {
-      const resultado = await vincularCPF(cpf);
-      if (!resultado.ok) throw new Error(resultado.message || "Não foi possível vincular o CPF.");
+      const resultado = await vincularCPF(cpf, { turnstileToken });
+      if (!resultado.ok) {
+        if (resultado.retryAfterSeconds > 0) {
+          definirCooldownLocal(RATE_LIMIT_KEY, resultado.retryAfterSeconds * 1000);
+          setCooldownSegundos(resultado.retryAfterSeconds);
+        } else {
+          const esperaMs = registrarFalhaLocal(RATE_LIMIT_KEY, { baseMs: 3000, maxMs: 120000 });
+          setCooldownSegundos(Math.ceil(esperaMs / 1000));
+        }
+        throw new Error(resultado.message || "Não foi possível vincular o CPF.");
+      }
+      limparFalhaLocal(RATE_LIMIT_KEY);
+      setCooldownSegundos(0);
       onNavigate("home");
     } catch (error) {
       console.error("Erro ao vincular CPF:", error);
@@ -55,6 +115,7 @@ export default function CadastroCPF({ onNavigate }) {
           "Não foi possível vincular seu CPF. Tente novamente."
       );
     } finally {
+      renovarTurnstile();
       setLoading(false);
     }
   };
@@ -115,6 +176,8 @@ export default function CadastroCPF({ onNavigate }) {
             </div>
           </div>
 
+          <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
+
           {erro && (
             <div className="flex items-start gap-2 rounded-lg border-2 border-red-200 bg-red-50 p-3">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
@@ -126,7 +189,7 @@ export default function CadastroCPF({ onNavigate }) {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || cooldownSegundos > 0}
             className="flex w-full items-center justify-center gap-2 rounded-lg border-2 border-black bg-pensi-yellow px-5 py-3 text-sm font-black shadow-[3px_3px_0px_#000] transition-all hover:brightness-95 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none disabled:opacity-60"
           >
             {loading ? (
@@ -134,6 +197,8 @@ export default function CadastroCPF({ onNavigate }) {
                 <Loader2 className="h-4 w-4 animate-spin" />
                 Validando CPF...
               </>
+            ) : cooldownSegundos > 0 ? (
+              <>Aguarde {cooldownSegundos}s...</>
             ) : (
               <>
                 Confirmar CPF

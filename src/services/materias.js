@@ -3,7 +3,6 @@ import {
   deleteDoc,
   doc,
   getDocs,
-  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -24,12 +23,11 @@ export function baseMaterias() {
   return [...mapa.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
-export function assinarMaterias(onChange, onError) {
-  return onSnapshot(collection(db, "materias_db"), (snapshot) => {
-    const lista = snapshot.docs.filter((item) => item.id !== "__catalog__").map((item) => ({ key: item.id, ...item.data() })).filter((item) => item.ativa !== false);
-    const inicializado = snapshot.docs.some((item) => item.id === "__catalog__");
-    onChange(lista.length ? lista.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")) : inicializado ? [] : baseMaterias());
-  }, onError);
+export async function carregarMaterias() {
+  const snapshot = await getDocs(collection(db, "materias_db"));
+  const lista = snapshot.docs.filter((item) => item.id !== "__catalog__").map((item) => ({ key: item.id, ...item.data() })).filter((item) => item.ativa !== false);
+  const inicializado = snapshot.docs.some((item) => item.id === "__catalog__");
+  return lista.length ? lista.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")) : inicializado ? [] : baseMaterias();
 }
 
 export async function cadastrarMateria(nome) {

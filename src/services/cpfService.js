@@ -50,10 +50,129 @@ export function formatarCPF(valor) {
     .replace(/(\d{3})(\d{1,2})$/, "$1-$2");
 }
 
-function erroCPF(codigo, mensagem) {
+export function mascararCPF(valor) {
+  const cpf = normalizarCPF(valor);
+  if (cpf.length !== 11) return "***.***.***-**";
+  return `***.***.***-${cpf.slice(-2)}`;
+}
+
+function erroCPF(codigo, mensagem, extra = {}) {
   const error = new Error(mensagem);
   error.code = codigo;
+  Object.assign(error, extra);
   return error;
+}
+
+export async function verificarCPFPreCadastradoPublico({ cpf, turnstileToken }) {
+  const cpfLimpo = normalizarCPF(cpf);
+
+  if (!validarCPF(cpfLimpo)) {
+    throw erroCPF("cpf/invalido", "O CPF informado é inválido.");
+  }
+
+  if (!turnstileToken) {
+    throw erroCPF(
+      "turnstile/missing-token",
+      "Resolva a verificação de segurança antes de continuar."
+    );
+  }
+
+  let response;
+  try {
+    response = await fetch("/api/verify-cpf", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cpf: cpfLimpo, turnstileToken }),
+    });
+  } catch {
+    throw erroCPF(
+      "cpf/network-error",
+      "Não foi possível conectar ao servidor para validar o CPF. Tente novamente."
+    );
+  }
+
+  let result = null;
+  try {
+    result = await response.json();
+  } catch {
+    result = null;
+  }
+
+  if (!response.ok || result?.success !== true || !result?.verificationTicket) {
+    throw erroCPF(
+      result?.code || "cpf/nao-autorizado",
+      result?.message || "Não foi possível validar este CPF para cadastro.",
+      {
+        status: response.status,
+        retryAfterSeconds: Number(result?.retryAfterSeconds || 0) || 0,
+      }
+    );
+  }
+
+  return {
+    ok: true,
+    cpf: cpfLimpo,
+    verificationTicket: result.verificationTicket,
+    expiresAt: result.expiresAt,
+  };
+}
+
+export async function vincularCPFNoServidor({
+  cpf,
+  idToken,
+  verificationTicket,
+  turnstileToken,
+}) {
+  const cpfLimpo = normalizarCPF(cpf);
+
+  if (!validarCPF(cpfLimpo)) {
+    throw erroCPF("cpf/invalido", "O CPF informado é inválido.");
+  }
+
+  if (!idToken) {
+    throw erroCPF("auth/unauthenticated", "Sessão expirada. Entre novamente.");
+  }
+
+  let response;
+  try {
+    response = await fetch("/api/link-cpf", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        cpf: cpfLimpo,
+        verificationTicket: verificationTicket || undefined,
+        turnstileToken: turnstileToken || undefined,
+      }),
+    });
+  } catch {
+    throw erroCPF(
+      "cpf/network-error",
+      "Não foi possível conectar ao servidor para vincular o CPF."
+    );
+  }
+
+  let result = null;
+  try {
+    result = await response.json();
+  } catch {
+    result = null;
+  }
+
+  if (!response.ok || result?.success !== true) {
+    throw erroCPF(
+      result?.code || "cpf/link-failed",
+      result?.message || "Não foi possível vincular o CPF à sua conta.",
+      {
+        status: response.status,
+        retryAfterSeconds: Number(result?.retryAfterSeconds || 0) || 0,
+      }
+    );
+  }
+
+  return { ok: true, cpf: result.cpf || cpfLimpo, uid: result.uid };
 }
 
 // Verifica se o CPF está disponível.

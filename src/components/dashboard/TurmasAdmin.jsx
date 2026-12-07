@@ -18,6 +18,7 @@ import {
 } from "firebase/firestore";
 
 import { db } from "../../services/firebase";
+import { permitirAcaoLocal } from "../../utils/actionRateLimit";
 import { useTurmas } from "../../hooks/useTurmas";
 import { useUnidades } from "../../hooks/useUnidades";
 
@@ -603,12 +604,14 @@ export default function TurmasAdmin({
   const handleFileUpload = async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    if (file.size > 10 * 1024 * 1024 || !permitirAcaoLocal("import-school-classes", 3000)) { setCsvData([]); setCsvErros(["Aguarde antes de importar novamente e use um arquivo de até 10 MB."]); event.target.value = ""; return; }
     if (!/\.(xlsx|xls)$/i.test(file.name)) {
       setCsvData([]); setCsvIgnoradas([]); setCsvErros(["Envie uma planilha Excel .xlsx ou .xls."]); event.target.value = ""; return;
     }
     try {
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
       const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { header: 1, defval: "", raw: false });
+      if (rows.length > 5000) throw new Error("A planilha excede o limite de 5 mil linhas.");
       const canon = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
       const cabecalho = rows[0] || [];
       const temCabecalho = canon(cabecalho[0]).includes("unidade");

@@ -58,12 +58,6 @@ export default function Header({ onReports, onAdmin, onProfile }) {
             {!user ? (
               <>
                 <button
-                  onClick={() => scrollToSection("acesso-rapido")}
-                  className={linkClass}
-                >
-                  Sincronismos
-                </button>
-                <button
                   onClick={() => scrollToSection("faq")}
                   className={linkClass}
                 >
@@ -143,12 +137,6 @@ export default function Header({ onReports, onAdmin, onProfile }) {
       >
         {!user ? (
           <>
-            <button
-              onClick={() => scrollToSection("acesso-rapido")}
-              className="rounded-xl px-4 py-3 text-left text-base font-semibold text-gray-900 transition hover:bg-gray-50"
-            >
-              Sincronismos
-            </button>
             <button
               onClick={() => scrollToSection("faq")}
               className="rounded-xl px-4 py-3 text-left text-base font-semibold text-gray-900 transition hover:bg-gray-50"

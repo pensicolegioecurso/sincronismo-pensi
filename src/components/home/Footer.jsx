@@ -27,11 +27,6 @@ export default function Footer({ onLogin, onRegister }) {
                   </a>
                 </li>
                 <li>
-                  <a href="#acesso-rapido" className="hover:text-pensi-yellow transition">
-                    Sincronismos
-                  </a>
-                </li>
-                <li>
                   <a href="#app-download" className="hover:text-pensi-yellow transition">
                     Aplicativo
                   </a>

@@ -28,7 +28,7 @@ function InfoItem({ icon: Icon, children }) {
 export default function ProfileCheckList({ lista, abaAtiva }) {
   if (!lista.length) {
     return (
-      <div className="flex min-h-[190px] flex-col items-center justify-center rounded-xl border-2 border-black bg-white px-4 py-8 text-center shadow-[2px_2px_0px_#000]">
+      <div className="flex min-h-[190px] flex-col items-center justify-center rounded-2xl border border-gray-100 bg-white px-4 py-8 text-center">
         <AlertCircle size={27} className="mb-3 text-gray-500" />
 
         <h3 className="text-xs font-black uppercase tracking-wide text-black">
@@ -63,7 +63,7 @@ export default function ProfileCheckList({ lista, abaAtiva }) {
           Histórico de atividades
         </span>
 
-        <span className="rounded-md border-2 border-black bg-white px-2 py-1 text-[9px] font-black tabular-nums text-black shadow-[1px_1px_0px_#000]">
+        <span className="rounded-full bg-gray-100 px-2.5 py-1 text-[9px] font-semibold tabular-nums text-gray-600">
           {lista.length.toString().padStart(2, "0")} registros
         </span>
       </div>
@@ -71,7 +71,7 @@ export default function ProfileCheckList({ lista, abaAtiva }) {
       {lista.map((item) => (
         <article
           key={item.id}
-          className="overflow-hidden rounded-lg border-2 border-black bg-white shadow-[2px_2px_0px_#000] transition-all duration-150 hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[1px_1px_0px_#000]"
+          className="overflow-hidden rounded-2xl border border-gray-100 bg-white transition-colors hover:bg-gray-50"
         >
           <div className="flex items-start gap-3 p-3 sm:p-4">
             <div className="shrink-0 pt-0.5">

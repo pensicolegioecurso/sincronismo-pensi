@@ -8,9 +8,11 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { db } from "./firebase";
+import { getCachedData, invalidarCachePorPrefixo, saveCachedData } from "./cache/cacheService";
 
 const MAX_TEXTO_POR_DOCUMENTO = 500_000;
 const MAX_OPERACOES_POR_LOTE = 450;
+const CACHE_CATALOGO_SINCRONISMOS = "calplan:sincronismos:catalogo:v1";
 
 function dividirTexto(texto) {
   const partes = [];
@@ -78,6 +80,7 @@ export async function salvarSincronismo(meta, guias) {
     }
 
     if (operacoes > 0) await batch.commit();
+    await invalidarCachePorPrefixo("calplan:");
     return sincronismoRef.id;
   } catch (error) {
     if (operacoes > 0) {
@@ -97,6 +100,16 @@ export async function carregarLinhasGuia(sincronismoId, guia) {
     .map((parte) => parte.texto || "")
     .join("");
   return texto ? JSON.parse(texto) : [];
+}
+
+export async function obterCatalogoSincronismos(uid) {
+  const cached = uid ? await getCachedData(uid, CACHE_CATALOGO_SINCRONISMOS) : null;
+  if (cached) return cached.data;
+
+  const snapshot = await getDocs(collection(db, "sincronismos"));
+  const sincronismos = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+  if (uid) await saveCachedData(uid, CACHE_CATALOGO_SINCRONISMOS, sincronismos);
+  return sincronismos;
 }
 
 export async function removerSincronismo(sincronismoId) {
@@ -120,6 +133,7 @@ export async function removerSincronismo(sincronismoId) {
   }
   await excluir(doc(db, "sincronismos", sincronismoId));
   if (operacoes > 0) await batch.commit();
+  await invalidarCachePorPrefixo("calplan:");
 }
 
 export async function obterSincronismosDaMateria(ano, materia) {
@@ -129,10 +143,14 @@ export async function obterSincronismosDaMateria(ano, materia) {
     .filter((item) => item.ativo !== false && String(item.ano) === String(ano));
 }
 
-export async function obterSincronismosDoAno(ano) {
-  const snapshot = await getDocs(collection(db, "sincronismos"));
-  return snapshot.docs
-    .map((item) => ({ id: item.id, ...item.data() }))
+export async function obterSincronismosDoAno(ano, uid = null) {
+  const sincronismos = uid
+    ? await obterCatalogoSincronismos(uid)
+    : (await getDocs(query(
+      collection(db, "sincronismos"),
+      where("ano", "in", [String(ano), Number(ano)])
+    ))).docs.map((item) => ({ id: item.id, ...item.data() }));
+  return sincronismos
     .filter((item) => item.ativo !== false && String(item.ano) === String(ano));
 }
 

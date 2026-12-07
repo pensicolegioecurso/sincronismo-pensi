@@ -2,25 +2,30 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { COLUNAS_DIAS, extrairAulas, resolverReferencia, pad2, extrairCapitulos } from "../../utils/formatters";
 import { gerarIdCheck } from "../../services/firestoreChecks";
-import { X, CheckCircle2, MessageSquare, AlertCircle, Lock, CalendarX } from "lucide-react";
+import { X, CheckCircle2, MessageSquare, AlertCircle, Lock, CalendarX, Pencil, Trash2 } from "lucide-react";
 import { useBottomSheet } from "../../hooks/useBottomSheet";
 import { informarUsuario } from "../ConfirmSheetProvider";
+import { obterDataAtual, dataLocalString } from "../../config/dataAtual";
 
 export default function CalendarDetailPanel({
   semData, diaIdx, currentModelo, currentAulas, currentCaps, currentSemanas,
   currentAulaIdx, checksSet, onCheck, disciplinaAtualKey, currentSheetName,
-  turmasDoProfessor = [], weekIdx, unidadeSelecionada,
-  isDiaLetivo, turmaSelecionada, serie, podeRegistrarChecks = true,
+  weekIdx, unidadeSelecionada,
+  isDiaLetivo, turmaSelecionada, serie, podeRegistrarChecks = true, alvosCheck = [],
+  checksDocumentos = [], onEditarCheck, onExcluirCheck,
 }) {
   const [modalAberto, setModalAberto] = useState(false);
   const [tipoAcao, setTipoAcao] = useState(null);
   const [aulaSelecionada, setAulaSelecionada] = useState(null);
   const [textoJustificativa, setTextoJustificativa] = useState("");
-  const [aplicarTodasTurmas, setAplicarTodasTurmas] = useState(true);
   const [obsAula, setObsAula] = useState("");
+  const [alvosSelecionados, setAlvosSelecionados] = useState([]);
+  const [textosPorAlvo, setTextosPorAlvo] = useState({});
   const [erroModal, setErroModal] = useState("");
   const [itensVisiveis, setItensVisiveis] = useState(12);
-  const { closing, close: fecharModal } = useBottomSheet(() => { setModalAberto(false); setTipoAcao(null); setAulaSelecionada(null); setErroModal(""); }, 280, modalAberto);
+  const [checkEmEdicao, setCheckEmEdicao] = useState(null);
+  const [textoEdicao, setTextoEdicao] = useState("");
+  const { closing, close: fecharModal } = useBottomSheet(() => { setModalAberto(false); setTipoAcao(null); setAulaSelecionada(null); setCheckEmEdicao(null); setErroModal(""); }, 280, modalAberto);
 
   useEffect(() => setItensVisiveis(12), [semData, diaIdx]);
 
@@ -60,74 +65,139 @@ export default function CalendarDetailPanel({
     ? isDiaLetivo(d, turmaSelecionada || currentSheetName, serie || currentSheetName, unidadeSelecionada)
     : true;
 
-  const diaBloqueado = !d || !diaLetivo;
-  const registroPermitido = diaLetivo && podeRegistrarChecks;
+  const diaFuturo = Boolean(dataReal && dataReal > dataLocalString(obterDataAtual()));
+  const obterCheckRegistrado = (alvo, aulaKey) => {
+    const id = gerarIdCheck({ disciplina: disciplinaAtualKey, serie: alvo.turma, unidade: alvo.unidade, semanaIdx: dataReal, diaNome, aulaIndex: aulaKey });
+    const legado = gerarIdCheck({ disciplina: disciplinaAtualKey, serie: alvo.turma, semanaIdx: dataReal, diaNome, aulaIndex: aulaKey });
+    return checksDocumentos.find((check) => check.id === id || check.id === legado) || null;
+  };
+  const alvosDisponiveis = (aulaKey) => alvosCheck.filter((alvo) => alvo.disponivel && !alvoJaTemCheck(alvo, aulaKey));
+  const temAlvoLetivo = alvosCheck.some((alvo) => alvo.disponivel);
+  const alvosIndisponiveis = alvosCheck.filter((alvo) => !alvo.disponivel);
+  const diaBloqueado = !d || (!diaLetivo && !temAlvoLetivo);
+  const registroPermitido = !diaBloqueado && !diaFuturo && podeRegistrarChecks && temAlvoLetivo;
+
+  const alvoJaTemCheck = (alvo, aulaKey) => {
+    const id = gerarIdCheck({ disciplina: disciplinaAtualKey, serie: alvo.turma, unidade: alvo.unidade, semanaIdx: dataReal, diaNome, aulaIndex: aulaKey });
+    const legado = gerarIdCheck({ disciplina: disciplinaAtualKey, serie: alvo.turma, semanaIdx: dataReal, diaNome, aulaIndex: aulaKey });
+    return Boolean(checksDocumentos.some((check) => check.id === id || check.id === legado))
+      || checksSet?.has(id) || checksSet?.has(legado) || false;
+  };
 
   const jaTemCheck = (aulaKey) => {
-    const id = gerarIdCheck({ disciplina: disciplinaAtualKey, serie: currentSheetName, semanaIdx: dataReal, diaNome: diaNome, aulaIndex: aulaKey });
-    return checksSet?.has(id) || false;
+    const id = gerarIdCheck({ disciplina: disciplinaAtualKey, serie: currentSheetName, unidade: unidadeSelecionada, semanaIdx: dataReal, diaNome: diaNome, aulaIndex: aulaKey });
+    const legado = gerarIdCheck({ disciplina: disciplinaAtualKey, serie: currentSheetName, semanaIdx: dataReal, diaNome: diaNome, aulaIndex: aulaKey });
+    return checksSet?.has(id) || checksSet?.has(legado) || false;
   };
 
   const abrirModal = (tipo, aulaKey) => {
+    if (diaFuturo) { informarUsuario("O conteúdo futuro pode ser consultado, mas não é possível registrar check ou justificativa antes da data."); return; }
     if (diaBloqueado) { informarUsuario("Não é possível registrar ações em um dia com exceção no calendário."); return; }
     if (!podeRegistrarChecks) { informarUsuario("Não existem turmas ativas nesta unidade. Você pode visualizar o calendário, mas não pode registrar checks."); return; }
-    if (jaTemCheck(aulaKey)) { informarUsuario("Ação bloqueada: Esta aula já foi registrada!"); return; }
-    setAulaSelecionada(aulaKey); setTipoAcao(tipo); setModalAberto(true); setErroModal(""); setTextoJustificativa(""); setObsAula(""); setAplicarTodasTurmas(true);
+    const disponiveis = alvosDisponiveis(aulaKey);
+    if (!disponiveis.length) { informarUsuario("As turmas vinculadas a esta matéria já foram registradas ou estão indisponíveis neste dia."); return; }
+    setAulaSelecionada(aulaKey); setTipoAcao(tipo); setModalAberto(true); setErroModal(""); setTextoJustificativa(""); setObsAula("");
+    const turmaAtual = disponiveis.find((alvo) =>
+      alvo.turma === turmaSelecionada && alvo.unidade === unidadeSelecionada
+    ) || disponiveis.find((alvo) => alvo.turma === turmaSelecionada)
+      || disponiveis[0];
+    setAlvosSelecionados([turmaAtual.id]); setTextosPorAlvo({});
   };
 
   const handleConfirmarAcao = () => {
     setErroModal("");
+    if (tipoAcao === "editar") {
+      if (!checkEmEdicao) { setErroModal("Não foi possível identificar o registro selecionado."); return; }
+      if (checkEmEdicao.tipo === "justificativa" && !textoEdicao.trim()) { setErroModal("A justificativa não pode ficar vazia."); return; }
+      Promise.resolve(onEditarCheck?.(checkEmEdicao, textoEdicao))
+        .then((salvo) => { if (salvo !== false) fecharModal(); })
+        .catch((error) => { console.error("Erro ao editar registro:", error); setErroModal("Não foi possível editar o registro. Tente novamente."); });
+      return;
+    }
+    if (diaFuturo) { setErroModal("Datas futuras permitem consultar o conteúdo, mas não permitem check ou justificativa."); return; }
     if (diaBloqueado) { setErroModal("Este dia possui uma exceção no calendário. O registro está bloqueado."); return; }
     if (!podeRegistrarChecks) { setErroModal("Não existem turmas ativas nesta unidade. Não é possível registrar checks."); return; }
     if (!aulaSelecionada || !tipoAcao) { setErroModal("Não foi possível identificar a aula selecionada."); return; }
-    if (jaTemCheck(aulaSelecionada)) { setErroModal("Esta aula já foi registrada."); return; }
-    if (tipoAcao === "justificativa" && !textoJustificativa.trim()) { setErroModal("Por favor, escreva o motivo da justificativa."); return; }
-
-    const turmasParaAplicar = tipoAcao === "aula" && aplicarTodasTurmas ? turmasDoProfessor : [currentSheetName];
-    if (!turmasParaAplicar.length) { setErroModal("Nenhuma turma disponível para registrar esta aula."); return; }
+    const disponiveis = alvosDisponiveis(aulaSelecionada);
+    const selecionados = disponiveis.filter((alvo) => alvosSelecionados.includes(alvo.id));
+    if (!selecionados.length) { setErroModal("Selecione ao menos uma turma disponível."); return; }
+    if (tipoAcao === "justificativa" && selecionados.some((alvo) => !(textosPorAlvo[alvo.id] || "").trim())) { setErroModal("Escreva uma justificativa para cada turma selecionada."); return; }
 
     onCheck({
       semanaIdx: dataReal, diaNome: diaNome, aulaIndex: aulaSelecionada, tipo: tipoAcao,
-      justificativa: tipoAcao === "justificativa" ? textoJustificativa : "",
-      observacao: tipoAcao === "aula" ? obsAula : "",
-      turmasParaAplicar, unidade: unidadeSelecionada,
+      aplicacoes: selecionados.map((alvo) => ({ turma: alvo.turma, unidade: alvo.unidade, justificativa: tipoAcao === "justificativa" ? (textosPorAlvo[alvo.id] || "") : "", observacao: tipoAcao === "aula" ? (textosPorAlvo[alvo.id] || "") : "" })),
     });
     fecharModal();
   };
 
   const renderizarAcoes = (aulaKey) => {
-    const feito = jaTemCheck(aulaKey);
+    const alvosLetivos = alvosCheck.filter((alvo) => alvo.disponivel);
+    const feito = alvosLetivos.length ? alvosLetivos.every((alvo) => alvoJaTemCheck(alvo, aulaKey)) : (!alvosCheck.length && jaTemCheck(aulaKey));
+    const registros = alvosCheck.map((alvo) => ({ alvo, check: obterCheckRegistrado(alvo, aulaKey) })).filter((item) => item.check);
 
-    // Estado: Já Registrado (Tag elegante branca com check preto)
-    if (feito) {
+    const abrirEdicao = (check) => {
+      setCheckEmEdicao(check);
+      setTextoEdicao(check.tipo === "justificativa" ? check.justificativa || "" : check.observacao || "");
+      setTipoAcao("editar");
+      setModalAberto(true);
+      setErroModal("");
+    };
+
+    const acoesRegistro = registros.length > 0 && (
+      <div className="flex flex-col gap-2">
+        {registros.map(({ alvo, check }) => (
+          <div key={check.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-[11px] font-bold text-gray-700">
+            <span className="mr-auto">{registros.length > 1 ? `${alvo.turma} · ${alvo.unidade}` : "Registrado"}</span>
+            <button type="button" onClick={() => abrirEdicao(check)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-gray-700 hover:bg-gray-100" aria-label="Editar registro">
+              <Pencil className="h-3.5 w-3.5" /> Editar
+            </button>
+            <button type="button" onClick={() => onExcluirCheck?.(check)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-red-700 hover:bg-red-50" aria-label="Excluir registro">
+              <Trash2 className="h-3.5 w-3.5" /> Excluir
+            </button>
+          </div>
+        ))}
+      </div>
+    );
+
+    if (feito && !registros.length) {
       return (
         <div className="inline-flex items-center gap-2 text-[#111111] bg-white border border-gray-200 px-4 py-2 rounded-full text-[11px] font-black uppercase tracking-widest cursor-default shadow-sm">
           <CheckCircle2 className="w-4 h-4" strokeWidth={2.5} /> Registrado
         </div>
       );
     }
+    if (feito) return acoesRegistro;
 
     // Estado: Dia Bloqueado (Tag cinza elegante)
+    if (diaFuturo) return <div className="space-y-2">{acoesRegistro}<span className="inline-flex items-center gap-2 text-gray-500 bg-gray-100 px-4 py-2 rounded-full text-[11px] font-black uppercase tracking-widest border border-gray-200"><Lock className="w-4 h-4"/> Conteúdo futuro</span></div>;
     if (diaBloqueado) {
       return (
-        <div className="inline-flex items-center gap-2 text-gray-500 bg-gray-100 px-4 py-2 rounded-full text-[11px] font-black uppercase tracking-widest cursor-not-allowed border border-gray-200">
-          <Lock className="w-4 h-4" strokeWidth={2.5} /> Dia bloqueado
+        <div className="space-y-2">
+          {acoesRegistro}
+          <div className="inline-flex items-center gap-2 text-gray-500 bg-gray-100 px-4 py-2 rounded-full text-[11px] font-black uppercase tracking-widest cursor-not-allowed border border-gray-200">
+            <Lock className="w-4 h-4" strokeWidth={2.5} /> Dia bloqueado
+          </div>
         </div>
       );
     }
 
     // Estado: Sem Turmas Ativas
-    if (!podeRegistrarChecks) {
+    if (!podeRegistrarChecks || !alvosDisponiveis(aulaKey).length) {
       return (
-        <div className="inline-flex items-center gap-2 text-gray-500 bg-gray-100 px-4 py-2 rounded-full text-[11px] font-black uppercase tracking-widest cursor-not-allowed border border-gray-200">
-          <Lock className="w-4 h-4" strokeWidth={2.5} /> Sem turmas
+        <div className="space-y-2">
+          {acoesRegistro}
+          <div className="inline-flex items-center gap-2 text-gray-500 bg-gray-100 px-4 py-2 rounded-full text-[11px] font-black uppercase tracking-widest cursor-not-allowed border border-gray-200">
+            <Lock className="w-4 h-4" strokeWidth={2.5} /> Sem turmas
+          </div>
         </div>
       );
     }
 
     // Estado: Ações Disponíveis (Botões em preto e amarelo, com leve inclinação)
     return (
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-col items-start gap-3">
+        {acoesRegistro}
+        <div className="flex flex-wrap items-center gap-3">
         <button 
           type="button" 
           onClick={() => abrirModal("aula", aulaKey)} 
@@ -145,6 +215,7 @@ export default function CalendarDetailPanel({
           <MessageSquare className="w-4 h-4" strokeWidth={2.5} /> 
           Justificar
         </button>
+        </div>
       </div>
     );
   };
@@ -154,8 +225,8 @@ export default function CalendarDetailPanel({
       <div className={`bottom-sheet-panel max-h-[94dvh] w-full max-w-xl overflow-y-auto rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`}>
         <div className="flex items-center justify-between p-6 border-b border-gray-100">
           <div className="flex items-center gap-3">
-            {tipoAcao === "aula" ? <CheckCircle2 className="w-6 h-6 text-green-600" /> : <AlertCircle className="w-6 h-6 text-amber-500" />}
-            <h3 className="text-[20px] font-bold text-[#111111]">{tipoAcao === "aula" ? "Registrar Aula" : "Justificar Aula"}</h3>
+            {tipoAcao === "editar" ? <Pencil className="w-6 h-6 text-gray-700" /> : tipoAcao === "aula" ? <CheckCircle2 className="w-6 h-6 text-green-600" /> : <AlertCircle className="w-6 h-6 text-amber-500" />}
+            <h3 className="text-[20px] font-bold text-[#111111]">{tipoAcao === "editar" ? "Editar Registro" : tipoAcao === "aula" ? "Registrar Aula" : "Justificar Aula"}</h3>
           </div>
           <button type="button" onClick={fecharModal} className="p-2 bg-gray-50 rounded-full hover:bg-gray-100 transition-colors">
             <X className="w-5 h-5 text-gray-500" />
@@ -165,28 +236,57 @@ export default function CalendarDetailPanel({
         <div className="p-6 space-y-4">
           {erroModal && <div className="bg-red-50 text-red-600 text-[13px] font-bold px-4 py-3 rounded-xl">{erroModal}</div>}
 
-          {tipoAcao === "justificativa" && (
+          {tipoAcao === "editar" ? (
+            <div className="space-y-2">
+              <p className="text-sm font-semibold text-gray-700">{checkEmEdicao?.serie} · {checkEmEdicao?.unidade || "Unidade"} — {checkEmEdicao?.tipo === "justificativa" ? "justificativa" : "observação da aula"}</p>
+              <textarea
+                autoFocus
+                value={textoEdicao}
+                onChange={(event) => setTextoEdicao(event.target.value)}
+                placeholder={checkEmEdicao?.tipo === "justificativa" ? "Motivo da justificativa" : "Observação (opcional)"}
+                rows={4}
+                className="w-full rounded-xl border border-gray-200 bg-white p-3 text-sm outline-none focus:border-pensi-yellow"
+              />
+            </div>
+          ) : (
+            <>
+              <p className="text-sm font-semibold text-gray-700">Selecione as turmas e unidades. O texto de cada registro pode ser diferente.</p>
+              <div className="flex items-center justify-between gap-3 rounded-xl bg-gray-50 p-3">
+                <span className="text-xs font-semibold text-gray-600">
+                  {alvosSelecionados.length} de {alvosDisponiveis(aulaSelecionada).length} selecionada(s)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAlvosSelecionados(alvosDisponiveis(aulaSelecionada).map((alvo) => alvo.id))}
+                  className="rounded-full bg-[#111111] px-4 py-2 text-xs font-black text-white hover:bg-black"
+                >
+                  Todas as turmas
+                </button>
+              </div>
+              <div className="space-y-3">
+                {alvosCheck.map((alvo) => {
+                  const disponivel = alvo.disponivel && !alvoJaTemCheck(alvo, aulaSelecionada);
+                  const marcado = alvosSelecionados.includes(alvo.id);
+                  return <div key={alvo.id} className={`rounded-xl border p-3 ${disponivel ? "border-gray-200" : "border-amber-200 bg-amber-50"}`}>
+                    <label className="flex items-start gap-2 text-sm font-bold"><input type="checkbox" disabled={!disponivel} checked={marcado} onChange={() => setAlvosSelecionados((atual) => marcado ? atual.filter((id) => id !== alvo.id) : [...atual, alvo.id])}/><span>{alvo.turma} · {alvo.unidade}</span></label>
+                    {!disponivel && <p className="ml-6 mt-1 text-xs font-medium text-amber-800">{alvoJaTemCheck(alvo, aulaSelecionada) ? "Já registrado" : alvo.motivo || "Indisponível neste dia"}</p>}
+                    {marcado && <textarea value={textosPorAlvo[alvo.id] || ""} onChange={(e) => setTextosPorAlvo((atual) => ({ ...atual, [alvo.id]: e.target.value }))} placeholder={tipoAcao === "justificativa" ? "Motivo da justificativa (obrigatório)" : "Observação (opcional)"} rows={2} className="mt-2 w-full rounded-xl border border-gray-200 bg-white p-3 text-sm outline-none focus:border-pensi-yellow"/>}
+                  </div>;
+                })}
+              </div>
+            </>
+          )}
+
+          {false && tipoAcao === "justificativa" && (
             <div>
               <label className="block text-[13px] font-bold text-[#111111] mb-2">Motivo da Justificativa <span className="text-red-500">*</span></label>
               <textarea value={textoJustificativa} onChange={(e) => setTextoJustificativa(e.target.value)} placeholder="Descreva o motivo..." rows={4} className="w-full bg-gray-50 border border-gray-200 rounded-2xl p-4 text-[14px] text-[#111111] outline-none focus:border-pensi-yellow focus:ring-4 focus:ring-pensi-yellow/20 transition-all resize-none" />
             </div>
           )}
 
-          {tipoAcao === "aula" && (
+          {false && tipoAcao === "aula" && (
             <>
-              <div>
-                <label className="block text-[13px] font-bold text-[#111111] mb-3">Esta aula foi dada para:</label>
-                <div className="flex flex-col gap-2">
-                  <label className="flex items-center gap-3 p-3 border border-gray-200 rounded-xl cursor-pointer hover:bg-gray-50 transition-colors">
-                    <input type="radio" name="turmas" checked={aplicarTodasTurmas} onChange={() => setAplicarTodasTurmas(true)} className="accent-pensi-yellow w-4 h-4" />
-                    <span className="text-[14px] font-medium text-gray-700">Todas as minhas turmas ({turmasDoProfessor.length})</span>
-                  </label>
-                  <label className="flex items-center gap-3 p-3 border border-gray-200 rounded-xl cursor-pointer hover:bg-gray-50 transition-colors">
-                    <input type="radio" name="turmas" checked={!aplicarTodasTurmas} onChange={() => setAplicarTodasTurmas(false)} className="accent-pensi-yellow w-4 h-4" />
-                    <span className="text-[14px] font-medium text-gray-700">Apenas esta turma ({currentSheetName})</span>
-                  </label>
-                </div>
-              </div>
+              <p className="rounded-xl bg-gray-50 p-3 text-[14px] font-medium text-gray-700">Check para a turma selecionada: <strong>{currentSheetName}</strong></p>
               <div>
                 <label className="block text-[13px] font-bold text-[#111111] mb-2">Observações (Opcional)</label>
                 <textarea value={obsAula} onChange={(e) => setObsAula(e.target.value)} placeholder="Algum detalhe extra?" rows={3} className="w-full bg-gray-50 border border-gray-200 rounded-2xl p-4 text-[14px] text-[#111111] outline-none focus:border-pensi-yellow focus:ring-4 focus:ring-pensi-yellow/20 transition-all resize-none" />
@@ -197,7 +297,7 @@ export default function CalendarDetailPanel({
 
         <div className="p-6 border-t border-gray-100 flex justify-end gap-3">
           <button type="button" onClick={fecharModal} className="px-5 py-3 text-[14px] font-bold text-gray-500 hover:text-[#111111] transition-colors">Cancelar</button>
-          <button type="button" onClick={handleConfirmarAcao} className="px-6 py-3 bg-pensi-yellow text-[#111111] text-[14px] font-bold rounded-full hover:bg-pensi-yellow-hover transition-colors">Confirmar</button>
+          <button type="button" onClick={handleConfirmarAcao} className="px-6 py-3 bg-pensi-yellow text-[#111111] text-[14px] font-bold rounded-full hover:bg-pensi-yellow-hover transition-colors">{tipoAcao === "editar" ? "Salvar alterações" : "Confirmar"}</button>
         </div>
       </div>
     </div>
@@ -216,6 +316,8 @@ export default function CalendarDetailPanel({
             </h2>
           </div>
 
+          {diaFuturo && <div className="mt-4 rounded-2xl bg-blue-50 p-4 text-sm font-semibold text-blue-800">Conteúdo futuro disponível para consulta. Check e justificativa ficam liberados somente na data da aula.</div>}
+          {!diaFuturo && alvosIndisponiveis.length > 0 && <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4"><p className="text-sm font-bold text-amber-900">Algumas turmas não permitem registro nesta data:</p><ul className="mt-2 space-y-1 text-xs font-medium text-amber-800">{alvosIndisponiveis.map((alvo) => <li key={alvo.id}>{alvo.turma} · {alvo.unidade}: {alvo.motivo}</li>)}</ul></div>}
           {diaBloqueado && (
             <div className="mt-4 p-4 bg-gray-50 rounded-2xl flex items-center gap-3">
               <CalendarX className="w-6 h-6 text-gray-400 shrink-0" />
@@ -252,7 +354,7 @@ export default function CalendarDetailPanel({
         </div>
       </div>
 
-      {modalAberto && registroPermitido && createPortal(modalContent, document.body)}
+      {modalAberto && (tipoAcao === "editar" || registroPermitido) && createPortal(modalContent, document.body)}
     </>
   );
 }

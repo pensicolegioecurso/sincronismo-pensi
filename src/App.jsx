@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { Lock, LogOut } from "lucide-react";
 
 import { useAuth } from "./hooks/useAuth";
+import AuthCard from "./components/auth/AuthCard";
 
 import Home from "./pages/Home";
 import CalendarPage from "./pages/Calendar";
@@ -80,12 +82,13 @@ export default function App() {
   const {
     user,
     loading,
+    logout,
     perfilIncompleto,
     primeiroAcessoPendente,
   } = useAuth();
 
   const [screen, setScreen] = useState(() => {
-    const path = window.location.pathname.replace(/^\/+/, "");
+    const path = window.location.pathname.replace(/^\/+|\/+$/g, "");
     return path || "home";
   });
 
@@ -96,6 +99,7 @@ export default function App() {
     ano: "2026",
     unidade: null,
     turma: null,
+    perfil: null,
   });
 
   const [perfilAtivo, setPerfilAtivoState] = useState(null);
@@ -108,13 +112,14 @@ export default function App() {
   );
 
   const navigate = useCallback(
-    (target, key, ano, unidade, turma) => {
+    (target, key, ano, unidade, turma, perfil) => {
       if (target === "calendar") {
         setCalendarContext({
           disciplinaKey: key,
           ano: ano || "2026",
           unidade: unidade || null,
           turma: turma || null,
+          perfil: perfil || null,
         });
       }
 
@@ -128,7 +133,7 @@ export default function App() {
 
   useEffect(() => {
     const handlePopState = () => {
-      const path = window.location.pathname.replace(/^\/+/, "");
+      const path = window.location.pathname.replace(/^\/+|\/+$/g, "");
       setScreen(path || "home");
     };
 
@@ -148,7 +153,10 @@ export default function App() {
     }
   }, [user?.uid]);
 
-  const cargosValidos = (user?.cargos || []).filter((c) =>
+  const cargosValidos = [...new Set([
+    ...(Array.isArray(user?.cargos) ? user.cargos : []),
+    user?.cargo,
+  ].filter(Boolean).map((c) => String(c).toLowerCase()))].filter((c) =>
     CARGOS_VALIDOS.includes(c)
   );
 
@@ -244,6 +252,13 @@ export default function App() {
     setPerfilAtivo,
   ]);
 
+  useEffect(() => {
+    if (loading || user) return;
+    if (["professor", "admin", "direcao"].includes(screen)) {
+      navigate("home");
+    }
+  }, [loading, user, screen, navigate]);
+
   const handleSelecionarPerfil = (cargo) => {
     setPerfilAtivo(cargo);
     navigate(telaDoCargo(cargo));
@@ -261,8 +276,17 @@ export default function App() {
     "auth-callback",
   ].includes(screen);
 
+  const aguardandoRedirecionamento =
+    !!user &&
+    !perfilIncompleto &&
+    !primeiroAcessoPendente &&
+    !professorBloqueado &&
+    !precisaEscolherCargo &&
+    cargosValidos.length > 0 &&
+    TELAS_COM_MODAL.includes(screen);
+
   // LOADING
-  if (loading) {
+  if (loading || aguardandoRedirecionamento) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#f8f9fa]">
         <div className="flex flex-col items-center gap-3">
@@ -281,47 +305,75 @@ export default function App() {
     return <PrimeiroAcesso />;
   }
 
+  // CONTA PÚBLICA SEM CPF VINCULADO
+  if (
+    user &&
+    !perfilIncompleto &&
+    user.origem === "cadastro-proprio" &&
+    user.cpfVinculado !== true
+  ) {
+    return <VincularCPF />;
+  }
+
   // PROFESSOR SEM TURMAS ATIVAS
   if (professorBloqueado) {
+    const sairDaConta = async () => {
+      await logout();
+      navigate("login");
+    };
+
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#f8f9fa] px-4">
-        <div className="bg-white border-2 border-black rounded-md shadow-[6px_6px_0px_#000] max-w-md w-full p-6 text-center">
-          <div className="w-14 h-14 bg-red-100 border-2 border-black rounded-full flex items-center justify-center mx-auto mb-3">
-            <span className="text-2xl">🔒</span>
+      <main className="relative isolate min-h-screen flex items-center justify-center bg-[#F1F2F4] px-4 sm:px-6 py-12">
+        <AuthCard maxWidth="max-w-[540px]">
+          <div className="flex flex-col items-center text-center mt-4">
+            <div className="mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-red-50 border border-red-100 text-red-600">
+              <Lock className="w-7 h-7" strokeWidth={2.5} />
+            </div>
+
+            <div className="flex flex-col items-center mb-5">
+              <div className="transform -rotate-2">
+                <h1 className="text-[36px] sm:text-[42px] font-black tracking-[-0.04em] leading-[0.95] text-[#111111] uppercase">
+                  Acesso
+                </h1>
+              </div>
+              <h1 className="text-[36px] sm:text-[42px] font-black tracking-[-0.04em] leading-[0.95] uppercase transform rotate-2 mt-2">
+                <span className="bg-pensi-yellow px-3 py-1 inline-block text-[#111111]">
+                  desativado.
+                </span>
+              </h1>
+            </div>
+
+            <p className="text-[14px] sm:text-[15px] font-medium leading-relaxed text-gray-500 max-w-[380px]">
+              Sua conta de professor está sem unidades ou turmas ativas
+              no momento. Entre em contato com a coordenação para
+              reativar seu acesso.
+            </p>
+
+            <button
+              type="button"
+              onClick={sairDaConta}
+              className="w-full mt-8 flex items-center justify-center gap-2 bg-[#111111] text-white rounded-2xl px-5 py-4 text-[14px] font-bold hover:bg-black transition-colors cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" strokeWidth={2.5} />
+              Sair
+            </button>
           </div>
-
-          <h1 className="text-lg font-black uppercase text-black">
-            Acesso desativado
-          </h1>
-
-          <p className="text-[12px] text-gray-600 mt-2 leading-relaxed">
-            Sua conta de professor está sem unidades ou turmas ativas
-            no momento. Entre em contato com a coordenação para
-            reativar seu acesso.
-          </p>
-
-          <button
-            onClick={() => window.location.reload()}
-            className="mt-5 px-5 py-2.5 bg-pensi-yellow border-2 border-black rounded-md text-[10px] font-black uppercase shadow-[2px_2px_0px_#000] hover:shadow-none hover:translate-x-[2px] hover:translate-y-[2px] transition-all"
-          >
-            Recarregar
-          </button>
-        </div>
-      </div>
+        </AuthCard>
+      </main>
     );
   }
 
   const handleNavigate = (card) => {
-  if (!card) return;
+    if (!card) return;
 
-  onNavigate(
-    "calendar",
-    card.key,
-    card.ano || "2026",
-    card.unidade,
-    card.turma
-  );
-};
+    onNavigate(
+      "calendar",
+      card.key,
+      card.ano || "2026",
+      card.unidade,
+      card.turma
+    );
+  };
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f8f9fa]">
@@ -343,7 +395,6 @@ export default function App() {
       <main className="flex-1">
         {screen === "home" && (
           <Home
-            onNavigate={navigate}
             onLogin={() => navigate("login")}
             onRegister={() => navigate("register")}
           />
@@ -374,6 +425,7 @@ export default function App() {
             ano={calendarContext.ano}
             unidadePreSelecionada={calendarContext.unidade}
             turmaPreSelecionada={calendarContext.turma}
+            perfilAtivo={calendarContext.perfil}
             onBack={() => navigate(user ? telaDoCargo(perfilAtivo || user.cargo || user.cargos?.[0]) : "home")}
           />
         )}
@@ -416,20 +468,73 @@ export default function App() {
     </div>
   );
 }
-
 function AcessoNegado({ onVoltar }) {
-  return (
-    <div className="flex items-center justify-center min-h-[60vh] flex-col gap-4">
-      <h1 className="text-2xl font-bold text-gray-900">
-        Acesso Negado
-      </h1>
+  const fitas = [
+    { id: 1, d: "M-200 100 L1400 300", cor: "#111111", texto: "#F5B800" },
+    { id: 2, d: "M-200 700 L1400 -100", cor: "#F5B800", texto: "#111111" },
+    { id: 3, d: "M100 -200 L500 1100", cor: "#111111", texto: "#F5B800" },
+    { id: 4, d: "M1100 -200 L700 1100", cor: "#F5B800", texto: "#111111" },
+    { id: 5, d: "M-200 950 L1400 450", cor: "#111111", texto: "#F5B800" },
+    { id: 6, d: "M-200 400 L1400 850", cor: "#F5B800", texto: "#111111" },
+  ];
 
-      <button
-        onClick={onVoltar}
-        className="px-6 py-2 bg-pensi-yellow border-[2px] border-black rounded-lg font-bold shadow-[2px_2px_0px_0px_#000]"
+  return (
+    <div className="relative isolate flex min-h-screen items-center justify-center overflow-hidden bg-[#F8F7F2]">
+
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 h-full w-full"
+        viewBox="0 0 1200 900"
+        preserveAspectRatio="xMidYMid slice"
       >
-        Voltar
-      </button>
+        <defs>
+          {fitas.map(({ id, d }) => (
+            <path key={id} id={`access-ribbon-${id}`} d={d} />
+          ))}
+        </defs>
+
+        {fitas.map(({ id, cor, texto }) => (
+          <g key={id}>
+            {/* Fita */}
+            <use
+              href={`#access-ribbon-${id}`}
+              fill="none"
+              stroke={cor}
+              strokeWidth="34"
+              opacity="0.95"
+            />
+
+            {/* Texto repetido */}
+            <text
+              fill={texto}
+              fontSize="13"
+              fontWeight="900"
+              letterSpacing="2.5"
+            >
+              <textPath
+                href={`#access-ribbon-${id}`}
+                startOffset="0%"
+              >
+                {Array(8)
+                  .fill("ACESSO NEGADO  ✳  ACESSO NEGADO  ✳  ")
+                  .join("")}
+              </textPath>
+            </text>
+          </g>
+        ))}
+      </svg>
+
+      <div role="alert" className="relative z-10">
+        <span className="sr-only">Acesso negado</span>
+
+        <button
+          type="button"
+          onClick={onVoltar}
+          className="rounded-lg border-2 border-black bg-[#F5B800] px-9 py-3.5 text-sm font-black text-black shadow-[5px_5px_0px_#111] transition-all duration-150 hover:translate-x-[3px] hover:translate-y-[3px] hover:shadow-[2px_2px_0px_#111] active:translate-x-[5px] active:translate-y-[5px] active:shadow-none"
+        >
+          ← Voltar
+        </button>
+      </div>
     </div>
   );
 }

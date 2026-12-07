@@ -26,7 +26,15 @@ dist-ssr
 
 .env
 .env.*
+.env*
 !.env.example
 
 .vercel
-.env*
+
+rules.txt
+firebase.json
+firestore.indexes.json
+!rules.txt
+!firebase.json
+!firestore.indexes.json
+firebase.rules

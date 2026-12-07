@@ -22,6 +22,7 @@ export function normalizarTurma(turma) {
     .replace(/[ºª°.,_-]/g, " ")
     .replace(/\s+/g, " ")
     .replace(/\b(ano|serie)\s*([a-z])\b/g, "$1 $2")
+    .replace(/(\d+\s*(?:ano|serie|em|efaf)(?:\s+.*?))([ab])\s+([mt])$/, "$1 $2 $3")
     .trim();
 }
 
@@ -200,4 +201,26 @@ export function segmentoCorrespondeATurma(segmento, turma) {
     .replace(/\s+[a-z]$/, "")
     .trim();
   return turmaSemDivisao === segmentoNormalizado;
+}
+
+/** Mapeia uma aba genérica de série/Ensino Médio para turmas mais específicas. */
+export function segmentoAbrangeTurma(segmento, turma) {
+  if (segmentoCorrespondeATurma(segmento, turma)) return true;
+
+  const segmentoNormalizado = normalizarTurma(segmento);
+  const serieSegmento = extrairSerieTurma(segmento);
+  const serieTurma = extrairSerieTurma(turma);
+
+  if (
+    serieSegmento &&
+    serieTurma &&
+    segmentoNormalizado === normalizarTurma(serieSegmento) &&
+    normalizarTurma(serieSegmento) === normalizarTurma(serieTurma)
+  ) return true;
+
+  if (!segmentoNormalizado.startsWith("em")) return false;
+  const qualificacao = segmentoNormalizado.slice(2).trim();
+  const turmaNormalizada = normalizarTurma(turma);
+  if (!qualificacao) return Boolean(serieTurma && normalizarTurma(serieTurma).includes("serie"));
+  return turmaNormalizada.includes(qualificacao);
 }

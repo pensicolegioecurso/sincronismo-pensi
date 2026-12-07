@@ -1,5 +1,4 @@
-
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CreditCard,
   ShieldCheck,
@@ -11,6 +10,16 @@ import {
 
 import { useAuth } from "../hooks/useAuth";
 import { formatarCPF, validarCPF } from "../services/cpfService";
+import TurnstileChallenge from "../components/auth/TurnstileChallenge";
+import {
+  definirCooldownLocal,
+  limparFalhaLocal,
+  obterCooldownRestanteMs,
+  permitirAcaoLocal,
+  registrarFalhaLocal,
+} from "../utils/actionRateLimit";
+
+const RATE_LIMIT_KEY = "vincular-cpf-check";
 
 export default function VincularCPF() {
   const { user, vincularCPF, logout } = useAuth();
@@ -19,30 +28,74 @@ export default function VincularCPF() {
   const [erro, setErro] = useState("");
   const [loading, setLoading] = useState(false);
   const [sucesso, setSucesso] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [cooldownSegundos, setCooldownSegundos] = useState(() =>
+    Math.ceil(obterCooldownRestanteMs(RATE_LIMIT_KEY) / 1000)
+  );
+  const renovarTurnstile = () => { setTurnstileToken(""); setTurnstileResetKey((k) => k + 1); };
+
+  useEffect(() => {
+    if (cooldownSegundos <= 0) return undefined;
+    const timer = setInterval(() => {
+      setCooldownSegundos(Math.ceil(obterCooldownRestanteMs(RATE_LIMIT_KEY) / 1000));
+    }, 500);
+    return () => clearInterval(timer);
+  }, [cooldownSegundos]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErro("");
 
+    const restanteMs = obterCooldownRestanteMs(RATE_LIMIT_KEY);
+    if (restanteMs > 0) {
+      const segs = Math.ceil(restanteMs / 1000);
+      setCooldownSegundos(segs);
+      setErro(`Muitas tentativas. Aguarde ${segs}s antes de tentar novamente.`);
+      return;
+    }
+
+    if (!permitirAcaoLocal(RATE_LIMIT_KEY, 2500)) {
+      setErro("Aguarde alguns segundos antes de tentar novamente.");
+      return;
+    }
+
     if (!validarCPF(cpf)) {
+      const esperaMs = registrarFalhaLocal(RATE_LIMIT_KEY, { baseMs: 2500, maxMs: 60000 });
+      setCooldownSegundos(Math.ceil(esperaMs / 1000));
       setErro("Informe um CPF válido.");
+      return;
+    }
+
+    if (!turnstileToken) {
+      setErro("Resolva a verificação de segurança antes de continuar.");
       return;
     }
 
     setLoading(true);
 
     try {
-      const resultado = await vincularCPF(cpf);
+      const resultado = await vincularCPF(cpf, { turnstileToken });
 
       if (!resultado.ok) {
+        if (resultado.retryAfterSeconds > 0) {
+          definirCooldownLocal(RATE_LIMIT_KEY, resultado.retryAfterSeconds * 1000);
+          setCooldownSegundos(resultado.retryAfterSeconds);
+        } else {
+          const esperaMs = registrarFalhaLocal(RATE_LIMIT_KEY, { baseMs: 3000, maxMs: 120000 });
+          setCooldownSegundos(Math.ceil(esperaMs / 1000));
+        }
         setErro(resultado.message);
         return;
       }
 
+      limparFalhaLocal(RATE_LIMIT_KEY);
+      setCooldownSegundos(0);
       setSucesso(true);
     } catch (error) {
       setErro(error.message || "Não foi possível vincular seu CPF.");
     } finally {
+      renovarTurnstile();
       setLoading(false);
     }
   };
@@ -120,9 +173,11 @@ export default function VincularCPF() {
                 />
               </div>
 
+              <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
+
               <button
                 type="submit"
-                disabled={loading || !cpf}
+                disabled={loading || !cpf || cooldownSegundos > 0}
                 className="w-full flex items-center justify-center gap-2 bg-pensi-yellow text-black border-[2px] border-black rounded-lg px-5 py-3 text-sm font-bold shadow-[3px_3px_0px_#000] hover:bg-[#ffdb4d] transition-all disabled:opacity-50"
               >
                 {loading ? (
@@ -130,6 +185,8 @@ export default function VincularCPF() {
                     <Loader2 className="w-4 h-4 animate-spin" />
                     Validando CPF...
                   </>
+                ) : cooldownSegundos > 0 ? (
+                  <>Aguarde {cooldownSegundos}s...</>
                 ) : (
                   <>
                     <ShieldCheck className="w-4 h-4" />

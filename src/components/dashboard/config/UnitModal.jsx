@@ -12,10 +12,10 @@ export default function UnitModal({
   salvando,
 }) {
   return (
-    <Modal titulo="Cadastrar unidade" onClose={onClose}>
+    <Modal titulo="Cadastrar unidade" tamanho="max-w-md" onClose={onClose}>
       <form onSubmit={adicionarUnidade} className="space-y-4 p-5">
         {erro && (
-          <p className="rounded-lg border-2 border-red-300 bg-red-50 p-2 text-xs font-bold text-red-700">
+          <p className="rounded-lg bg-red-50 p-2 text-xs font-medium text-red-700">
             {erro}
           </p>
         )}

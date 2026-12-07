@@ -6,14 +6,15 @@ import {
   CheckCircle2,
   TrendingUp,
   Filter,
-  ChevronDown
+  ChevronDown,
+  Eye
 } from "lucide-react";
 
 function normalizarTexto(valor) {
   return String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 }
 
-export default function OverviewTeacherRanking({ professores = [], unidades = [] }) {
+export default function OverviewTeacherRanking({ professores = [], unidades = [], visivel = false, onAlternarVisibilidade, carregando = false }) {
   const [unidadeSelecionada, setUnidadeSelecionada] = useState("todas");
   const [ordenacao, setOrdenacao] = useState("concluidas");
   const [mostrarFiltroUnidade, setMostrarFiltroUnidade] = useState(false);
@@ -75,9 +76,14 @@ export default function OverviewTeacherRanking({ professores = [], unidades = []
             <Trophy size={16} className="text-gray-600" />
             <h2 className="text-sm font-bold text-gray-800">Top 10 professores</h2>
           </div>
-          <span className="self-start sm:self-auto rounded-full border border-white/50 bg-white/40 px-3 py-1 text-[10px] font-bold text-gray-600 shadow-sm">
-            {totalProfessores} professores
-          </span>
+            <div className="flex items-center gap-2">
+              <span className="self-start sm:self-auto rounded-full border border-white/50 bg-white/40 px-3 py-1 text-[10px] font-bold text-gray-600 shadow-sm">
+                {!visivel ? "•• professores" : carregando ? "— professores" : `${totalProfessores} professores`}
+              </span>
+              <button type="button" onClick={onAlternarVisibilidade} className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-bold text-gray-600 shadow-sm hover:bg-gray-50" aria-pressed={visivel} title={visivel ? "Ocultar dados" : "Exibir dados"}>
+                <Eye size={14} /> {visivel ? "Ocultar" : "Exibir"}
+              </button>
+            </div>
         </div>
 
         <div className="border-b border-black/5 px-4 py-3 sm:px-5 flex flex-wrap items-center gap-2 bg-white/10">
@@ -133,7 +139,11 @@ export default function OverviewTeacherRanking({ professores = [], unidades = []
         </div>
 
         <div className="px-4 sm:px-5">
-          {ranking.length > 0 ? (
+          {!visivel || carregando ? (
+            <div className="divide-y divide-black/5" aria-label="Carregue o ranking para exibir os dados">
+              {Array.from({ length: 5 }, (_, index) => <div key={`ranking-placeholder-${index}`} className="flex animate-pulse items-center gap-3 py-5"><div className="h-7 w-7 rounded-full bg-gray-200/70" /><div className="flex-1 space-y-2"><div className="h-3 w-40 rounded bg-gray-200/70" /><div className="h-2 w-28 rounded bg-gray-200/50" /></div><div className="h-3 w-16 rounded bg-gray-200/60" /></div>)}
+            </div>
+          ) : ranking.length > 0 ? (
             <div className="divide-y divide-black/5">
               {ranking.map((professor, index) => {
                 const percentual = Math.min(professor.percentual || 0, 100);
@@ -159,7 +169,7 @@ export default function OverviewTeacherRanking({ professores = [], unidades = []
 
                     <div className="ml-10 mt-2.5 flex items-center gap-3">
                       <div className="h-1 flex-1 overflow-hidden rounded-full bg-black/5 shadow-inner">
-                        <div className="h-full rounded-full bg-pensi-yellow shadow-[0_0_8px_rgba(234,179,8,0.6)] transition-all duration-700" style={{ width: `${percentual}%` }} />
+                        <div className="h-full rounded-full bg-black transition-all duration-700" style={{ width: `${percentual}%` }} />
                       </div>
                       <span className="min-w-[55px] text-right text-[9px] text-gray-500">{professor.total} reg.</span>
                     </div>
@@ -184,7 +194,7 @@ export default function OverviewTeacherRanking({ professores = [], unidades = []
           )}
         </div>
 
-        {ranking.length > 0 && (
+        {visivel && ranking.length > 0 && (
           <div className="flex items-center justify-between border-t border-black/5 bg-white/20 px-5 py-2.5">
             <div className="flex items-center gap-1.5">
               <TrendingUp size={12} className="text-gray-500" />

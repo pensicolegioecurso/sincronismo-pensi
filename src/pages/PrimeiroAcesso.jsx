@@ -17,6 +17,7 @@ import AuthCard from "../components/auth/AuthCard";
 import AuthError from "../components/auth/AuthError";
 import RegisterPasswordStrength from "../components/register/RegisterPasswordStrength";
 import { validarSenha } from "../utils/validators";
+import TurnstileChallenge from "../components/auth/TurnstileChallenge";
 
 export default function PrimeiroAcesso() {
   const {
@@ -34,6 +35,8 @@ export default function PrimeiroAcesso() {
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState("");
   const [sucesso, setSucesso] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -54,7 +57,7 @@ export default function PrimeiroAcesso() {
     setLoading(true);
 
     try {
-      const resultado = await concluirPrimeiroAcesso(senha);
+      const resultado = await concluirPrimeiroAcesso(senha, turnstileToken);
 
       if (!resultado.ok) {
         setErro(resultado.message);
@@ -68,6 +71,8 @@ export default function PrimeiroAcesso() {
       console.error(err);
       setErro("Ocorreu um erro inesperado. Tente novamente.");
     } finally {
+      setTurnstileToken("");
+      setTurnstileResetKey((key) => key + 1);
       setLoading(false);
     }
   };
@@ -118,6 +123,7 @@ export default function PrimeiroAcesso() {
           </div>
 
           <AuthError>{erro}</AuthError>
+          <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
 
           {sucesso && (
             <div className="flex items-start gap-2 p-3 mb-4 bg-green-50 border-[2px] border-green-200 rounded-lg">

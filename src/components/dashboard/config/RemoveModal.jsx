@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Trash2, Search } from "lucide-react";
 import Modal from "./Modal";
 
@@ -24,7 +24,11 @@ export default function RemoveModal({
   erro,
   salvando,
 }) {
+  const TAMANHO_LOTE = 20;
   const [busca, setBusca] = useState("");
+  const [limiteVisivel, setLimiteVisivel] = useState(TAMANHO_LOTE);
+  const listaRef = useRef(null);
+  const sentinelaRef = useRef(null);
   const termo = busca.trim().toLocaleLowerCase("pt-BR");
 
   let itens = [];
@@ -72,6 +76,24 @@ export default function RemoveModal({
     );
   }
 
+  const itensVisiveis = useMemo(() => itens.slice(0, limiteVisivel), [itens, limiteVisivel]);
+
+  useEffect(() => {
+    setLimiteVisivel(TAMANHO_LOTE);
+    if (listaRef.current) listaRef.current.scrollTop = 0;
+  }, [tipo, termo]);
+
+  useEffect(() => {
+    const raiz = listaRef.current;
+    const sentinela = sentinelaRef.current;
+    if (!raiz || !sentinela || itensVisiveis.length >= itens.length) return undefined;
+    const observer = new IntersectionObserver(([entrada]) => {
+      if (entrada.isIntersecting) setLimiteVisivel((atual) => Math.min(itens.length, atual + TAMANHO_LOTE));
+    }, { root: raiz, rootMargin: "120px" });
+    observer.observe(sentinela);
+    return () => observer.disconnect();
+  }, [itens.length, itensVisiveis.length]);
+
   return (
     <Modal titulo={TITULOS[tipo] || "Remover"} tamanho="max-w-lg" onClose={onClose}>
       <div className="space-y-3 p-5">
@@ -81,7 +103,7 @@ export default function RemoveModal({
           </p>
         )}
 
-        <div className="flex items-center gap-2 rounded-xl border-2 border-black bg-white px-3 py-2.5">
+        <div className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2.5">
           <Search size={16} className="text-gray-400" />
           <input
             value={busca}
@@ -91,16 +113,16 @@ export default function RemoveModal({
           />
         </div>
 
-        <div className="max-h-[50vh] space-y-2 overflow-y-auto">
+        <div ref={listaRef} className="max-h-[50vh] space-y-2 overflow-y-auto">
           {itens.length === 0 ? (
             <p className="rounded-xl border-2 border-dashed border-gray-300 p-6 text-center text-xs font-bold text-gray-400">
               Nada encontrado.
             </p>
           ) : (
-            itens.map((item) => (
+            itensVisiveis.map((item) => (
               <div
                 key={item.id}
-                className="flex items-center gap-3 rounded-xl border-2 border-gray-200 bg-white p-3"
+                className="flex items-center gap-3 rounded-xl border border-gray-100 bg-white p-3"
               >
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-black">{item.titulo}</p>
@@ -114,13 +136,14 @@ export default function RemoveModal({
                   onClick={item.excluir}
                   disabled={salvando || item.bloqueado}
                   title="Excluir"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border-2 border-black bg-red-100 text-red-700 transition hover:bg-red-200 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-gray-400 transition hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <Trash2 size={16} />
                 </button>
               </div>
             ))
           )}
+          {itensVisiveis.length < itens.length && <div ref={sentinelaRef} className="h-2" aria-hidden="true" />}
         </div>
       </div>
     </Modal>

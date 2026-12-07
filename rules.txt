@@ -1,0 +1,731 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ==========================================
+    // AUTENTICAÃ‡ÃƒO E PERFIL
+    // ==========================================
+
+    function autenticado() {
+      return request.auth != null;
+    }
+
+    function isPensiUser() {
+      return autenticado()
+        && request.auth.token.email != null
+        && request.auth.token.email.matches('.*@pensi\\.com\\.br$');
+    }
+
+    // O planejamento curricular é conteúdo institucional de consulta pública.
+    // O cadastro/edição continua restrito a Admin e Núcleo nas regras abaixo.
+    function podeLerSincronismo() {
+      return true;
+    }
+
+    function possuiPerfil() {
+      return isPensiUser()
+        && exists(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        );
+    }
+
+    function meuDoc() {
+      return get(
+        /databases/$(database)/documents/users/$(request.auth.uid)
+      ).data;
+    }
+
+    function temCargo(cargo) {
+      return possuiPerfil()
+        && (
+          (
+            meuDoc().keys().hasAny(['cargos'])
+            && meuDoc().cargos is list
+            && meuDoc().cargos.hasAny([cargo])
+          )
+          ||
+          (
+            meuDoc().keys().hasAny(['cargo'])
+            && meuDoc().cargo is string
+            && meuDoc().cargo == cargo
+          )
+        );
+    }
+
+    function isAdmin() {
+      return temCargo('admin')
+        || temCargo('administrador');
+    }
+
+    function isNucleo() {
+      return temCargo('nucleo');
+    }
+
+    function isRegional() {
+      return temCargo('regional');
+    }
+
+    function isDirecao() {
+      return temCargo('diretor')
+        || temCargo('direcao')
+        || temCargo('coordenador');
+    }
+
+    function isDiretorOuCoordenador() {
+      return isDirecao()
+        && meuDoc().keys().hasAny(['unidade'])
+        && meuDoc().unidade is string;
+    }
+
+    function unidadesComando() {
+      return meuDoc().get('unidadesComando', []);
+    }
+
+    function unidadesDoUsuario() {
+      return meuDoc().get('unidade', '');
+    }
+
+    function unidadesDoUsuarioLista() {
+      return unidadesDoUsuario().split(',');
+    }
+
+    function ehGestor() {
+      return isAdmin()
+        || isNucleo()
+        || isRegional()
+        || isDirecao();
+    }
+
+    function pertenceAoEscopo(unidade) {
+      return isAdmin()
+        || isNucleo()
+        || (
+          isRegional()
+          && unidadesComando() is list
+          && unidadesComando().hasAny([unidade])
+        )
+        || (
+          isDiretorOuCoordenador()
+          && unidadesDoUsuarioLista().hasAny([unidade])
+        );
+    }
+
+    function podeGerenciarExcecaoDaUnidade(unidade) {
+      return (unidade == null || unidade == '')
+        ? (isAdmin() || isNucleo())
+        : pertenceAoEscopo(unidade);
+    }
+
+    // ==========================================
+    // USUÃRIOS
+    // ==========================================
+
+    match /users/{userId} {
+
+      allow read: if isPensiUser() && (
+        request.auth.uid == userId
+        || ehGestor()
+      );
+
+      allow create: if isPensiUser()
+        && request.auth.uid == userId
+        && request.resource.data.get('cargos', []).hasOnly(['professor'])
+        && request.resource.data.get('cargo', '') in ['', 'professor']
+        && request.resource.data.get('cpfVinculado', false) == false
+        && !request.resource.data.keys().hasAny(['cpf']);
+
+      allow create: if (isAdmin() || isNucleo())
+        && !request.resource.data.get('cargos', []).hasAny(['admin', 'administrador'])
+        && request.resource.data.get('cargo', '') != 'admin'
+        && request.resource.data.get('cargo', '') != 'administrador';
+
+      allow update: if isPensiUser()
+        && request.auth.uid == userId
+        && request.resource.data.get('cargos', [])
+          == resource.data.get('cargos', [])
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'tentativasSenha', 'loginBloqueado', 'acessoBloqueado', 'cpf', 'cpfVinculado'
+        ]);
+
+      // Admin/Núcleo pode alterar o bloqueio sem Cloud Function.
+      allow update: if (isAdmin() || isNucleo())
+        && request.auth.uid != userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'acessoBloqueado', 'tentativasSenha', 'loginBloqueado'
+        ])
+        && request.resource.data.get('acessoBloqueado', false) is bool
+        && request.resource.data.get('tentativasSenha', 0) is int
+        && request.resource.data.get('loginBloqueado', false) is bool;
+
+      allow update, delete: if isAdmin()
+        && !resource.data.get('cargos', []).hasAny(['admin']);
+
+      allow update: if isNucleo()
+        && request.auth.uid != userId
+        && !resource.data.get('cargos', []).hasAny(['admin'])
+        && !request.resource.data.get('cargos', []).hasAny(['admin']);
+
+      // Direção pode reativar acessos de professores vinculados à própria unidade.
+      allow update: if isPensiUser()
+        && isDirecao()
+        && resource.data.get('cargos', []).hasAny(['professor'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['unidadesInativas'])
+        && request.resource.data.get('unidadesInativas', []) is list
+        && unidadesDoUsuarioLista().hasAny(resource.data.get('unidade', '').split(','))
+        && !request.resource.data.get('unidadesInativas', []).hasAny(unidadesDoUsuarioLista());
+
+      allow delete: if isNucleo()
+        && request.auth.uid != userId
+        && !resource.data.get('cargos', []).hasAny(['admin']);
+
+      allow create: if isDiretorOuCoordenador()
+        && request.resource.data.get('cargos', []).hasOnly(['professor'])
+        && request.resource.data.get('unidade', '') == unidadesDoUsuario();
+
+      // Regionais criam professores, diretores e coordenadores nas unidades do próprio escopo.
+      allow create: if isRegional()
+        && unidadesComando() is list
+        && request.resource.data.get('cargos', []).hasOnly(['professor', 'diretor', 'coordenador'])
+        && request.resource.data.get('cargos', []).size() > 0
+        && request.resource.data.get('unidade', '') is string
+        && request.resource.data.get('unidade', '').split(',').size() > 0
+        && request.resource.data.get('unidade', '').split(',').hasOnly(unidadesComando());
+
+      // NOVO: regional exclui usuÃ¡rio de unidade sua
+      // (nunca admin, nÃºcleo ou outro regional, nem ele mesmo)
+      allow delete: if isRegional()
+        && request.auth.uid != userId
+        && unidadesComando() is list
+        && !resource.data.get('cargos', []).hasAny(
+          ['admin', 'administrador', 'nucleo', 'regional']
+        )
+        && resource.data.get('unidade', '') is string
+        && unidadesComando().hasAny(
+          resource.data.get('unidade', '').split(',')
+        );
+    }
+
+    // ==========================================
+    // SOLICITAÇÕES DE VÍNCULO DE PROFESSORES
+    // ==========================================
+
+    match /solicitacoes_vinculo_professor/{solicitacaoId} {
+      allow get, list: if isPensiUser()
+        && (
+          isAdmin()
+          || isNucleo()
+          || resource.data.get('professorUid', '') == request.auth.uid
+        );
+
+      allow create: if isPensiUser()
+        && temCargo('professor')
+        && request.resource.data.keys().hasAll([
+          'professorUid',
+          'professorNome',
+          'professorEmail',
+          'turmasSolicitadas',
+          'disciplinasSolicitadas',
+          'status',
+          'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'professorUid',
+          'professorNome',
+          'professorEmail',
+          'turmasSolicitadas',
+          'disciplinasSolicitadas',
+          'status',
+          'createdAt'
+        ])
+        && request.resource.data.professorUid == request.auth.uid
+        && request.resource.data.professorNome == meuDoc().get('nome', '')
+        && request.resource.data.professorEmail == meuDoc().get('email', request.auth.token.email)
+        && request.resource.data.turmasSolicitadas is list
+        && request.resource.data.turmasSolicitadas.size() <= 30
+        && request.resource.data.disciplinasSolicitadas is list
+        && request.resource.data.disciplinasSolicitadas.size() <= 30
+        && (
+          request.resource.data.turmasSolicitadas.size() > 0
+          || request.resource.data.disciplinasSolicitadas.size() > 0
+        )
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if isPensiUser()
+        && (isAdmin() || isNucleo())
+        && resource.data.get('status', '') == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status',
+          'reviewedBy',
+          'reviewedAt'
+        ])
+        && request.resource.data.status in ['approved', 'rejected']
+        && request.resource.data.reviewedBy == request.auth.uid
+        && request.resource.data.reviewedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // ==========================================
+    // SINCRONISMOS
+    // ==========================================
+
+    match /materias_db/{materiaId} {
+      // O catálogo contém apenas nomes e chaves de matérias e é usado no cadastro público.
+      allow read: if true;
+      allow create, update, delete: if isPensiUser() && (isAdmin() || isNucleo());
+    }
+
+    function podeGerenciarSincronismos() {
+      return isPensiUser() && (isAdmin() || isNucleo());
+    }
+
+    match /sincronismos/{sincronismoId} {
+      // A home e o calendário podem ser consultados antes do login.
+      allow read: if podeLerSincronismo();
+
+      // Somente Admin e Núcleo podem criar, editar ou remover sincronismos.
+      allow create: if podeGerenciarSincronismos()
+        && request.resource.data.keys().hasAll([
+          'nome', 'ano', 'materia', 'materiaNome', 'segmentos', 'ativo', 'criadoEm'
+        ])
+        && request.resource.data.nome is string
+        && request.resource.data.ano is string
+        && request.resource.data.materia is string
+        && request.resource.data.segmentos is list
+        && request.resource.data.ativo is bool;
+
+      allow update, delete: if podeGerenciarSincronismos();
+
+      match /guias/{guiaId} {
+        allow read: if podeLerSincronismo();
+        allow create: if podeGerenciarSincronismos()
+          && request.resource.data.keys().hasAll([
+          'nome', 'segmento', 'segmentos', 'ordem', 'quantidadePartes'
+          ])
+          && request.resource.data.nome is string
+          && request.resource.data.segmento is string
+          && request.resource.data.segmentos is list
+          && request.resource.data.ordem is number
+          && request.resource.data.quantidadePartes is number;
+        allow update, delete: if podeGerenciarSincronismos();
+
+        match /partes/{parteId} {
+          allow read: if podeLerSincronismo();
+          allow create: if podeGerenciarSincronismos()
+            && request.resource.data.keys().hasAll(['ordem', 'texto'])
+            && request.resource.data.ordem is number
+            && request.resource.data.texto is string;
+          allow update, delete: if podeGerenciarSincronismos();
+        }
+      }
+    }
+
+    match /direct_contacts/{contactUid} {
+      function perfilDoContato() {
+        return get(/databases/$(database)/documents/users/$(contactUid)).data;
+      }
+
+      function contatoDirectCorrespondeAoPerfil() {
+        let perfil = perfilDoContato();
+        let cargos = perfil.get('cargos', []) is list ? perfil.get('cargos', []) : [];
+        let cargo = perfil.get('cargo', '');
+        let ehRegional = cargos.hasAny(['regional']) || cargo == 'regional';
+        let unidade = perfil.get('unidade', '');
+        let unidadesComandoDoPerfil = perfil.get('unidadesComando', []);
+        let unidades = ehRegional
+          ? (unidadesComandoDoPerfil is list ? unidadesComandoDoPerfil
+            : unidadesComandoDoPerfil is string ? unidadesComandoDoPerfil.split(',') : [])
+          : (unidade is string ? unidade.split(',') : unidade is list ? unidade : []);
+        return request.resource.data.keys().hasAll([
+            'uid', 'nome', 'email', 'cargo', 'cargos', 'unidade', 'unidades', 'updatedAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'uid', 'nome', 'email', 'cargo', 'cargos', 'unidade', 'unidades', 'updatedAt'
+          ])
+          && request.resource.data.uid == contactUid
+          && request.resource.data.nome == perfil.get('nome', '')
+          && request.resource.data.email == perfil.get('email', '')
+          && request.resource.data.cargo == cargo
+          && request.resource.data.cargos == cargos
+          && request.resource.data.unidade == unidade
+          && request.resource.data.unidades == unidades
+          && request.resource.data.updatedAt == request.time;
+      }
+
+      // Diretório institucional mínimo; a abertura de conversas continua validada por cargo e unidade.
+      allow get, list: if isPensiUser() && possuiPerfil();
+      allow create, update: if isPensiUser()
+        && request.auth.uid == contactUid
+        && contatoDirectCorrespondeAoPerfil();
+      allow delete: if false;
+    }
+
+    // ==========================================
+    // CHECKS E COMENTÃRIOS
+    // ==========================================
+
+    function podeLerCheck(dadosCheck) {
+      return isPensiUser() && (
+        dadosCheck.get('professorUid', '') == request.auth.uid
+        || isAdmin()
+        || isNucleo()
+        || (isRegional()
+          && unidadesComando() is list
+          && unidadesComando().hasAny([dadosCheck.get('unidade', '')]))
+        || (isDirecao()
+          && unidadesDoUsuarioLista().hasAny([dadosCheck.get('unidade', '')]))
+      );
+    }
+
+    match /checks/{checkId} {
+
+      allow read: if podeLerCheck(resource.data);
+
+      allow create: if isPensiUser()
+        && request.resource.data.professorUid == request.auth.uid;
+
+      allow update: if isPensiUser()
+        && resource.data.professorUid == request.auth.uid
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'status', 'decisaoJustificativa', 'justificativaDecididaPor', 'justificativaDecididaEm'
+        ]);
+
+      allow delete: if isPensiUser()
+        && resource.data.professorUid == request.auth.uid;
+
+      allow update, delete: if isAdmin()
+        || isNucleo();
+
+      allow update: if isPensiUser()
+        && (isAdmin() || isNucleo() || (isDirecao() && unidadesDoUsuarioLista().hasAny([resource.data.get('unidade', '')])))
+        && resource.data.get('professorUid', '') != request.auth.uid
+        && resource.data.get('tipo', '') == 'justificativa'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'decisaoJustificativa', 'justificativaDecididaPor', 'justificativaDecididaEm', 'status'
+        ])
+        && resource.data.get('decisaoJustificativa', 'pendente') == 'pendente'
+        && request.resource.data.get('decisaoJustificativa', '') in ['aprovada', 'rejeitada']
+        && request.resource.data.get('justificativaDecididaPor', '') == request.auth.uid
+        && request.resource.data.get('justificativaDecididaEm', null) == request.time
+        && request.resource.data.get('status', '') == (request.resource.data.get('decisaoJustificativa', '') == 'aprovada' ? 'Justificado' : 'Pendente');
+
+      match /comentarios/{comentarioId} {
+
+        function checkPai() {
+          return get(
+            /databases/$(database)/documents/checks/$(checkId)
+          ).data;
+        }
+
+        allow read: if exists(
+          /databases/$(database)/documents/checks/$(checkId)
+        ) && podeLerCheck(checkPai());
+
+        allow create: if exists(
+          /databases/$(database)/documents/checks/$(checkId)
+        )
+          && podeLerCheck(checkPai())
+          && request.resource.data.keys().hasAll(['texto', 'autorUid', 'autorNome', 'criadoEm'])
+          && request.resource.data.keys().hasOnly(['texto', 'autorUid', 'autorNome', 'criadoEm'])
+          && request.resource.data.autorUid == request.auth.uid
+          && request.resource.data.autorNome is string
+          && request.resource.data.autorNome.size() > 0
+          && request.resource.data.autorNome.size() <= 100
+          && request.resource.data.texto is string
+          && request.resource.data.texto.size() > 0
+          && request.resource.data.texto.size() <= 1000
+          && request.resource.data.criadoEm == request.time;
+
+        allow update, delete: if false;
+      }
+    }
+
+    // ==========================================
+    // CALENDÃRIO GLOBAL
+    // ==========================================
+
+    match /calendario_global/{docId} {
+
+      allow read: if isPensiUser();
+
+      allow write: if isAdmin()
+        || isNucleo();
+    }
+
+    // ==========================================
+    // CALENDÃRIOS
+    // ==========================================
+
+    match /calendarios/{docId} {
+
+      // Leitura liberada a qualquer usuÃ¡rio Pensi:
+      // o app consulta a coleÃ§Ã£o inteira (professores precisam
+      // dos dias letivos) e regras nÃ£o funcionam como filtro.
+      allow read: if isPensiUser();
+
+      allow create: if isPensiUser() && (
+        isAdmin()
+        || isNucleo()
+      );
+
+      // Regional e direÃ§Ã£o sÃ³ podem alterar o campo "excecoes".
+      allow update: if isPensiUser() && (
+        isAdmin()
+        || isNucleo()
+        || (
+          (isRegional() || isDirecao())
+          && request.resource.data.diff(resource.data)
+            .affectedKeys().hasOnly(['excecoes'])
+        )
+      );
+
+      allow delete: if isPensiUser() && (
+        isAdmin()
+        || isNucleo()
+      );
+    }
+
+    // ==========================================
+    // EXCEÃ‡Ã•ES DE CALENDÃRIO (coleÃ§Ã£o separada)
+    // ==========================================
+
+    match /excecoes_calendario/{excecaoId} {
+
+      allow read: if isPensiUser();
+
+      allow create: if isPensiUser()
+        && request.resource.data.keys().hasAll([
+          'calendarioId',
+          'calendarioNome',
+          'unidade',
+          'dataInicio',
+          'dataFim',
+          'motivo',
+          'tipo',
+          'serie',
+          'turma',
+          'criadoPor',
+          'criadoEm'
+        ])
+        && request.resource.data.unidade is string
+        && request.resource.data.unidade.size() > 0
+        && request.resource.data.calendarioId is string
+        && request.resource.data.dataInicio is string
+        && request.resource.data.dataFim is string
+        && request.resource.data.tipo in [
+          'todas',
+          'serie',
+          'turma'
+        ]
+        && request.resource.data.criadoPor == request.auth.uid
+        && (
+          request.resource.data.tipo != 'serie'
+          || (
+            request.resource.data.serie is string
+            && request.resource.data.serie.size() > 0
+          )
+        )
+        && (
+          request.resource.data.tipo != 'turma'
+          || (
+            request.resource.data.turma is string
+            && request.resource.data.turma.size() > 0
+          )
+        )
+        && exists(
+          /databases/$(database)/documents/calendarios/$(request.resource.data.calendarioId)
+        )
+        && podeGerenciarExcecaoDaUnidade(
+          request.resource.data.unidade
+        );
+
+      allow delete: if isPensiUser()
+        && podeGerenciarExcecaoDaUnidade(
+          resource.data.get('unidade', '')
+        );
+
+      allow update: if false;
+    }
+
+    // ==========================================
+    // TURMAS ESCOLARES
+    // ==========================================
+
+    match /turmas_escolares/{docId} {
+
+      // Leitura liberada (consultas sem filtro); escrita continua por escopo.
+      allow read: if isPensiUser();
+
+      allow create, update: if isPensiUser()
+        && request.resource.data.unidade is string
+        && pertenceAoEscopo(
+          request.resource.data.unidade
+        );
+
+      allow delete: if isPensiUser()
+        && pertenceAoEscopo(
+          resource.data.get('unidade', '')
+        );
+    }
+
+    // ==========================================
+    // UNIDADES
+    // ==========================================
+
+    match /unidades_db/{docId} {
+
+      allow read: if isPensiUser();
+
+      allow create, update, delete: if isAdmin()
+        || isNucleo();
+    }
+
+    // ==========================================
+    // SEGMENTOS (SÃ‰RIES)
+    // ==========================================
+
+    match /segmentos_db/{docId} {
+
+      // Leitura liberada a todos os usuÃ¡rios Pensi (necessÃ¡rio para preencher selects)
+      allow read: if isPensiUser();
+
+      // Apenas Admin e NÃºcleo podem criar, atualizar ou excluir segmentos
+      allow create, update, delete: if isAdmin()
+        || isNucleo();
+    }
+
+    // ==========================================
+    // MENSAGENS DIRETAS
+    // ==========================================
+
+    match /direct_chats/{chatId} {
+      function perfilDoOutroParticipante() {
+        let participantes = request.resource.data.participants;
+        let outroUid = participantes[0] == request.auth.uid ? participantes[1] : participantes[0];
+        return get(/databases/$(database)/documents/users/$(outroUid)).data;
+      }
+
+      function outroTemCargo(perfil, cargos) {
+        return (perfil.get('cargos', []) is list && perfil.get('cargos', []).hasAny(cargos))
+          || (perfil.get('cargo', '') is string && cargos.hasAny([perfil.get('cargo', '')]));
+      }
+
+      function podeIniciarDirect() {
+        let outro = perfilDoOutroParticipante();
+        let minhasUnidades = unidadesDoUsuarioLista();
+        let unidadesOutro = outro.get('unidade', '') is string ? outro.get('unidade', '').split(',') : [];
+        let outroEhAdmin = outroTemCargo(outro, ['admin', 'administrador']);
+        let unidadesDoOutroGestor = outroTemCargo(outro, ['regional']) && outro.get('unidadesComando', []) is list
+          ? outro.get('unidadesComando', []) : unidadesOutro;
+        return isAdmin() || isNucleo()
+          || (!outroEhAdmin && isRegional() && (outroTemCargo(outro, ['nucleo']) || (unidadesComando() is list && unidadesComando().hasAny(unidadesDoOutroGestor))))
+          || (!outroEhAdmin && isDirecao() && (outroTemCargo(outro, ['nucleo']) || (outroTemCargo(outro, ['regional']) && minhasUnidades.hasAny(unidadesDoOutroGestor)) || minhasUnidades.hasAny(unidadesOutro)))
+          || (!outroEhAdmin && temCargo('professor') && outroTemCargo(outro, ['diretor', 'direcao', 'coordenador', 'regional', 'nucleo'])
+            && (outroTemCargo(outro, ['nucleo']) || minhasUnidades.hasAny(unidadesDoOutroGestor)));
+      }
+
+      function membroDaConversa() {
+        return isPensiUser()
+          && resource.data.get('participants', []).hasAny([request.auth.uid]);
+      }
+
+      allow read: if membroDaConversa();
+
+      allow create: if isPensiUser()
+        && request.resource.data.keys().hasAll(['participants', 'names', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['participants', 'names', 'updatedAt', 'hiddenFor'])
+        && request.resource.data.participants is list
+        && request.resource.data.participants.size() == 2
+        && request.resource.data.participants.hasAny([request.auth.uid])
+        && request.resource.data.participants[0] != request.resource.data.participants[1]
+        && podeIniciarDirect()
+        && request.resource.data.names is map
+        && request.resource.data.get('hiddenFor', []) is list
+        && request.resource.data.get('hiddenFor', []).hasOnly(request.resource.data.participants);
+
+      // Lembretes privados também são criados pela Callable Function.
+
+      allow update: if membroDaConversa()
+        && request.resource.data.participants == resource.data.participants
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['names', 'updatedAt', 'hiddenFor', 'lastMessage'])
+        && request.resource.data.get('hiddenFor', []) is list
+        && request.resource.data.get('hiddenFor', []).hasOnly(resource.data.participants);
+
+      allow delete: if membroDaConversa();
+
+      match /messages/{messageId} {
+        function paiDaConversa() {
+          return get(/databases/$(database)/documents/direct_chats/$(chatId));
+        }
+
+        function membroDaConversa() {
+          return isPensiUser()
+            && exists(/databases/$(database)/documents/direct_chats/$(chatId))
+            && paiDaConversa().data.get('participants', []).hasAny([request.auth.uid]);
+        }
+
+        allow read: if membroDaConversa();
+
+        // Mensagens são validadas por membro da conversa; funções também aplicam rate limit.
+        allow create: if membroDaConversa()
+          && request.resource.data.keys().hasAll(['senderUid', 'text', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['senderUid', 'senderName', 'text', 'createdAt'])
+          && request.resource.data.senderUid == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 2000;
+
+        allow update: if false;
+        allow delete: if membroDaConversa();
+      }
+    }
+    // ==========================================
+    // CPF
+    // ==========================================
+
+    match /cpfs/{cpf} {
+
+      allow get: if isPensiUser() && (
+        ehGestor()
+        || resource.data.get('uid', '') == request.auth.uid
+      );
+
+      allow create, update: if isPensiUser() && ehGestor();
+
+      allow list, delete: if false;
+    }
+
+    match /_rate_limits/{docId} {
+      allow read, write: if false;
+    }
+
+    match /_cpf_verifications/{docId} {
+      allow read, write: if false;
+    }
+
+    match /_sync_indexes/{tipo} {
+      allow get: if isPensiUser()
+        && (
+          (tipo == 'users' && ehGestor())
+          || (tipo == 'contacts' && isPensiUser() && possuiPerfil())
+          || (tipo == 'requests' && (isAdmin() || isNucleo()))
+        );
+      allow list, write: if false;
+    }
+
+    match /_sync_changes/{tipo}/items/{itemId} {
+      allow get, list: if isPensiUser()
+        && (
+          (tipo == 'users' && ehGestor())
+          || (tipo == 'contacts' && isPensiUser() && possuiPerfil())
+          || (tipo == 'requests' && (isAdmin() || isNucleo()))
+        );
+      allow create, update, delete: if false;
+    }
+  }
+}
+

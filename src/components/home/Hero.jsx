@@ -68,13 +68,6 @@ export default function Hero({ onLogin, onRegister }) {
                 <ArrowDown className="w-5 h-5 text-gray-400 shrink-0 rotate-[-45deg] group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform" />
               </button>
             </div>
-
-            <button
-              onClick={() => document.getElementById("acesso-rapido")?.scrollIntoView({ behavior: "smooth" })}
-              className="flex items-center gap-2 text-xs font-bold text-gray-500 hover:text-black transition-colors self-center lg:self-start"
-            >
-              Ver disciplinas <ArrowDown size={14} />
-            </button>
           </div>
 
           {/* Direita: só as coisinhas flutuando */}

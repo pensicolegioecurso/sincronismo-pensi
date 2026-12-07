@@ -7,6 +7,7 @@ import { useMaterias } from "../../../hooks/useMaterias";
 import { useSegmentos } from "../../../hooks/useSegmentos";
 import { useUnidades } from "../../../hooks/useUnidades";
 import { useBottomSheet } from "../../../hooks/useBottomSheet";
+import { permitirAcaoLocal } from "../../../utils/actionRateLimit";
 
 const SERIES = ["1º ano", "2º ano", "3º ano", "4º ano", "5º ano", "6º ano", "7º ano", "8º ano", "9º ano", "1ª Série", "2ª Série", "3ª Série"];
 const normalizar = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -33,14 +34,17 @@ export default function SyncModal({ onClose, unidades = [] }) {
   async function lerArquivo(event) {
     const file = event.target.files?.[0];
     if (!file) return;
+    if (!permitirAcaoLocal("import-sync", 3000) || file.size > 10 * 1024 * 1024) { setErro("Aguarde antes de importar novamente e use um arquivo de até 10 MB."); event.target.value = ""; return; }
     setErro("");
     try {
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: false });
-      setGuias(workbook.SheetNames.map((sheetName) => ({
+      const novasGuias = workbook.SheetNames.map((sheetName) => ({
         nome: sheetName,
         segmentos: opcoesSegmento.filter((serie) => normalizar(serie) === normalizar(sheetName)),
         rows: XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: "", raw: false }),
-      })));
+      }));
+      if (novasGuias.reduce((total, guia) => total + guia.rows.length, 0) > 20000) throw new Error("A planilha excede o limite de 20 mil linhas.");
+      setGuias(novasGuias);
       setNome((atual) => atual || file.name.replace(/\.[^.]+$/, ""));
     } catch (error) {
       console.error(error);
@@ -71,7 +75,7 @@ export default function SyncModal({ onClose, unidades = [] }) {
   }
 
   return <div className={`bottom-sheet-backdrop fixed inset-0 z-[100] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
-    <div className={`bottom-sheet-panel max-h-[94dvh] w-full max-w-4xl overflow-hidden rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`} onClick={(event) => event.stopPropagation()}>
+    <div className={`bottom-sheet-panel max-h-[94dvh] w-full max-w-3xl overflow-hidden rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`} onClick={(event) => event.stopPropagation()}>
       <header className="flex items-center gap-3 px-5 pb-4 pt-5 sm:px-7">
         <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-pensi-yellow"><BookOpen size={21} /></div>
         <div className="min-w-0 flex-1"><h2 className="text-lg font-black">Novo sincronismo</h2><p className="text-xs text-gray-500">Cadastre uma ementa e escolha onde ela ficará disponível.</p></div>

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Users } from "lucide-react";
+import { Loader2, Users } from "lucide-react";
 import UserCard from "./UserCard";
 
 function chaveDia(ms) {
@@ -45,6 +45,13 @@ function SkeletonUserCard() {
 
 export default function UsersList({
   users,
+  sentinelaRef,
+  carregandoMais,
+  temMais,
+  erroUsuarios,
+  onRetryLoadMore,
+  filtrosAtivos,
+  onLoadMore,
   carregando,
   totalFiltrado,
   totalGeral,
@@ -59,7 +66,9 @@ export default function UsersList({
   onDelete,
   onUnlock,
   onUnlockLogin,
+  onToggleAccess,
 }) {
+  const ehAdminAlvo = (user) => user.cargos?.some((cargo) => ["admin", "administrador"].includes(String(cargo).toLowerCase()));
   const grupos = useMemo(() => {
     const mapa = new Map();
     users.forEach((u) => {
@@ -119,20 +128,29 @@ export default function UsersList({
               <UserCard
                 key={user.id}
                 user={user}
-                podeGerenciar={podeGerenciar}
+                podeGerenciar={podeGerenciar && !ehAdminAlvo(user)}
                 ehDirecao={ehDirecao}
-                onOpenStatus={() => onOpenStatus(user)}
+                onOpenStatus={ehAdminAlvo(user) ? undefined : () => onOpenStatus(user)}
                 onOpenPermissions={onOpenPermissions ? () => onOpenPermissions(user) : undefined}
                 onOpenProfile={() => onOpenProfile(user)}
                 onOpenSubjects={onOpenSubjects ? () => onOpenSubjects(user) : undefined}
                 onDelete={() => onDelete(user)}
                 onUnlock={onUnlock ? () => onUnlock(user) : undefined}
                 onUnlockLogin={onUnlockLogin ? () => onUnlockLogin(user) : undefined}
+                onToggleAccess={onToggleAccess ? () => onToggleAccess(user) : undefined}
               />
             ))}
           </div>
         </div>
       ))}
+      {!carregando && (
+        <div ref={sentinelaRef} className="flex min-h-12 items-center justify-center py-4" aria-live="polite">
+          {carregandoMais && <Loader2 className="animate-spin text-gray-400" size={18} aria-label="Carregando mais usuários" />}
+          {!!erroUsuarios && <div role="alert" className="flex items-center gap-3 text-xs text-rose-700"><span>{erroUsuarios}</span><button type="button" onClick={onRetryLoadMore} className="font-bold underline">Tentar novamente</button></div>}
+          {!erroUsuarios && !carregandoMais && temMais && filtrosAtivos && <button type="button" onClick={onLoadMore} className="text-xs font-semibold text-gray-500 underline">Buscar em mais usuários</button>}
+          {!carregandoMais && temMais && !filtrosAtivos && <span className="text-xs text-gray-400">Role para carregar mais usuários</span>}
+        </div>
+      )}
     </section>
   );
 }

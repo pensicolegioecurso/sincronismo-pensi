@@ -11,7 +11,7 @@ import DashboardSettingsModal from "./DashboardSettingsModal";
 export default function DashboardNavbar({
   activeTab, setActiveTab, onProfileOpen, logout,
   isAdmin = false, isDirecao = false, isNucleo = false, isRegional = false,
-  perfilAtivo, unidadesEscopo, onUsuarioCadastrado, onNavigate, user, onShortcutsChange, onPersonShortcutsChange,
+  perfilAtivo, unidadesEscopo, onUsuarioCadastrado, onNavigate, user, onShortcutsChange, onPersonShortcutsChange, onEntityShortcutsChange,
 }) {
   const [maisAberto, setMaisAberto] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -106,6 +106,7 @@ export default function DashboardNavbar({
             setNavbarItens(preferences.navbarItens);
             onShortcutsChange?.(preferences.atalhosInicio);
             onPersonShortcutsChange?.(preferences.atalhosPessoa);
+            onEntityShortcutsChange?.(preferences.atalhosEntidade);
             if (!preferences.navbarItens.includes(activeTab)) setActiveTab(preferences.navbarItens[0]);
           }}
         />

@@ -5,6 +5,8 @@ import { useMaterias } from "../../../hooks/useMaterias";
 import { useTurmas } from "../../../hooks/useTurmas";
 import { useUnidades } from "../../../hooks/useUnidades";
 import { Mail, Lock, User, MapPin, CreditCard, CheckCircle2 } from "lucide-react";
+import TurnstileChallenge from "../../auth/TurnstileChallenge";
+import { validarTurnstile } from "../../../services/turnstile";
 import { inputClass, labelClass, btnPrimary, btnSecondary, optionClass, chipClass, panelClass } from "./ui";
 
 const CARGOS_ATRIBUIVEIS = [
@@ -63,6 +65,8 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
   const [unidades, setUnidades] = useState([]);
   const [selecoesPorPar, setSelecoesPorPar] = useState({});
   const [loading, setLoading] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   const cargosLogado = [
     ...(Array.isArray(perfilAtivo?.cargos) ? perfilAtivo.cargos : []),
@@ -147,6 +151,7 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
 
       await verificarCPFDisponivel(cpfNormalizado, { permitirPreCadastro: true });
 
+      await validarTurnstile(turnstileToken);
       const novoUid = await criarUsuarioSecundario(emailNormalizado, senha);
 
       const turmasPorUnidade = {};
@@ -202,6 +207,8 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
       else if (err.code === "permission-denied") setErro("Você não tem permissão para cadastrar este usuário.");
       else setErro(err.message || "Não foi possível cadastrar. Verifique os dados e tente novamente.");
     } finally {
+      setTurnstileToken("");
+      setTurnstileResetKey((key) => key + 1);
       setLoading(false);
     }
   };
@@ -308,6 +315,7 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
         <h3 className="text-sm font-black uppercase text-gray-900">{titulos[step]}</h3>
         <p className="mt-1 text-xs text-gray-500">{descricoes[step]}</p>
       </div>
+      <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
 
       {step === 1 && (
         <div className="animate-fade-in space-y-4">
