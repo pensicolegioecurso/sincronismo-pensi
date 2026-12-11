@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "../../hooks/useAuth";
-import logoPensi from "../../assets/logoEscuro.jpg";
+import logoPensi from "../../assets/LogoEscuro.jpg";
 import { Menu, X, ChevronDown } from "lucide-react";
 
 export default function Header({ onReports, onAdmin, onProfile, publicView = false }) {

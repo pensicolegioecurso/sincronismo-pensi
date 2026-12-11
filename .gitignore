@@ -31,7 +31,18 @@ dist-ssr
 .env.example
 !.env.example
 
+# Local credentials and signing keys
+*.pem
+*.p12
+*.pfx
+*.key
+serviceAccount*.json
+*service-account*.json
+firebase-adminsdk*.json
+credentials*.json
+
 .vercel
+.firebase
 
 rules.txt
 firebase.json
