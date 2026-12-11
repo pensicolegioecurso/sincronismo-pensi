@@ -559,24 +559,29 @@ export default function DirectMessagesModal({ user, perfilAtivo, initialContact,
 
   if (!podeEnviar || typeof document === "undefined") return null;
   return createPortal(
-    <div className={`bottom-sheet-backdrop fixed inset-0 z-[1000000] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
-      <section role="dialog" aria-modal="true" aria-label="Mensagens" onClick={(event) => event.stopPropagation()} className={`bottom-sheet-panel flex h-[94dvh] w-screen max-w-none flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] sm:flex-row ${closing ? "is-closing" : ""}`}>
-        <aside className={`${conversaAtiva || menuNovo || modoNovo ? "hidden sm:flex" : "flex"} w-full shrink-0 flex-col border-r border-gray-100 bg-white sm:w-[340px]`}>
+    <div className={`fixed inset-0 z-[1000000] flex h-[100dvh] w-screen bg-white transition-opacity duration-200 ${closing ? "opacity-0" : "opacity-100"}`} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
+      <section role="dialog" aria-modal="true" aria-label="Mensagens" onClick={(event) => event.stopPropagation()} className="relative flex h-full w-full flex-col overflow-hidden bg-white sm:flex-row">
+        {(menuNovo || modoNovo) && (
+          <button type="button" onClick={close} aria-label="Fechar directs" className="absolute right-4 top-4 z-20 rounded-lg p-2 text-gray-500 transition hover:bg-gray-100 sm:hidden">
+            <X size={18} />
+          </button>
+        )}
+        <aside className={`${conversaAtiva || menuNovo || modoNovo ? "hidden sm:flex" : "flex"} w-full shrink-0 flex-col border-r border-gray-200 bg-[oklch(98.26%_0_0)] sm:w-[340px]`}>
           <header className="flex items-center justify-between px-5 pb-4 pt-5">
             <h2 className="text-lg font-bold tracking-tight text-gray-950">Mensagens <span className="ml-1 text-sm font-medium text-gray-400">{listaConversas.length || ""}</span></h2>
-            <div className="flex items-center gap-1"><button type="button" onClick={() => setMenuNovo((aberto) => !aberto)} aria-label="Iniciar conversa ou enviar pendências" title="Iniciar conversa ou enviar pendências" className="flex h-9 items-center gap-2 rounded-lg bg-pensi-yellow px-3 text-sm font-semibold text-gray-950 transition hover:brightness-95"><Plus size={17} /> Nova</button><button type="button" onClick={close} aria-label="Fechar directs" className="ml-1 rounded-lg p-2 text-gray-500 transition hover:bg-gray-100"><X size={18} /></button></div>
+            <div className="flex items-center gap-1"><button type="button" onClick={() => setMenuNovo((aberto) => !aberto)} aria-label="Iniciar conversa ou enviar pendências" title="Iniciar conversa ou enviar pendências" className="flex h-9 items-center gap-2 rounded-lg bg-black px-3 text-sm font-semibold text-white transition hover:bg-gray-800"><Plus size={17} /> Novo</button><button type="button" onClick={close} aria-label="Fechar directs" className="ml-1 rounded-lg p-2 text-gray-500 transition hover:bg-gray-200/70"><X size={18} /></button></div>
           </header>
-          <div className="px-4 pb-3"><label className="relative block"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"/><input value={buscaConversas} onChange={(e) => setBuscaConversas(e.target.value)} placeholder="Buscar mensagens" aria-label="Buscar conversas" className="w-full rounded-lg border border-gray-200 bg-gray-50 py-2.5 pl-9 pr-3 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-gray-400 focus:bg-white"/></label></div>
+          <div className="px-4 pb-3"><label className="relative block"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"/><input value={buscaConversas} onChange={(e) => setBuscaConversas(e.target.value)} placeholder="Buscar mensagens" aria-label="Buscar conversas" className="w-full rounded-lg border border-gray-200 bg-white py-2.5 pl-9 pr-3 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-gray-400"/></label></div>
           {erro && <p role="alert" className="px-4 pt-2 text-xs font-semibold text-rose-600">{erro}</p>}
           <div className="flex-1 overflow-y-auto px-2 pb-3">
             {conversasFiltradas.map((conversa) => (
-              <div key={conversa.id} className={`group flex items-center gap-1 rounded-lg px-2 transition ${conversaAtiva?.id === conversa.id ? "bg-gray-100" : "hover:bg-gray-50"}`}>
+              <div key={conversa.id} className={`group flex items-center gap-1 rounded-xl px-2 transition ${conversaAtiva?.id === conversa.id ? "bg-white shadow-sm" : "hover:bg-white/70"}`}>
                 <button type="button" onClick={() => setConversaAtiva(conversa)} className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left">
                   <Avatar pessoa={contatosPorId.get(conversa.otherUid)} nome={conversa.otherName}/>
                   <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-gray-900">{conversa.otherName}</span><span className="mt-1 block truncate text-xs text-gray-500">{conversa.lastMessage || "Comece a conversa"}</span></span>
                   <span className="self-start pt-1 text-[10px] text-gray-400">{horaDaMensagem(conversa.updatedAt)}</span>
                 </button>
-                <button type="button" onClick={(event) => removerConversa(conversa, event)} title="Ocultar conversa" aria-label={`Ocultar conversa com ${conversa.otherName}`} className="rounded-full p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-700"><X size={16}/></button>
+                <button type="button" onClick={(event) => removerConversa(conversa, event)} title="Ocultar conversa" aria-label={`Ocultar conversa com ${conversa.otherName}`} className="rounded-full p-2 text-gray-400 hover:bg-gray-200/70 hover:text-gray-700"><X size={16}/></button>
               </div>
             ))}
             {!conversasFiltradas.length && <p className="px-4 py-8 text-center text-sm text-gray-500">{buscaConversas ? "Nenhuma conversa encontrada." : "Suas conversas diretas aparecerão aqui."}</p>}

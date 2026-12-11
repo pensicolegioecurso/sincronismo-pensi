@@ -6,47 +6,65 @@ export default function Footer({ onLogin, onRegister }) {
   const currentYear = new Date().getFullYear();
 
   return (
-    <footer className="px-4 pb-8 max-w-[930px] mx-auto">
-      <div className="bg-[#0a0a0a] text-white rounded-[40px] p-8 md:p-10">
-        <div className="flex flex-col md:flex-row justify-between gap-12 mb-12">
-          <div>
-            <h3 className="text-xl font-bold mb-5 max-w-[300px] leading-snug">
-              Feito com dedicação, para quem busca a sincronia perfeita.
-            </h3>
+    <footer className="w-full bg-[#0a0a0a] font-sans">
+      <div className="max-w-[1000px] mx-auto px-4 sm:px-6 py-16 md:py-24">
+        
+        <div className="flex flex-col md:flex-row justify-between items-start gap-12 md:gap-24 mb-20">
+          {/* Lado Esquerdo: Logo e Descrição */}
+          <div className="max-w-[320px]">
+            <img
+              src={logoPensi}
+              alt="Logo Pensi"
+              className="h-8 w-auto object-contain mb-6 brightness-0 invert"
+            />
+            <p className="text-gray-400 text-sm leading-relaxed">
+              Feito com dedicação para quem busca a sincronia perfeita. Simplifique a gestão pedagógica e concentre-se no que realmente importa: transformar a educação.
+            </p>
           </div>
 
-          <div className="flex gap-16 text-sm">
+          {/* Lado Direito: Colunas de Links */}
+          <div className="flex gap-16 md:gap-24 text-sm">
             <div>
-              <p className="text-[11px] font-bold text-gray-500 uppercase tracking-widest mb-4">
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-5">
                 Produto
               </p>
-              <ul className="flex flex-col gap-3 font-medium">
+              <ul className="flex flex-col gap-3.5 font-medium text-gray-400">
                 <li>
-                  <a href="#como-funciona" className="hover:text-pensi-yellow transition">
+                  <a href="#como-funciona" className="hover:text-white transition-colors">
                     Como funciona
                   </a>
                 </li>
                 <li>
-                  <a href="#app-download" className="hover:text-pensi-yellow transition">
+                  <a href="#app-download" className="hover:text-white transition-colors">
                     Aplicativo
+                  </a>
+                </li>
+                <li>
+                  <a href="#" className="hover:text-white transition-colors">
+                    Preços
                   </a>
                 </li>
               </ul>
             </div>
 
             <div>
-              <p className="text-[11px] font-bold text-gray-500 uppercase tracking-widest mb-4">
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-5">
                 Ajuda
               </p>
-              <ul className="flex flex-col gap-3 font-medium">
+              <ul className="flex flex-col gap-3.5 font-medium text-gray-400">
                 <li>
-                  <a href="#faq" className="hover:text-pensi-yellow transition">
+                  <a href="#faq" className="hover:text-white transition-colors">
                     Perguntas frequentes
                   </a>
                 </li>
                 <li>
-                  <a href="#" className="hover:text-pensi-yellow transition">
+                  <a href="#" className="hover:text-white transition-colors">
                     Contato
+                  </a>
+                </li>
+                <li>
+                  <a href="#" className="hover:text-white transition-colors">
+                    Suporte
                   </a>
                 </li>
               </ul>
@@ -54,23 +72,16 @@ export default function Footer({ onLogin, onRegister }) {
           </div>
         </div>
 
-        {/* Logo Pensi */}
-        <div className="mb-8">
-          <img
-            src={logoPensi}
-            alt="Logo Pensi"
-            className="h-10 md:h-12 w-auto object-contain object-left"
-          />
-        </div>
-
-        <div className="border-t border-white/10 pt-6 flex flex-col md:flex-row justify-between gap-4 text-[11px] text-gray-500 font-medium">
+        {/* Rodapé Inferior */}
+        <div className="border-t border-white/10 pt-8 flex flex-col md:flex-row justify-between items-center gap-4 text-xs text-gray-500 font-medium">
           <span>
             © {currentYear} Sincronismo Pensi. Todos os direitos reservados.
           </span>
           <span>
-            Desenvolvido por <span className="text-white">Silvia</span> · Versão 1.0
+            Desenvolvido por <span className="text-gray-300">Silvia</span> · Versão 1.0
           </span>
         </div>
+        
       </div>
     </footer>
   );

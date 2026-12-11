@@ -7,6 +7,7 @@ import {
 } from "firebase/firestore";
 import { db } from "./firebase";
 import { normalizarTurma, parseTurmasPorUnidade } from "../utils/turmas";
+import { criarNotificacao } from "./activityNotifications";
 
 function normalizarLista(valor) {
   if (Array.isArray(valor)) return valor.map((item) => String(item).trim()).filter(Boolean);
@@ -37,19 +38,31 @@ export async function criarSolicitacaoVinculo({
   });
 }
 
-export async function revisarSolicitacaoVinculo(solicitacaoId, reviewerUid, aprovar) {
+export async function revisarSolicitacaoVinculo(solicitacaoId, reviewerUid, aprovar, reviewerName = "Equipe Pensi") {
   const solicitacaoRef = doc(db, "solicitacoes_vinculo_professor", solicitacaoId);
 
   if (!aprovar) {
     await runTransaction(db, async (transaction) => {
       const solicitacaoSnap = await transaction.get(solicitacaoRef);
       if (!solicitacaoSnap.exists()) throw new Error("Esta solicitação não existe mais.");
-      if (solicitacaoSnap.data().status !== "pending") throw new Error("Esta solicitação já foi analisada.");
+      const solicitacao = solicitacaoSnap.data();
+      if (solicitacao.status !== "pending") throw new Error("Esta solicitação já foi analisada.");
       transaction.update(solicitacaoRef, {
         status: "rejected",
         reviewedBy: reviewerUid,
         reviewedAt: serverTimestamp(),
       });
+      if (solicitacao.professorUid !== reviewerUid) {
+        const notificacao = criarNotificacao(solicitacao.professorUid, {
+          type: "affiliation_rejected",
+          title: "Solicitação recusada",
+          message: "Sua solicitação de vínculo foi recusada.",
+          actorUid: reviewerUid,
+          actorName: reviewerName,
+          sourceId: solicitacaoId,
+        });
+        if (notificacao) transaction.set(notificacao.ref, notificacao.data);
+      }
     });
     return;
   }
@@ -108,5 +121,16 @@ export async function revisarSolicitacaoVinculo(solicitacaoId, reviewerUid, apro
       reviewedBy: reviewerUid,
       reviewedAt: serverTimestamp(),
     });
+    if (solicitacao.professorUid !== reviewerUid) {
+      const notificacao = criarNotificacao(solicitacao.professorUid, {
+        type: "affiliation_approved",
+        title: "Solicitação aprovada",
+        message: "Sua solicitação de vínculo foi aprovada.",
+        actorUid: reviewerUid,
+        actorName: reviewerName,
+        sourceId: solicitacaoId,
+      });
+      if (notificacao) transaction.set(notificacao.ref, notificacao.data);
+    }
   });
 }

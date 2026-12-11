@@ -1,0 +1,220 @@
+.role-picker-page {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: 64px 24px;
+  background: #f1f2f4;
+  color: #111111;
+  animation: role-picker-page-in 180ms ease-out both;
+}
+
+.role-picker-page.is-closing {
+  animation: role-picker-page-out 180ms ease-in both;
+}
+
+.role-picker-content {
+  width: min(100%, 520px);
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.role-picker-back {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 7px;
+  margin: 0 0 27px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: #5b626d;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+
+.role-picker-back:hover:not(:disabled) {
+  color: #111111;
+}
+
+.role-picker-back:focus-visible {
+  outline: 2px solid #111111;
+  outline-offset: 4px;
+}
+
+.role-picker-back:disabled {
+  cursor: wait;
+}
+
+.role-picker-error {
+  align-self: flex-start;
+  margin: -20px 0 20px;
+  color: #b42318;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.role-picker-badge {
+  display: inline-flex;
+  min-height: 23px;
+  align-items: center;
+  padding: 2px 11px;
+  border-radius: 999px;
+  background: #e2e4e8;
+  color: #3f4650;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.role-picker-content h1 {
+  margin: 18px 0 0;
+  color: #111111;
+  font-size: clamp(34px, 5vw, 46px);
+  font-weight: 750;
+  letter-spacing: -0.055em;
+  line-height: 1.08;
+}
+
+.role-picker-description {
+  max-width: 390px;
+  margin: 16px 0 0;
+  color: #555d68;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.role-picker-options {
+  display: flex;
+  width: min(100%, 470px);
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 38px;
+}
+
+.role-picker-option {
+  display: flex;
+  width: 100%;
+  min-height: 62px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 14px;
+  border: 1px solid #dfe2e6;
+  border-radius: 15px;
+  background: #ffffff;
+  color: #111111;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    transform 150ms ease;
+}
+
+.role-picker-option:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: #b7bbc2;
+  background: #fafafa;
+}
+
+.role-picker-option:focus-visible {
+  outline: 2px solid #111111;
+  outline-offset: 3px;
+}
+
+.role-picker-option:disabled {
+  cursor: wait;
+}
+
+.role-picker-option.is-selected {
+  border-color: #111111;
+  background: #e8eaed;
+}
+
+.role-picker-option-main {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+}
+
+.role-picker-option-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  place-items: center;
+  border-radius: 12px;
+  background: #f1f2f4;
+  color: #111111;
+}
+
+.role-picker-option-label {
+  color: #111111;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.role-picker-chevron {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  stroke: #727985;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.6;
+  transition: stroke 150ms ease, transform 150ms ease;
+}
+
+.role-picker-option:hover:not(:disabled) .role-picker-chevron {
+  transform: translateX(2px);
+  stroke: #111111;
+}
+
+@keyframes role-picker-page-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes role-picker-page-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@media (max-width: 540px) {
+  .role-picker-page {
+    padding: 54px 20px;
+  }
+
+  .role-picker-back {
+    margin-bottom: 24px;
+  }
+
+  .role-picker-content h1 {
+    font-size: clamp(32px, 9vw, 40px);
+  }
+
+  .role-picker-description {
+    font-size: 15px;
+  }
+
+  .role-picker-options {
+    margin-top: 32px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .role-picker-page,
+  .role-picker-page.is-closing {
+    animation-duration: 1ms;
+  }
+}

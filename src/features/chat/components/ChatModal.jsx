@@ -12,16 +12,11 @@ export function ChatModal({ aberto, onClose }) {
   return createPortal(
     <div
       ref={overlayRef}
-      className={`chat-modal-overlay ${closing ? "is-closing" : ""}`}
-      onMouseDown={(e) => {
-        if (e.target === overlayRef.current) close();
-      }}
+      className={`fixed inset-0 z-[999] flex items-center justify-center bg-gray-950/40 backdrop-blur-sm ${closing ? "is-closing" : ""}`}
+      onMouseDown={(e) => { if (e.target === overlayRef.current) close(); }}
     >
       <div
-        className={`chat-modal-panel ${closing ? "is-closing" : ""}`}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Assistente Sincronismos"
+        className={`w-full max-w-[1000px] h-[85vh] bg-white rounded-2xl shadow-2xl overflow-hidden ${closing ? "is-closing" : ""}`}
       >
         <ChatPage onClose={close} />
       </div>

@@ -9,6 +9,7 @@ import { parseTurmasPorUnidade, chaveTurma } from "../../utils/turmas";
 import { obterDataAtual, obterLimiteDePendencias } from "../../config/dataAtual";
 import { Loader2 } from "lucide-react";
 import { useBottomSheet } from "../../hooks/useBottomSheet";
+import { agruparUnidades, extrairUnidades, unidadeDentroDoEscopo } from "../../utils/unidades";
 
 import ProfileHeader from "./profile/ProfileHeader";
 import ProfileTabs from "./profile/ProfileTabs";
@@ -45,7 +46,7 @@ function gerarDiasUteis(dataInicio, dataFim) {
   return dias;
 }
 
-export default function TeacherProfileModal({ user, onClose, onDirectMessage, onAddShortcut }) {
+export default function TeacherProfileModal({ user, perfilAtivo, unidadesEscopo, onClose, onDirectMessage, onAddShortcut }) {
   const { closing, close } = useBottomSheet(onClose);
   const { isDiaLetivo, calendarios } = useCalendario();
 
@@ -53,6 +54,10 @@ export default function TeacherProfileModal({ user, onClose, onDirectMessage, on
   const [checksReais, setChecksReais] = useState([]);
   const [pendentesGerados, setPendentesGerados] = useState([]);
   const [carregando, setCarregando] = useState(true);
+  const [erroCarregamento, setErroCarregamento] = useState("");
+  const unidadesPermitidas = useMemo(() => extrairUnidades(unidadesEscopo), [unidadesEscopo]);
+  const escopoRestrito = perfilAtivo === "regional"
+    || ["diretor", "direcao", "coordenador"].includes(perfilAtivo);
 
   const turmasAtivasPorUnidade = useMemo(() => {
     if (!user) return {};
@@ -63,6 +68,7 @@ export default function TeacherProfileModal({ user, onClose, onDirectMessage, on
     const resultado = {};
 
     Object.entries(mapa).forEach(([uni, turmas]) => {
+      if (escopoRestrito && !unidadeDentroDoEscopo(uni, unidadesPermitidas)) return;
       if (inativasU.has(uni)) return;
 
       const ativas = turmas.filter(
@@ -75,7 +81,7 @@ export default function TeacherProfileModal({ user, onClose, onDirectMessage, on
     });
 
     return resultado;
-  }, [user]);
+  }, [user, escopoRestrito, unidadesPermitidas]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -84,21 +90,49 @@ export default function TeacherProfileModal({ user, onClose, onDirectMessage, on
 
     async function carregar() {
       setCarregando(true);
+      setErroCarregamento("");
 
       try {
-        const snap = await getDocs(
-          query(
-            collection(db, "checks"),
-            where("professorUid", "==", user.id)
-          )
-        );
+        const gruposUnidades = escopoRestrito ? agruparUnidades(unidadesPermitidas) : [null];
+        if (escopoRestrito && gruposUnidades.length === 0) {
+          setChecksReais([]);
+          setPendentesGerados([]);
+          setCarregando(false);
+          return;
+        }
+
+        const camposUid = ["professorUid", "uid"];
+        const consultas = gruposUnidades.flatMap((grupo) => camposUid.map(async (campoUid) => {
+          const filtros = [where(campoUid, "==", user.uid || user.id)];
+          if (grupo?.length === 1) filtros.push(where("unidade", "==", grupo[0]));
+          else if (grupo?.length) filtros.push(where("unidade", "in", grupo));
+          try {
+            return await getDocs(query(collection(db, "checks"), ...filtros));
+          } catch (error) {
+            if (error.code !== "failed-precondition" || !grupo?.length) throw error;
+            const filtrosCompatibilidade = grupo.length === 1
+              ? [where("unidade", "==", grupo[0])]
+              : [where("unidade", "in", grupo)];
+            const snapshot = await getDocs(query(collection(db, "checks"), ...filtrosCompatibilidade));
+            const uidAlvo = user.uid || user.id;
+            const documentos = snapshot.docs.filter((documento) => {
+              const dado = documento.data();
+              return (dado.professorUid || dado.uid) === uidAlvo;
+            });
+            return { docs: documentos };
+          }
+        }));
+        const snapshots = await Promise.all(consultas);
 
         if (cancelado) return;
 
+        const checksUnicos = new Map();
+        snapshots.forEach((snapshot) => snapshot.docs.forEach((d) => checksUnicos.set(d.id, d)));
         const listaChecks = [];
 
-        snap.forEach((d) => {
+        checksUnicos.forEach((d) => {
           const data = d.data();
+          if (escopoRestrito && !unidadeDentroDoEscopo(data.unidade, unidadesPermitidas)) return;
           const dataHora = data.dataHora
             ? new Date(data.dataHora)
             : null;
@@ -204,7 +238,8 @@ export default function TeacherProfileModal({ user, onClose, onDirectMessage, on
           setPendentesGerados(listaPendentes);
         }
       } catch (e) {
-        console.error(e);
+        console.error("Erro ao carregar atividades do perfil:", e);
+        if (!cancelado) setErroCarregamento("Não foi possível carregar as atividades deste perfil.");
       } finally {
         if (!cancelado) {
           setCarregando(false);
@@ -217,7 +252,7 @@ export default function TeacherProfileModal({ user, onClose, onDirectMessage, on
     return () => {
       cancelado = true;
     };
-  }, [user, calendarios, isDiaLetivo, turmasAtivasPorUnidade]);
+  }, [user, perfilAtivo, escopoRestrito, unidadesPermitidas, calendarios, isDiaLetivo, turmasAtivasPorUnidade]);
 
   const counts = {
     pendente: pendentesGerados.length,
@@ -262,7 +297,11 @@ return createPortal(
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto bg-gray-50/60 p-4 sm:p-5">
-        {carregando ? (
+        {erroCarregamento ? (
+          <p role="alert" className="rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
+            {erroCarregamento}
+          </p>
+        ) : carregando ? (
           <div className="flex flex-col items-center justify-center py-16">
             <Loader2 className="mb-3 h-8 w-8 animate-spin text-gray-500" />
 

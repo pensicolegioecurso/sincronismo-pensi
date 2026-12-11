@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import {
-  X, Mail, LogOut, Link2, Unlink, CheckCircle2, AlertCircle, Loader2,
+  X, ChevronLeft, Mail, LogOut, Link2, Unlink, CheckCircle2, AlertCircle, Loader2,
   Lock, Eye, EyeOff, KeyRound, AtSign, Save,
 } from "lucide-react";
 import {
@@ -15,8 +15,9 @@ import TurnstileChallenge from "./auth/TurnstileChallenge";
 import { validarTurnstile } from "../services/turnstile";
 import TeacherAffiliationRequestModal from "./dashboard/TeacherAffiliationRequestModal";
 
-export default function ProfileModal({ open, onClose }) {
-  const { closing, close } = useBottomSheet(onClose, 280, open);
+export default function ProfileModal({ open, onClose, inline = false }) {
+  const { closing, close: closeSheet } = useBottomSheet(onClose, 280, open && !inline);
+  const close = inline ? () => onClose?.() : closeSheet;
   const { user, logout, atualizarUsername } = useAuth();
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
@@ -214,77 +215,103 @@ export default function ProfileModal({ open, onClose }) {
 
   return (
     <>
-    <div className={`bottom-sheet-backdrop fixed inset-0 z-[120] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
-      <div className={`bottom-sheet-panel flex max-h-[94dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`} onClick={(event) => event.stopPropagation()}>
-        <header className="flex shrink-0 items-center gap-4 border-b border-gray-100 px-5 py-5 sm:px-8">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-black text-base font-semibold text-white">{(user.nome || user.email || "?").charAt(0).toUpperCase()}</div>
-          <div className="min-w-0 flex-1"><h3 className="truncate text-base font-semibold text-gray-950">{user.nome || "Meu perfil"}</h3><p className="mt-0.5 truncate text-sm text-gray-500">@{user.username || "defina_seu_usuario"}</p><p className="mt-1 flex items-center gap-2 truncate text-xs text-gray-500"><Mail size={13} />{user.email}</p></div>
-          <button type="button" onClick={close} aria-label="Fechar perfil" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100 hover:text-gray-950"><X size={18} /></button>
+    <div
+      className={inline ? "w-full" : `bottom-sheet-backdrop fixed inset-0 z-[120] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`}
+      onClick={(event) => { if (!inline && event.target === event.currentTarget) close(); }}
+    >
+      <section
+        role={inline ? "region" : "dialog"}
+        aria-modal={inline ? undefined : "true"}
+        aria-label={`Perfil de ${user.nome || user.email || "usuário"}`}
+        className={inline ? "h-[740px] w-full overflow-y-auto p-5" : `bottom-sheet-panel flex max-h-[94dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`}
+        onClick={(event) => { if (!inline) event.stopPropagation(); }}
+      >
+        <header className={inline ? "mb-8 border-b border-gray-200 pb-6" : "flex shrink-0 items-center gap-4 border-b border-gray-100 px-5 py-5 sm:px-8"}>
+          {inline ? (
+            <>
+              <button type="button" onClick={close} className="mb-4 flex min-h-9 items-center gap-2 text-sm font-medium text-gray-500 transition-colors hover:text-gray-900">
+                <ChevronLeft size={17} /> Voltar às opções
+              </button>
+              <div className="flex items-center gap-4">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gray-900 text-base font-semibold text-white">{(user.nome || user.email || "?").charAt(0).toUpperCase()}</div>
+                <div className="min-w-0">
+                  <h1 className="text-2xl font-bold leading-tight tracking-tight text-gray-950">Perfil</h1>
+                  <p className="mt-1 truncate text-sm text-gray-600">{user.nome || "Meu perfil"} · @{user.username || "defina_seu_usuario"}</p>
+                  <p className="mt-1 flex items-center gap-2 truncate text-sm text-gray-500"><Mail size={14} />{user.email}</p>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-black text-base font-semibold text-white">{(user.nome || user.email || "?").charAt(0).toUpperCase()}</div>
+              <div className="min-w-0 flex-1"><h3 className="truncate text-base font-semibold text-gray-950">{user.nome || "Meu perfil"}</h3><p className="mt-0.5 truncate text-sm text-gray-500">@{user.username || "defina_seu_usuario"}</p><p className="mt-1 flex items-center gap-2 truncate text-sm text-gray-500"><Mail size={13} />{user.email}</p></div>
+              <button type="button" onClick={close} aria-label="Fechar perfil" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100 hover:text-gray-950"><X size={18} /></button>
+            </>
+          )}
         </header>
 
-        <div className="flex-1 space-y-5 overflow-y-auto bg-gray-50/60 p-4 sm:p-7">
+        <div className={inline ? "w-full space-y-6" : "flex-1 space-y-5 overflow-y-auto bg-gray-50/60 p-4 sm:p-7"}>
           {erro && (
             <div className="flex items-start gap-2 rounded-xl bg-rose-50 p-3">
               <AlertCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
-              <p className="text-[10px] font-bold text-red-700">{erro}</p>
+              <p className="text-xs font-bold text-red-700">{erro}</p>
             </div>
           )}
           {sucesso && (
             <div className="flex items-start gap-2 rounded-xl bg-emerald-50 p-3">
               <CheckCircle2 className="w-4 h-4 text-green-700 shrink-0 mt-0.5" />
-              <p className="text-[10px] font-bold text-green-700">{sucesso}</p>
+              <p className="text-xs font-bold text-green-700">{sucesso}</p>
             </div>
           )}
-          <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
-
           {/* Edição do perfil */}
-          <form onSubmit={handleSalvarUsername} className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
-            <div className="mb-4"><h4 className="text-base font-black text-gray-900">Editar perfil</h4><p className="mt-1 text-xs text-gray-500">Personalize como as pessoas encontram você.</p></div>
-            <label htmlFor="profile-username" className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-gray-700">
+          <form onSubmit={handleSalvarUsername} className="space-y-3 border-b border-gray-200 pb-6">
+            <div><h3 className="text-sm font-semibold text-gray-900">Editar perfil</h3><p className="mt-1 text-sm text-gray-500">Personalize como as pessoas encontram você.</p></div>
+            <label htmlFor="profile-username" className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-gray-700">
               <AtSign size={13} /> Seu username
             </label>
             <div className="flex items-center gap-2">
               <span className="font-bold text-gray-400">@</span>
-              <input id="profile-username" value={usernameDraft} onChange={(event) => setUsernameDraft(event.target.value.replace(/^@+/, ""))} maxLength={20} autoComplete="username" className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold text-gray-900 outline-none transition focus:border-yellow-500 focus:bg-white" placeholder="seu.username" />
-              <button type="submit" disabled={salvandoUsername || !usernameDraft.trim()} className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-black px-4 text-xs font-bold text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50">
+              <input id="profile-username" value={usernameDraft} onChange={(event) => setUsernameDraft(event.target.value.replace(/^@+/, ""))} maxLength={20} autoComplete="username" className="min-w-0 flex-1 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-900 outline-none transition focus:border-yellow-500 focus:bg-white" placeholder="seu.username" />
+              <button type="submit" disabled={salvandoUsername || !usernameDraft.trim()} className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-black px-4 text-sm font-semibold text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50">
                 {salvandoUsername ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Salvar
               </button>
             </div>
-            <p className="mt-1.5 text-[10px] text-gray-500">De 3 a 20 caracteres: letras, números, ponto ou underline.</p>
+            <p className="mt-1.5 text-sm text-gray-500">De 3 a 20 caracteres: letras, números, ponto ou underline.</p>
           </form>
 
           {podeSolicitarVinculo && (
-            <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+            <section className="space-y-3 border-b border-gray-200 pb-6">
               <div>
-                <h4 className="text-sm font-black text-gray-900">Vínculos de professor</h4>
-                <p className="mt-1 text-xs text-gray-500">Solicite novas turmas, unidades ou matérias para lecionar.</p>
+                <h3 className="text-sm font-semibold text-gray-900">Vínculos de professor</h3>
+                <p className="mt-1 text-sm text-gray-500">Solicite novas turmas, unidades ou matérias para lecionar.</p>
               </div>
-              <button type="button" onClick={() => setSolicitacaoVinculoAberta(true)} className="rounded-xl bg-black px-4 py-2.5 text-xs font-bold text-white transition hover:bg-gray-800">
+              <button type="button" onClick={() => setSolicitacaoVinculoAberta(true)} className="flex w-full items-center justify-center gap-2 rounded-xl bg-black px-4 py-3 text-sm font-medium text-white transition hover:bg-gray-800">
                 Fazer solicitação
               </button>
             </section>
           )}
 
           {/* Segurança da conta */}
-          <div className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-5">
-            <p className="mb-3 text-sm font-semibold text-gray-900">
+          <div className="space-y-4 border-b border-gray-200 pb-6">
+            <h3 className="text-sm font-semibold text-gray-900">
               Segurança da conta
-            </p>
+            </h3>
+            <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
             <div className="space-y-2">
               {/* Senha */}
-              <div className={`flex items-center gap-2 rounded-xl border border-gray-100 p-3 ${temSenha ? "bg-emerald-50/60" : "bg-gray-50"}`}>
+              <div className={`flex items-center gap-2 border-b border-gray-100 py-3 `}>
                 <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${temSenha ? "bg-emerald-100 text-emerald-700" : "bg-gray-200 text-gray-500"}`}>
                   <Mail className="w-3.5 h-3.5 text-black" />
                 </div>
                 <div className="flex-1">
-                  <p className="text-xs font-semibold text-gray-900">E-mail e senha</p>
-                  <p className="text-[9px] text-gray-500">{temSenha ? "Vinculado" : "Não vinculado"}</p>
+                  <p className="text-sm font-semibold text-gray-900">E-mail e senha</p>
+                  <p className="text-sm text-gray-500">{temSenha ? "Vinculado" : "Não vinculado"}</p>
                 </div>
                 {temSenha && <CheckCircle2 className="w-4 h-4 text-green-700" />}
               </div>
 
               {/* Google */}
-              <div className={`flex items-center gap-2 rounded-xl border border-gray-100 p-3 ${temGoogle ? "bg-emerald-50/60" : "bg-gray-50"}`}>
+              <div className={`flex items-center gap-2 border-b border-gray-100 py-3 `}>
                 <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${temGoogle ? "bg-emerald-100" : "bg-gray-200"}`}>
                   <svg className="w-3.5 h-3.5" viewBox="0 0 24 24">
                     <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
@@ -294,8 +321,8 @@ export default function ProfileModal({ open, onClose }) {
                   </svg>
                 </div>
                 <div className="flex-1">
-                  <p className="text-xs font-semibold text-gray-900">Google</p>
-                  <p className="text-[9px] text-gray-500">{temGoogle ? "Vinculado" : "Não vinculado"}</p>
+                  <p className="text-sm font-semibold text-gray-900">Google</p>
+                  <p className="text-sm text-gray-500">{temGoogle ? "Vinculado" : "Não vinculado"}</p>
                 </div>
                 {temGoogle && <CheckCircle2 className="w-4 h-4 text-green-700" />}
               </div>
@@ -313,18 +340,18 @@ export default function ProfileModal({ open, onClose }) {
             )}
             {temGoogle && temSenha && (
               <button onClick={handleDesvincularGoogle} disabled={carregando}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-60">
+                className="flex w-full items-center justify-center gap-2 rounded-full border border-gray-200 bg-white px-5 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-60">
                 {carregando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Unlink className="w-3.5 h-3.5" />}
                 Desvincular Google
               </button>
             )}
             {temGoogle && !temSenha && (
-              <p className="text-[9px] text-gray-500 italic text-center">
+              <p className="text-sm text-gray-500 italic text-center">
                 O Google é seu único método de login. Cadastre uma senha antes de desvincular.
               </p>
             )}
             {temSenha && !temGoogle && (
-              <p className="text-[9px] text-gray-500 italic text-center">
+              <p className="text-sm text-gray-500 italic text-center">
                 Você pode vincular o Google para entrar com um clique nas próximas vezes.
               </p>
             )}
@@ -337,30 +364,30 @@ export default function ProfileModal({ open, onClose }) {
                 setSenhaAberta((v) => !v);
                 if (!senhaAberta) resetarFormSenha();
               }}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
+              className="flex w-full items-center justify-center gap-2 rounded-full border border-gray-200 bg-white px-5 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
             >
               <KeyRound className="w-3.5 h-3.5" />
               {temSenha ? "Trocar senha" : "Criar senha"}
             </button>
 
             {senhaAberta && (
-              <form onSubmit={handleTrocarSenha} className="mt-3 space-y-3 rounded-xl border border-gray-100 bg-gray-50 p-4 animate-fade-in">
+              <form onSubmit={handleTrocarSenha} className="mt-3 space-y-3 border-t border-gray-100 pt-4 animate-fade-in">
                 {erroSenha && (
                   <div className="flex items-start gap-1.5 p-1.5 bg-red-100 border border-red-400 rounded">
                     <AlertCircle className="w-3 h-3 text-red-700 shrink-0 mt-0.5" />
-                    <p className="text-[9px] font-bold text-red-700">{erroSenha}</p>
+                    <p className="text-sm font-bold text-red-700">{erroSenha}</p>
                   </div>
                 )}
                 {sucessoSenha && (
                   <div className="flex items-start gap-1.5 p-1.5 bg-green-100 border border-green-400 rounded">
                     <CheckCircle2 className="w-3 h-3 text-green-700 shrink-0 mt-0.5" />
-                    <p className="text-[9px] font-bold text-green-700">{sucessoSenha}</p>
+                    <p className="text-sm font-bold text-green-700">{sucessoSenha}</p>
                   </div>
                 )}
 
                 {temSenha && (
                   <div>
-                    <label className="block text-[9px] font-black uppercase tracking-widest text-gray-500 mb-1">
+                    <label className="block text-sm font-black uppercase tracking-widest text-gray-500 mb-1">
                       Senha atual
                     </label>
                     <div className="relative">
@@ -381,7 +408,7 @@ export default function ProfileModal({ open, onClose }) {
                 )}
 
                 <div>
-                  <label className="block text-[9px] font-black uppercase tracking-widest text-gray-500 mb-1">
+                  <label className="block text-sm font-black uppercase tracking-widest text-gray-500 mb-1">
                     {temSenha ? "Nova senha" : "Senha"}
                   </label>
                   <div className="relative">
@@ -401,7 +428,7 @@ export default function ProfileModal({ open, onClose }) {
                 </div>
 
                 <div>
-                  <label className="block text-[9px] font-black uppercase tracking-widest text-gray-500 mb-1">
+                  <label className="block text-sm font-black uppercase tracking-widest text-gray-500 mb-1">
                     Confirmar {temSenha ? "nova senha" : "senha"}
                   </label>
                   <div className="relative">
@@ -441,13 +468,13 @@ export default function ProfileModal({ open, onClose }) {
             )}
           </div>
 
-          <section className="rounded-xl border border-gray-200 bg-white p-4 space-y-2">
+          <section className="space-y-3 border-b border-gray-200 pb-6">
             <h3 className="text-sm font-bold text-gray-900">Armazenamento e cache</h3>
-            <p className="text-xs leading-relaxed text-gray-500">Seus dados são armazenados neste dispositivo para acelerar o carregamento do Sincronismo e reduzir consultas. Você pode limpar o cache quando quiser.</p>
-            <p className="text-xs text-gray-600">Aproximadamente {(cacheInfo?.bytes || 0) < 1024 * 1024 ? `${Math.max(1, Math.round((cacheInfo?.bytes || 0) / 1024))} KB` : `${((cacheInfo.bytes / (1024 * 1024))).toFixed(1)} MB`} · {cacheInfo?.count || 0} registros</p>
-            <p className="text-xs text-gray-600">Última sincronização: {cacheInfo?.lastSync ? new Date(cacheInfo.lastSync).toLocaleString("pt-BR") : "ainda não sincronizado"}</p>
-            <p className="text-[11px] text-gray-500">O Feed antigo sai do cache após 90 dias; Checks históricos são preservados. A limpeza não exclui dados da nuvem.</p>
-            {feedbackCache && <p role="status" className="text-xs font-semibold text-green-700">{feedbackCache}</p>}
+            <p className="text-sm leading-relaxed text-gray-500">Seus dados são armazenados neste dispositivo para acelerar o carregamento do Sincronismo e reduzir consultas. Você pode limpar o cache quando quiser.</p>
+            <p className="text-sm text-gray-600">Aproximadamente {(cacheInfo?.bytes || 0) < 1024 * 1024 ? `${Math.max(1, Math.round((cacheInfo?.bytes || 0) / 1024))} KB` : `${((cacheInfo.bytes / (1024 * 1024))).toFixed(1)} MB`} · {cacheInfo?.count || 0} registros</p>
+            <p className="text-sm text-gray-600">Última sincronização: {cacheInfo?.lastSync ? new Date(cacheInfo.lastSync).toLocaleString("pt-BR") : "ainda não sincronizado"}</p>
+            <p className="text-sm text-gray-500">O Feed antigo sai do cache após 90 dias; Checks históricos são preservados. A limpeza não exclui dados da nuvem.</p>
+            {feedbackCache && <p role="status" className="text-sm font-semibold text-green-700">{feedbackCache}</p>}
             <button onClick={() => { setLimpezaCompleta(false); setConfirmarLimpeza(true); }} className="rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold hover:bg-gray-50">Limpar cache</button>
           </section>
 
@@ -463,12 +490,12 @@ export default function ProfileModal({ open, onClose }) {
           {/* Logout */}
           <div className="border-t border-gray-100 pt-4">
             <button onClick={() => { close(); window.setTimeout(logout, 300); }}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 transition hover:bg-red-100">
+              className="flex w-full items-center justify-center gap-2 rounded-full px-4 py-3 text-sm font-semibold text-red-700 transition hover:bg-red-50">
               <LogOut className="w-3.5 h-3.5" /> Sair da conta
             </button>
           </div>
         </div>
-      </div>
+      </section>
     </div>
     {solicitacaoVinculoAberta && (
       <TeacherAffiliationRequestModal

@@ -1,55 +1,25 @@
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
 import {
-  X, ChevronRight, Search, BookOpen, GraduationCap, User,
-  LayoutGrid, Settings
+  ChevronLeft, ChevronRight, Search, BookOpen, GraduationCap,
+  Layers, MapPin, ArrowUpRight,
 } from "lucide-react";
-
 import { useAuth } from "../../hooks/useAuth";
-import { DISCIPLINAS_POR_ANO } from "../../utils/disciplinas";
 import { useMaterias } from "../../hooks/useMaterias";
 import { useTurmasDoProfessor } from "../../hooks/useTurmasDoProfessor";
 import { segmentoAbrangeTurma, normalizarTurma } from "../../utils/turmas";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "../../services/firebase";
-import { useBottomSheet } from "../../hooks/useBottomSheet";
 
-const ABAS = [
-  ["materia", "Matéria", BookOpen],
-  ["turma", "Turma", GraduationCap],
-];
 const normalizarBusca = (valor) => String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLocaleLowerCase("pt-BR");
 
-function Item({ icon: Icon, titulo, subtitulo, onClick, expanded }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-expanded={expanded}
-      className="flex w-full items-center gap-3 border-b border-gray-100 px-2 py-3 text-left transition-colors hover:bg-gray-50 active:bg-gray-100"
-    >
-      <Icon size={18} className="shrink-0 text-black" />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-semibold">{titulo}</span>
-        {subtitulo && <span className="block truncate text-sm text-gray-400">{subtitulo}</span>}
-      </span>
-      <ChevronRight size={18} className="shrink-0 text-gray-300" />
-    </button>
-  );
-}
-
-function Vazio({ children }) {
-  return <p className="py-8 text-center text-sm text-gray-400">{children}</p>;
-}
-
-export default function MaisProfessorModal({ onClose, onNavigate }) {
-  const { closing, close } = useBottomSheet(onClose);
+export default function MaisProfessorModal({ onClose, onNavigate, onScreenChange, inline = false, abaInicial = "materia" }) {
   const { user } = useAuth();
   const { materias } = useMaterias();
-  const [aba, setAba] = useState("materia");
   const [busca, setBusca] = useState("");
-  const [unidadeMateria, setUnidadeMateria] = useState("");
-  const [materiaExpandida, setMateriaExpandida] = useState("");
   const [sincronismos, setSincronismos] = useState([]);
+  const [aba, setAba] = useState(abaInicial);
+  const [materiaExpandida, setMateriaExpandida] = useState("");
+  const opcoesRef = useRef(null);
 
   useEffect(() => {
     let ativo = true;
@@ -58,6 +28,10 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
     }).catch((error) => console.error("Erro ao carregar sincronismos:", error));
     return () => { ativo = false; };
   }, []);
+
+  useEffect(() => {
+    onScreenChange?.();
+  }, [aba, onScreenChange]);
 
   const turmasPorUnidade = useTurmasDoProfessor(user);
 
@@ -81,8 +55,6 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
         const unidadePermitida = sync.todasUnidades !== false || (sync.unidades || []).some((item) => normalizarUn(item) === unidadeNormalizada);
         const unidadeExcluida = (sync.unidadesExcluidas || []).some((item) => normalizarUn(item) === unidadeNormalizada);
         if (!unidadePermitida || unidadeExcluida) return;
-        // A lista de turmas vem do vínculo do professor. Os segmentos do
-        // sincronismo descrevem a planilha, não quais turmas ele leciona.
         const turmasCompativeis = turmas.filter((turma) =>
           segmentos.some((segmento) =>
             [turma.serie, turma.nome].filter(Boolean).some((referencia) =>
@@ -103,183 +75,216 @@ export default function MaisProfessorModal({ onClose, onNavigate }) {
       });
     });
 
-    Object.entries(DISCIPLINAS_POR_ANO).forEach(([ano, lista]) => {
-      disciplinasDoUsuario.forEach((key) => {
-        if (!lista[key] || sincronismos.some((item) => item.materia === key)) return;
-        Object.entries(turmasPorUnidade).forEach(([unidade, turmas]) => {
-          const segmentosLegados = lista[key].abas || [];
-          const turmasCompativeis = turmas.filter((turma) =>
-            segmentosLegados.some((segmento) =>
-              [turma.serie, turma.nome].filter(Boolean).some((referencia) =>
-                segmentoAbrangeTurma(segmento, referencia)
-              )
-            )
-          );
-          if (!turmasCompativeis.length) return;
-          const chave = `${key}:${ano}:${normalizarUn(unidade)}`;
-          if (!cards.has(chave)) cards.set(chave, { key, ano, nome: base[key]?.nome || lista[key].nome || key, unidade, turmas: [...new Map(turmasCompativeis.map((turma) => [normalizarTurma(turma.nome), turma.nome])).values()] });
-        });
-      });
-    });
-
     return [...cards.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR") || Number(a.ano) - Number(b.ano) || a.unidade.localeCompare(b.unidade, "pt-BR"));
   }, [user, sincronismos, materias, turmasPorUnidade]);
 
-  const cardsMateria = useMemo(() => {
-    return disciplinas.map((d) => ({ ...d, id: `${d.key}-${d.ano}-${d.unidade}`, turma: null, qtdTurmas: d.turmas.length }));
-  }, [disciplinas]);
+  const cardsMateria = useMemo(() => disciplinas.map((d) => ({ ...d, id: `${d.key}-${d.ano}-${d.unidade}`, turma: null, qtdTurmas: d.turmas.length })), [disciplinas]);
+  const cardsTurma = useMemo(() => disciplinas.flatMap((d) => d.turmas.map((turma) => ({ ...d, id: `${d.key}-${d.ano}-${d.unidade}-${turma}`, turma, qtdTurmas: null }))), [disciplinas]);
 
-  const cardsTurma = useMemo(() => {
-    return disciplinas.flatMap((d) => d.turmas.map((turma) => ({ ...d, id: `${d.key}-${d.ano}-${d.unidade}-${turma}`, turma, qtdTurmas: null })));
-  }, [disciplinas]);
-
-  const unidadesMateria = useMemo(
-    () => [...new Set(cardsMateria.map((card) => card.unidade))].sort((a, b) => a.localeCompare(b, "pt-BR")),
-    [cardsMateria]
-  );
   const termo = normalizarBusca(busca);
-  const bate = (...partes) =>
-    !termo || normalizarBusca(partes.filter(Boolean).join(" ")).includes(termo);
+  const bate = (...partes) => !termo || normalizarBusca(partes.filter(Boolean).join(" ")).includes(termo);
 
   const abrir = (card) => {
     onNavigate?.(card);
-    close();
+    onClose();
   };
 
-  const trocarAba = (id) => {
-    setAba(id);
-    setBusca("");
-    setMateriaExpandida("");
-  };
-
-  const materiasFiltradas = cardsMateria.filter((c) =>
-    (!unidadeMateria || normalizarBusca(c.unidade) === normalizarBusca(unidadeMateria))
-      && bate(c.nome, c.unidade)
-  );
+  const materiasFiltradas = cardsMateria.filter((c) => bate(c.nome, c.unidade));
   const turmasFiltradas = cardsTurma.filter((c) => bate(c.turma, c.nome, c.unidade));
-  const titulo = "Mais";
+  const materiaSelecionada = materiasFiltradas.find((item) => item.id === materiaExpandida);
+
+  const rolarCarrossel = (ref, direcao) => {
+    ref.current?.scrollBy({ left: direcao * 260, behavior: "smooth" });
+  };
 
   return (
-    <div
-      className={`bottom-sheet-backdrop fixed inset-0 z-[200] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`}
-      onClick={(event) => { if (event.target === event.currentTarget) close(); }}
-    >
-      <div
-        className={`bottom-sheet-panel max-h-[94dvh] w-full max-w-3xl overflow-y-auto rounded-t-[28px] border border-gray-100 bg-white p-5 pb-[max(24px,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,0.12)] sm:p-8 ${closing ? "is-closing" : ""}`}
-        style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <style>{`::-webkit-scrollbar { display: none; }`}</style>
-
-        <div className="mb-4 flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <LayoutGrid size={19} className="shrink-0 text-black" />
-            <h2 className="truncate text-xl font-extrabold">{titulo}</h2>
+    <div className={`${inline ? "min-h-full w-full" : "fixed inset-0 overflow-y-auto"} flex flex-col bg-white animate-fade-in`}>
+      <div className="mx-auto flex w-full max-w-[1100px] flex-1 flex-col p-5">
+        <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-[#111]">Opções</h1>
+            <p className="mt-1 text-sm text-gray-500">Encontre os sincronismos disponíveis para suas matérias e turmas.</p>
           </div>
-          <button
-            type="button"
-            onClick={close}
-            aria-label="Fechar"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#f2f2f2]"
-          >
-            <X size={18} />
-          </button>
-        </div>
+          <label className="relative w-full sm:w-[320px]">
+            <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
+            <span className="sr-only">Buscar opções</span>
+            <input
+              type="search"
+              placeholder="Buscar matéria, turma ou unidade"
+              value={busca}
+              onChange={(event) => setBusca(event.target.value)}
+              className="w-full rounded-xl border border-gray-200 bg-white py-2.5 pl-11 pr-4 text-sm outline-none transition focus:border-gray-400 focus:ring-1 focus:ring-gray-400"
+            />
+          </label>
+          {!inline && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-600 transition hover:bg-gray-50"
+            >
+              Fechar
+            </button>
+          )}
+        </header>
 
-        <div className="mb-5"><h3 className="text-base font-semibold text-gray-950">O que você gostaria de acessar?</h3><p className="mt-1 text-sm text-gray-500">Busque suas matérias ou turmas.</p></div>
-
-        <>
-          <div className="mb-4 flex rounded-2xl bg-[#f2f2f2] p-1">
-            {ABAS.map(([id, label]) => (
+        <section className="mb-8">
+          <div className="mb-3">
+            <h2 className="text-base font-semibold text-gray-950">Explorar por</h2>
+            <p className="mt-0.5 text-xs text-gray-500">Escolha como quer encontrar seus conteúdos.</p>
+          </div>
+          <div className="inline-flex max-w-full rounded-xl border border-gray-200 bg-gray-100 p-1">
+            {[
+              { id: "materia", label: "Matéria", Icone: BookOpen },
+              { id: "turma", label: "Turma", Icone: GraduationCap },
+            ].map(({ id, label, Icone }) => (
               <button
-                key={id}
                 type="button"
-                onClick={() => trocarAba(id)}
-                className={`flex-1 rounded-xl py-3 text-sm font-semibold transition-colors ${
-                  aba === id ? "bg-white shadow-sm" : "text-gray-400"
+                key={id}
+                onClick={() => {
+                  setAba(id);
+                  setBusca("");
+                  setMateriaExpandida("");
+                }}
+                aria-pressed={aba === id}
+                className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${
+                  aba === id ? "bg-white text-gray-950 shadow-sm" : "text-gray-500 hover:text-gray-900"
                 }`}
               >
-                {label}
+                <Icone size={16} />
+                Explorar por {label.toLocaleLowerCase("pt-BR")}
               </button>
             ))}
           </div>
-        </>
+        </section>
 
-        <label className="mb-3 flex items-center gap-3 rounded-2xl bg-[#f2f2f2] px-4 py-3">
-          <Search size={18} className="text-gray-400" />
-          <input
-            type="search"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar..."
-            className="min-w-0 flex-1 bg-transparent text-[16px] outline-none"
-          />
-        </label>
+        <section className="min-w-0">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-gray-950">Para você</h2>
+              <p className="mt-0.5 text-xs text-gray-500">
+                {aba === "materia" ? "Sincronismos organizados por matéria." : "Acesse os sincronismos de cada turma."}
+              </p>
+            </div>
+            <div className="flex items-center gap-1">
+              <button type="button" onClick={() => rolarCarrossel(opcoesRef, -1)} aria-label="Opções anteriores" className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 transition hover:bg-gray-50">
+                <ChevronLeft size={17} />
+              </button>
+              <button type="button" onClick={() => rolarCarrossel(opcoesRef, 1)} aria-label="Próximas opções" className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 transition hover:bg-gray-50">
+                <ChevronRight size={17} />
+              </button>
+            </div>
+          </div>
 
-        {aba === "materia" && (
-          <label className="mb-3 flex items-center gap-3 rounded-2xl bg-[#f2f2f2] px-4 py-3">
-            <span className="shrink-0 text-sm font-semibold text-gray-500">Unidade</span>
-            <select
-              value={unidadeMateria}
-              onChange={(event) => setUnidadeMateria(event.target.value)}
-              className="min-w-0 flex-1 bg-transparent text-sm font-semibold text-gray-900 outline-none"
-              aria-label="Filtrar matérias por unidade"
-            >
-              <option value="">Todas as unidades</option>
-              {unidadesMateria.map((unidade) => <option key={unidade} value={unidade}>{unidade}</option>)}
-            </select>
-          </label>
-        )}
-
-        <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
-          {aba === "materia" && (
+          {aba === "materia" ? (
             <>
-              {materiasFiltradas.map((c) => (
-                <div key={c.id} className="rounded-xl border-b border-gray-100">
-                  <Item
-                    icon={BookOpen}
-                    titulo={c.nome}
-                    subtitulo={`${c.ano} · ${c.unidade} · ${c.qtdTurmas} ${c.qtdTurmas === 1 ? "turma" : "turmas"}`}
-                    onClick={() => setMateriaExpandida((atual) => atual === c.id ? "" : c.id)}
-                    expanded={materiaExpandida === c.id}
-                  />
-                  {materiaExpandida === c.id && (
-                    <div className="mb-2 ml-8 border-l-2 border-gray-100 pl-2">
-                      {c.turmas.map((turma) => (
+              <div ref={opcoesRef} className="flex snap-x gap-3 overflow-x-auto pb-3 hide-scrollbar">
+                {materiasFiltradas.map((item, index) => {
+                  const selecionada = materiaExpandida === item.id;
+                  return (
+                    <article key={item.id} className={`w-[220px] shrink-0 snap-start overflow-hidden rounded-2xl border bg-white transition ${selecionada ? "border-gray-900 shadow-sm" : "border-gray-200"}`}>
+                      <div className="relative h-[100px] overflow-hidden">
+                        <img
+                          src={index % 2 === 0
+                            ? "https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=700&q=80"
+                            : "https://images.unsplash.com/photo-1503676260728-1c00da094a0b?auto=format&fit=crop&w=700&q=80"}
+                          alt=""
+                          className="h-full w-full object-cover"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/35 to-transparent" />
+                        <span className="absolute bottom-2 left-2 flex h-9 w-9 items-center justify-center rounded-xl border border-white/40 bg-white/90 text-gray-800 backdrop-blur">
+                          <BookOpen size={18} strokeWidth={1.6} />
+                        </span>
+                      </div>
+                      <div className="flex min-h-[140px] flex-col p-4">
+                        <h3 className="truncate text-sm font-semibold text-gray-950">{item.nome}</h3>
+                        <p className="mt-1 truncate text-xs text-gray-500">{item.unidade} · {item.ano}</p>
+                        <p className="mt-2 text-xs text-gray-500">{item.qtdTurmas} {item.qtdTurmas === 1 ? "turma disponível" : "turmas disponíveis"}</p>
                         <button
-                          key={turma}
                           type="button"
-                          onClick={() => abrir({ ...c, turma })}
-                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-gray-700 transition hover:bg-gray-50"
+                          onClick={() => setMateriaExpandida((atual) => atual === item.id ? "" : item.id)}
+                          aria-expanded={selecionada}
+                          className="mt-auto flex w-full items-center justify-center gap-1.5 rounded-lg bg-black py-2 text-xs font-semibold text-white transition hover:bg-gray-800"
                         >
-                          <GraduationCap size={16} className="shrink-0 text-gray-500" />
-                          <span className="min-w-0 flex-1 truncate">{turma}</span>
-                          <ChevronRight size={16} className="shrink-0 text-gray-300" />
+                          {selecionada ? "Fechar turmas" : "Ver turmas"}
+                          <ArrowUpRight size={14} />
                         </button>
-                      ))}
+                      </div>
+                    </article>
+                  );
+                })}
+                {materiasFiltradas.length === 0 && (
+                  <div className="w-full rounded-xl border border-dashed border-gray-200 py-10 text-center text-sm text-gray-500">
+                    Nenhuma matéria encontrada.
+                  </div>
+                )}
+              </div>
+              {materiaSelecionada && (
+                <div className="mt-2 rounded-2xl border border-gray-200 bg-gray-50/70 p-4 sm:p-5">
+                  <div className="mb-3 flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-semibold text-gray-950">{materiaSelecionada.nome}</h3>
+                      <p className="mt-1 flex items-center gap-1 text-xs text-gray-500">
+                        <MapPin size={13} /> {materiaSelecionada.unidade} · {materiaSelecionada.ano}
+                      </p>
                     </div>
-                  )}
+                    <Layers size={17} className="shrink-0 text-gray-400" />
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {materiaSelecionada.turmas.map((turma) => (
+                      <button
+                        key={turma}
+                        type="button"
+                        onClick={() => abrir({ ...materiaSelecionada, turma })}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-left text-sm font-medium text-gray-700 transition hover:border-gray-400 hover:text-gray-950"
+                      >
+                        <span className="truncate">{turma}</span>
+                        <ChevronRight size={16} className="shrink-0 text-gray-400" />
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              ))}
-              {materiasFiltradas.length === 0 && <Vazio>Nenhuma matéria encontrada.</Vazio>}
+              )}
             </>
-          )}
-
-          {aba === "turma" && (
-            <>
-              {turmasFiltradas.map((c) => (
-                <Item
-                  key={c.id}
-                  icon={GraduationCap}
-                  titulo={c.turma}
-                  subtitulo={`${c.nome} · ${c.ano} · ${c.unidade}`}
-                  onClick={() => abrir(c)}
-                />
+          ) : (
+            <div ref={opcoesRef} className="flex snap-x gap-3 overflow-x-auto pb-3 hide-scrollbar">
+              {turmasFiltradas.map((item, index) => (
+                <button
+                  type="button"
+                  key={item.id}
+                  onClick={() => abrir(item)}
+                  className="group w-[220px] shrink-0 snap-start overflow-hidden rounded-2xl border border-gray-200 bg-white text-left transition hover:border-gray-400 hover:shadow-sm"
+                >
+                  <div className="relative h-[100px] overflow-hidden">
+                    <img
+                      src={index % 2 === 0
+                        ? "https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=700&q=80"
+                        : "https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=700&q=80"}
+                      alt=""
+                      className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/35 to-transparent" />
+                    <span className="absolute bottom-2 left-2 flex h-9 w-9 items-center justify-center rounded-xl border border-white/40 bg-white/90 text-gray-800 backdrop-blur">
+                      <GraduationCap size={19} strokeWidth={1.6} />
+                    </span>
+                  </div>
+                  <span className="flex min-h-[140px] flex-col p-4">
+                    <span className="truncate text-sm font-semibold text-gray-950">{item.turma}</span>
+                    <span className="mt-1 truncate text-xs text-gray-500">{item.nome} · {item.ano}</span>
+                    <span className="mt-1 flex items-center gap-1 truncate text-xs text-gray-500"><MapPin size={12} /> {item.unidade}</span>
+                    <span className="mt-auto flex items-center gap-1 pt-3 text-xs font-semibold text-gray-900">
+                      Acessar <ChevronRight size={14} />
+                    </span>
+                  </span>
+                </button>
               ))}
-              {turmasFiltradas.length === 0 && <Vazio>Nenhuma turma encontrada.</Vazio>}
-            </>
+              {turmasFiltradas.length === 0 && (
+                <div className="w-full rounded-xl border border-dashed border-gray-200 py-10 text-center text-sm text-gray-500">
+                  Nenhuma turma encontrada.
+                </div>
+              )}
+            </div>
           )}
-        </div>
+        </section>
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 // src/pages/StartTab.jsx
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
+import { CalendarDays, ChevronDown, Filter } from "lucide-react";
 import { useAuth } from "../../hooks/useAuth";
 import { useChecksDoProfessor } from "../../hooks/useChecksDoProfessor";
 import { useCalendario } from "../../hooks/useCalendario";
@@ -8,11 +9,7 @@ import { obterTurmasAtivas } from "../../utils/turmasAtivas";
 import { obterDataAtual, obterLimiteDePendencias } from "../../config/dataAtual";
 import { calcularResumoPorTurma } from "../../utils/classDaySummary";
 
-import StartHeader from "./start/StartHeader";
 import StartStats from "./start/StartStats";
-import { ChatModal } from "../../features/chat/components/ChatModal";
-import { useChatModal } from "../../features/chat/hooks/useChatModal";
-import { Eye } from "lucide-react";
 
 function converterData(valor) {
   if (!valor) return null;
@@ -43,46 +40,76 @@ function formatarDataLocal(data) {
   return `${ano}-${mes}-${dia}`;
 }
 
-function pertenceAoPeriodo(data, filtroTempo, hoje) {
-  if (filtroTempo === "hoje") return data.getTime() === hoje.getTime();
-  if (filtroTempo === "mes") {
-    return data.getFullYear() === hoje.getFullYear() && data.getMonth() === hoje.getMonth();
+function pertenceAoPeriodo(data, filtroPeriodo, dataReferencia, dataInicioCustom, dataFimCustom) {
+  if (filtroPeriodo === "dia") return formatarDataLocal(data) === formatarDataLocal(dataReferencia);
+  if (filtroPeriodo === "mes") {
+    return data.getFullYear() === dataReferencia.getFullYear()
+      && data.getMonth() === dataReferencia.getMonth();
   }
-  if (filtroTempo === "ano") return data.getFullYear() === hoje.getFullYear();
-  return true;
+  if (filtroPeriodo === "ano") return data.getFullYear() === dataReferencia.getFullYear();
+  if (filtroPeriodo === "custom") {
+    const dataString = formatarDataLocal(data);
+    return Boolean(dataInicioCustom && dataFimCustom && dataInicioCustom <= dataFimCustom
+      && dataString >= dataInicioCustom && dataString <= dataFimCustom);
+  }
+  return false;
 }
 
-export default function StartTab({
-  onBack,
-  onChat,
-  onDirects,
-  onOpenProfile,
-  onOpenTab,
-  atalhosInicio = [],
-  atalhosPessoa = [],
-  atalhosEntidade = [],
-  onOpenPerson,
-  onFamily,
-  onDownloadPDF,
-  familyMode,
-}) {
+export default function StartTab() {
   const { user } = useAuth();
-  const [filtroTempo, setFiltroTempo] = useState("mes");
+  const [filtroPeriodo, setFiltroPeriodo] = useState("mes");
+  const [dataReferencia, setDataReferencia] = useState(obterDataAtual);
+  const [dataInicioCustom, setDataInicioCustom] = useState("");
+  const [dataFimCustom, setDataFimCustom] = useState("");
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const filterRef = useRef(null);
+
   const periodoChecks = useMemo(() => {
-    const hoje = obterDataAtual();
-    if (filtroTempo === "hoje") return formatarDataLocal(hoje);
-    if (filtroTempo === "mes") return {
-      inicio: formatarDataLocal(new Date(hoje.getFullYear(), hoje.getMonth(), 1)),
-      fim: formatarDataLocal(new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0)),
+    if (filtroPeriodo === "dia") return formatarDataLocal(dataReferencia);
+    if (filtroPeriodo === "mes") return {
+      inicio: formatarDataLocal(new Date(dataReferencia.getFullYear(), dataReferencia.getMonth(), 1)),
+      fim: formatarDataLocal(new Date(dataReferencia.getFullYear(), dataReferencia.getMonth() + 1, 0)),
     };
-    if (filtroTempo === "ano") return String(hoje.getFullYear());
+    if (filtroPeriodo === "ano") return String(dataReferencia.getFullYear());
+    if (filtroPeriodo === "custom" && dataInicioCustom && dataFimCustom && dataInicioCustom <= dataFimCustom) {
+      return { inicio: dataInicioCustom, fim: dataFimCustom };
+    }
     return null;
-  }, [filtroTempo]);
-  const [secoesVisiveis, setSecoesVisiveis] = useState({ resumo: false, turmas: false, unidades: false });
+  }, [filtroPeriodo, dataReferencia, dataInicioCustom, dataFimCustom]);
+
+  useEffect(() => {
+    function handleClickOutside(event) {
+      if (filterRef.current && !filterRef.current.contains(event.target)) {
+        setIsFilterOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const alterarPeriodo = (direcao) => {
+    setDataReferencia((atual) => {
+      if (filtroPeriodo === "dia") {
+        const proximaData = new Date(atual);
+        proximaData.setDate(proximaData.getDate() + direcao);
+        return proximaData;
+      }
+      if (filtroPeriodo === "ano") {
+        return new Date(atual.getFullYear() + direcao, atual.getMonth(), 1);
+      }
+      return new Date(atual.getFullYear(), atual.getMonth() + direcao, 1);
+    });
+  };
+
+  const labelPeriodo = filtroPeriodo === "dia"
+    ? dataReferencia.toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" })
+    : filtroPeriodo === "ano"
+      ? String(dataReferencia.getFullYear())
+      : `${dataReferencia.toLocaleDateString("pt-BR", { month: "long" })} ${dataReferencia.getFullYear()}`;
+  const [secoesVisiveis, setSecoesVisiveis] = useState({ resumo: true, turmas: true, unidades: true });
   const algumaSecaoVisivel = Object.values(secoesVisiveis).some(Boolean);
   const { checksDocumentos, carregandoChecks } = useChecksDoProfessor(user?.uid, periodoChecks, algumaSecaoVisivel);
   const { isDiaLetivo, calendarios, carregandoCalendarios } = useCalendario(algumaSecaoVisivel);
-  const chat = useChatModal();
 
   const [statsReais, setStatsReais] = useState({
     concluidas: 0,
@@ -145,7 +172,13 @@ export default function StartTab({
         dataCadastro,
         hoje: hojeString,
         limitePendencias,
-        pertenceAoPeriodo: (data) => pertenceAoPeriodo(data, filtroTempo, hoje),
+        pertenceAoPeriodo: (data) => pertenceAoPeriodo(
+          data,
+          filtroPeriodo,
+          dataReferencia,
+          dataInicioCustom,
+          dataFimCustom
+        ),
         isDiaLetivo: (data, turma, _serie, unidade) =>
           isDiaLetivo(data, turma, extrairSerieTurma(turma) || turma, unidade),
       });
@@ -173,7 +206,10 @@ export default function StartTab({
     userTurmas.length,
     turmasAtivasPorUnidade,
     checksDocumentos,
-    filtroTempo,
+    filtroPeriodo,
+    dataReferencia,
+    dataInicioCustom,
+    dataFimCustom,
     isDiaLetivo,
     calendarios,
     carregandoChecks,
@@ -182,46 +218,115 @@ export default function StartTab({
   ]);
 
   return (
-    <div className="w-full min-w-0 pb-10 animate-fade-in">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6">
-        <StartHeader
-          user={user}
-          filtroTempo={filtroTempo}
-          setFiltroTempo={setFiltroTempo}
-          onBack={onBack}
-          onChat={onChat || chat.abrir}
-          onDirects={onDirects}
-          onProfile={onOpenProfile}
-          onFamily={onFamily}
-          onDownloadPDF={onDownloadPDF}
-          familyMode={familyMode}
-        />
-
-        <div className="mb-8 mt-8 flex flex-col gap-1 px-1">
-          <h1 className="flex flex-wrap items-center gap-2 text-2xl font-black tracking-tight text-gray-900 sm:text-3xl">
-            Olá,
-            <span className="inline-block rounded-lg bg-pensi-yellow px-3 py-0.5 text-black shadow-sm">
-              {(user?.nome || "Professor").trim().split(/\s+/)[0]}
-            </span>
-            !
+    <div className="h-[740px] w-full min-w-0 overflow-hidden p-5 animate-fade-in">
+      <div className="h-full overflow-y-auto hide-scrollbar">
+        <div className="mb-8 flex flex-col gap-1 px-1">
+          <h1 className="text-2xl font-bold tracking-tight text-gray-950">
+            Olá, {(user?.nome || "Professor").trim().split(/\s+/)[0]}!
           </h1>
-          <p className="mt-1 text-sm font-medium text-gray-500">Bom ter você aqui novamente. Aqui está o resumo do seu dia.</p>
+          <p className="mt-1 text-sm text-gray-500">Bom ter você aqui novamente. Aqui está o resumo do seu dia.</p>
         </div>
 
-        {(atalhosInicio.length > 0 || atalhosPessoa.length > 0 || atalhosEntidade.length > 0) && (
-          <div className="mb-5 flex flex-wrap gap-2" aria-label="Atalhos">
-            {atalhosInicio.map((atalho) => {
-              const config = {
-                feed: { label: "Feed", action: () => onOpenTab?.("feed") },
-                directs: { label: "Meus directs", action: onDirects },
-                profile: { label: "Meu perfil", action: onOpenProfile },
-              }[atalho];
-              return config ? <button key={atalho} type="button" onClick={config.action} className="rounded-full border border-gray-200 bg-white px-4 py-2 text-xs font-bold text-gray-700 shadow-sm transition hover:border-amber-300 hover:bg-amber-50">{config.label}</button> : null;
-            })}
-            {atalhosPessoa.map((pessoa) => <button key={pessoa.id} type="button" onClick={() => onOpenPerson?.(pessoa)} className="rounded-full border border-gray-200 bg-white px-4 py-2 text-xs font-bold text-gray-700 shadow-sm transition hover:border-amber-300 hover:bg-amber-50">Perfil: {pessoa.nome}</button>)}
-            {atalhosEntidade.map((atalho) => <button key={atalho.id} type="button" onClick={() => onNavigate?.(atalho)} className="rounded-full border border-gray-200 bg-white px-4 py-2 text-xs font-bold text-gray-700 shadow-sm transition hover:border-amber-300 hover:bg-amber-50">{atalho.label}</button>)}
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <div className="relative" ref={filterRef}>
+              <button
+                type="button"
+                onClick={() => setIsFilterOpen((aberto) => !aberto)}
+                aria-expanded={isFilterOpen}
+                aria-label="Filtros do período"
+                className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${
+                  filtroPeriodo !== "mes" ? "bg-black text-white" : "bg-gray-100 text-gray-800 hover:bg-gray-200"
+                }`}
+              >
+                <Filter size={14} />
+                Filtros
+                <ChevronDown size={14} className="ml-1 opacity-60" />
+              </button>
+
+              {isFilterOpen && (
+                <div className="absolute left-0 top-full z-50 mt-2 w-72 rounded-xl border border-gray-200 bg-white p-4 shadow-lg animate-fade-in">
+                  <div className="mb-4">
+                    <span className="mb-2 block text-[11px] font-bold uppercase tracking-wider text-gray-400">Período</span>
+                    <div className="flex gap-1 rounded-xl border border-gray-100 bg-gray-50 p-1">
+                      {[
+                        { id: "dia", label: "Dia" },
+                        { id: "mes", label: "Mês" },
+                        { id: "ano", label: "Ano" },
+                        { id: "custom", label: "Customizado" },
+                      ].map((periodo) => (
+                        <button
+                          key={periodo.id}
+                          type="button"
+                          onClick={() => {
+                            setFiltroPeriodo(periodo.id);
+                            if (periodo.id !== "custom") setDataReferencia(obterDataAtual());
+                          }}
+                          aria-pressed={filtroPeriodo === periodo.id}
+                          className={`flex-1 rounded-lg py-2 text-xs font-bold transition-all ${
+                            filtroPeriodo === periodo.id
+                              ? "bg-white text-gray-900 shadow-sm ring-1 ring-black/5"
+                              : "text-gray-500 hover:text-gray-900"
+                          }`}
+                        >
+                          {periodo.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {filtroPeriodo !== "custom" ? (
+                    <div className="mb-4 flex items-center justify-between rounded-xl border border-gray-100 bg-gray-50 p-1">
+                      <button
+                        type="button"
+                        onClick={() => alterarPeriodo(-1)}
+                        aria-label="Período anterior"
+                        className="rounded-lg p-2 transition hover:bg-white hover:shadow-sm"
+                      >
+                        <ChevronDown size={14} className="rotate-90" />
+                      </button>
+                      <span className="text-xs font-bold capitalize text-gray-700">{labelPeriodo}</span>
+                      <button
+                        type="button"
+                        onClick={() => alterarPeriodo(1)}
+                        aria-label="Próximo período"
+                        className="rounded-lg p-2 transition hover:bg-white hover:shadow-sm"
+                      >
+                        <ChevronDown size={14} className="-rotate-90" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="mb-4 space-y-2 rounded-xl border border-gray-100 bg-gray-50 p-2">
+                      <label className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-2 py-1.5">
+                        <CalendarDays size={14} className="text-gray-400" />
+                        <span className="sr-only">Data inicial</span>
+                        <input
+                          type="date"
+                          value={dataInicioCustom}
+                          onChange={(event) => setDataInicioCustom(event.target.value)}
+                          className="w-full bg-transparent text-xs font-bold outline-none"
+                        />
+                      </label>
+                      <label className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-2 py-1.5">
+                        <CalendarDays size={14} className="text-gray-400" />
+                        <span className="sr-only">Data final</span>
+                        <input
+                          type="date"
+                          value={dataFimCustom}
+                          onChange={(event) => setDataFimCustom(event.target.value)}
+                          className="w-full bg-transparent text-xs font-bold outline-none"
+                        />
+                      </label>
+                      {dataInicioCustom && dataFimCustom && dataInicioCustom > dataFimCustom && (
+                        <p className="px-1 text-[11px] font-medium text-red-600">A data inicial deve ser anterior à final.</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
-        )}
+        </div>
 
         <StartStats
           carregando={carregandoStats || carregandoChecks || carregandoCalendarios}
@@ -233,7 +338,6 @@ export default function StartTab({
         />
 
       </div>
-      <ChatModal aberto={chat.aberto} onClose={chat.fechar} />
     </div>
   );
 }

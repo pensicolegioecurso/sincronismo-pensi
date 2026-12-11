@@ -1,34 +1,63 @@
 @import "tailwindcss";
 
 @theme {
-  --color-pensi-yellow: #f4b400;
-  --color-pensi-yellow-hover: #e0a300;
+  /* Cores Pensi */
+  --color-pensi-yellow: #F5C518;
+  --color-pensi-yellow-hover: #e0b400;
   --color-pensi-yellow-light: #fff8e1;
-  --color-pensi-dark: #212121;
+  --color-pensi-dark: #111111;
   --color-pensi-line: #e3e3e3;
-  --color-pensi-bg: #f6f6f4;
+  --color-pensi-bg: #F1F2F4;
   --color-pensi-text: #2c2c2c;
-  --color-pensi-muted: #707070;
+  --color-pensi-muted: #6B7280;
   --color-pensi-success: #2e7d32;
   --color-pensi-danger: #c62828;
 
-  --font-sans: "Arial", "Helvetica", sans-serif;
+  /* Laranja complementar (apenas apoio visual) */
+  --color-pensi-orange-400: #FB923C;
+  --color-pensi-orange-500: #F97316;
+  --color-pensi-orange-600: #EA580C;
+
+  /* Fonte */
+  --font-sans: "Archivo", "Arial", "Helvetica", sans-serif;
 }
 
 @layer base {
+  * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  *::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
   html, body, #root {
     min-height: 100%;
   }
   body {
     background-color: var(--color-pensi-bg);
-    color: var(--color-pensi-text);
+    color: var(--color-pensi-dark);
     font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
   }
   button {
     font-family: inherit;
   }
 }
 
+/* ---------- Utilitários ---------- */
+@layer utilities {
+  .bg-hero-gradient {
+    background: radial-gradient(
+      circle at top right,
+      rgba(245, 197, 24, 0.25) 0%,
+      rgba(241, 242, 244, 1) 50%
+    );
+  }
+}
+
+/* ---------- Componentes base (mantidos do projeto) ---------- */
 @layer components {
   .btn-primary {
     @apply inline-flex items-center gap-2 bg-pensi-yellow text-pensi-dark border border-pensi-yellow font-bold text-sm px-6 py-3 rounded-lg cursor-pointer transition hover:bg-pensi-yellow-hover;
@@ -73,43 +102,11 @@
   }
 }
 
-@import "tailwindcss";
-
-@theme {
-  --color-pensi-yellow: #F5C518;
-  --color-pensi-yellow-hover: #e0b400;
-  --color-pensi-bg: #F1F2F4;
-  --color-pensi-dark: #111111;
-  --color-pensi-muted: #6B7280;
-
-  --font-sans: "Archivo", sans-serif;
-}
-
-@layer base {
-  html, body, #root {
-    min-height: 100%;
-  }
-  body {
-    background-color: var(--color-pensi-bg);
-    color: var(--color-pensi-dark);
-    font-family: var(--font-sans);
-    -webkit-font-smoothing: antialiased;
-  }
-  button {
-    font-family: inherit;
-  }
-}
-
-@layer utilities {
-  .bg-hero-gradient {
-    background: radial-gradient(circle at top right, rgba(245, 197, 24, 0.25) 0%, rgba(241, 242, 244, 1) 50%);
-  }
-}
-
-@keyframes sheet-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+/* ---------- Animações bottom sheet (mantidas) ---------- */
+@keyframes sheet-backdrop-in  { from { opacity: 0; } to { opacity: 1; } }
 @keyframes sheet-backdrop-out { from { opacity: 1; } to { opacity: 0; } }
-@keyframes sheet-panel-in { from { transform: translateY(100%); } to { transform: translateY(0); } }
-@keyframes sheet-panel-out { from { transform: translateY(0); } to { transform: translateY(100%); } }
+@keyframes sheet-panel-in     { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes sheet-panel-out    { from { transform: translateY(0); } to { transform: translateY(100%); } }
 
 .bottom-sheet-backdrop { animation: sheet-backdrop-in 220ms ease-out both; }
 .bottom-sheet-backdrop.is-closing { animation: sheet-backdrop-out 240ms ease-in both; }
@@ -117,6 +114,10 @@
 .bottom-sheet-panel.is-closing { animation: sheet-panel-out 240ms cubic-bezier(.55,.06,.68,.19) both; }
 
 @media (prefers-reduced-motion: reduce) {
-  .bottom-sheet-backdrop, .bottom-sheet-backdrop.is-closing,
-  .bottom-sheet-panel, .bottom-sheet-panel.is-closing { animation-duration: 1ms; }
+  .bottom-sheet-backdrop,
+  .bottom-sheet-backdrop.is-closing,
+  .bottom-sheet-panel,
+  .bottom-sheet-panel.is-closing {
+    animation-duration: 1ms;
+  }
 }

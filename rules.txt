@@ -205,6 +205,78 @@ service cloud.firestore {
         && unidadesComando().hasAny(
           resource.data.get('unidade', '').split(',')
         );
+
+      match /notifications/{notificationId} {
+        function checkDaNotificacao() {
+          return getAfter(
+            /databases/$(database)/documents/checks/$(request.resource.data.checkId)
+          ).data;
+        }
+
+        allow get, list: if isPensiUser()
+          && request.auth.uid == userId;
+
+        allow create: if isPensiUser()
+          && request.auth.uid != userId
+          && request.resource.data.keys().hasAll([
+            'type', 'title', 'message', 'actorUid', 'actorName',
+            'checkId', 'sourceId', 'createdAt', 'readAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'type', 'title', 'message', 'actorUid', 'actorName',
+            'checkId', 'sourceId', 'createdAt', 'readAt'
+          ])
+          && request.resource.data.actorUid == request.auth.uid
+          && request.resource.data.actorName is string
+          && request.resource.data.title is string
+          && request.resource.data.message is string
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.readAt == null
+          && (
+            (
+              request.resource.data.type == 'comment'
+              && request.resource.data.checkId is string
+              && request.resource.data.sourceId is string
+              && existsAfter(/databases/$(database)/documents/checks/$(request.resource.data.checkId)/comentarios/$(request.resource.data.sourceId))
+              && checkDaNotificacao().professorUid == userId
+              && getAfter(/databases/$(database)/documents/checks/$(request.resource.data.checkId)/comentarios/$(request.resource.data.sourceId)).data.autorUid == request.auth.uid
+            )
+            || (
+              request.resource.data.type == 'like'
+              && request.resource.data.checkId is string
+              && exists(/databases/$(database)/documents/checks/$(request.resource.data.checkId))
+              && existsAfter(/databases/$(database)/documents/checks/$(request.resource.data.checkId))
+              && checkDaNotificacao().professorUid == userId
+              && checkDaNotificacao().get('curtidoPor', []).hasAny([request.auth.uid])
+              && !get(/databases/$(database)/documents/checks/$(request.resource.data.checkId)).data.get('curtidoPor', []).hasAny([request.auth.uid])
+            )
+            || (
+              request.resource.data.type == 'justification'
+              && request.resource.data.checkId is string
+              && existsAfter(/databases/$(database)/documents/checks/$(request.resource.data.checkId))
+              && checkDaNotificacao().professorUid == userId
+              && checkDaNotificacao().get('tipo', '') == 'justificativa'
+              && checkDaNotificacao().get('justificativaDecididaPor', '') == request.auth.uid
+              && checkDaNotificacao().get('decisaoJustificativa', 'pendente') in ['aprovada', 'rejeitada']
+            )
+            || (
+              request.resource.data.type in ['affiliation_approved', 'affiliation_rejected']
+              && request.resource.data.sourceId is string
+              && existsAfter(/databases/$(database)/documents/solicitacoes_vinculo_professor/$(request.resource.data.sourceId))
+              && getAfter(/databases/$(database)/documents/solicitacoes_vinculo_professor/$(request.resource.data.sourceId)).data.professorUid == userId
+              && getAfter(/databases/$(database)/documents/solicitacoes_vinculo_professor/$(request.resource.data.sourceId)).data.reviewedBy == request.auth.uid
+              && getAfter(/databases/$(database)/documents/solicitacoes_vinculo_professor/$(request.resource.data.sourceId)).data.status == (request.resource.data.type == 'affiliation_approved' ? 'approved' : 'rejected')
+            )
+          );
+
+        allow update: if isPensiUser()
+          && request.auth.uid == userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt'])
+          && resource.data.get('readAt', null) == null
+          && request.resource.data.readAt == request.time;
+
+        allow delete: if false;
+      }
     }
 
     // ==========================================
@@ -390,8 +462,26 @@ service cloud.firestore {
       allow update: if isPensiUser()
         && resource.data.professorUid == request.auth.uid
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-          'status', 'decisaoJustificativa', 'justificativaDecididaPor', 'justificativaDecididaEm'
+          'status', 'decisaoJustificativa', 'justificativaDecididaPor', 'justificativaDecididaEm', 'curtidoPor'
         ]);
+
+      allow update: if isPensiUser()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['curtidoPor'])
+        && podeLerCheck(resource.data)
+        && resource.data.get('curtidoPor', []) is list
+        && request.resource.data.get('curtidoPor', []) is list
+        && (
+          (
+            request.resource.data.get('curtidoPor', []).size() == resource.data.get('curtidoPor', []).size() + 1
+            && request.resource.data.get('curtidoPor', []).hasAll(resource.data.get('curtidoPor', []))
+            && !resource.data.get('curtidoPor', []).hasAny([request.auth.uid])
+            && request.resource.data.get('curtidoPor', []).hasAny([request.auth.uid])
+          )
+          || (
+            resource.data.get('curtidoPor', []).hasAny([request.auth.uid])
+            && request.resource.data.get('curtidoPor', []) == resource.data.get('curtidoPor', []).removeAll([request.auth.uid])
+          )
+        );
 
       allow delete: if isPensiUser()
         && resource.data.professorUid == request.auth.uid;

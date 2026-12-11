@@ -16,6 +16,8 @@ import Redefine from "./pages/Redefine";
 import PrimeiroAcesso from "./pages/PrimeiroAcesso";
 import SeletorCargo from "./components/SeletorCargo";
 import VincularCPF from "./pages/VincularCPF";
+import NotFoundPage from "./pages/NotFound";
+import ErrorSphere from "./components/ErrorSphere";
 
 import {
   parseTurmasPorUnidade,
@@ -44,13 +46,22 @@ const CARGOS_NUCLEO = ["nucleo"];
 const CARGOS_PROF = ["professor"];
 
 const TELAS_COM_MODAL = [
-  "home",
   "login",
   "register",
   "redefine",
   "auth",
   "auth-callback",
 ];
+
+const TELAS_VALIDAS = new Set([
+  "home",
+  ...TELAS_COM_MODAL,
+  "admin",
+  "direcao",
+  "professor",
+  "calendar",
+  "reports",
+]);
 
 function telaDoCargo(cargo) {
   if (CARGOS_ADMIN.includes(cargo)) return "admin";
@@ -252,16 +263,17 @@ export default function App() {
     setPerfilAtivo,
   ]);
 
-  useEffect(() => {
-    if (loading || user) return;
-    if (["professor", "admin", "direcao"].includes(screen)) {
-      navigate("home");
-    }
-  }, [loading, user, screen, navigate]);
-
   const handleSelecionarPerfil = (cargo) => {
     setPerfilAtivo(cargo);
     navigate(telaDoCargo(cargo));
+  };
+
+  const sairDaSelecaoDePerfil = async () => {
+    const resultado = await logout();
+    if (!resultado?.ok) return resultado;
+    setPerfilAtivoState(null);
+    navigate("home");
+    return resultado;
   };
 
   const showHeader = ![
@@ -363,6 +375,10 @@ export default function App() {
     );
   }
 
+  if (!TELAS_VALIDAS.has(screen)) {
+    return <NotFoundPage />;
+  }
+
   const handleNavigate = (card) => {
     if (!card) return;
 
@@ -377,15 +393,17 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f8f9fa]">
-      {precisaEscolherCargo && (
+      {precisaEscolherCargo && screen !== "home" && (
         <SeletorCargo
           cargos={cargosValidos}
           onSelect={handleSelecionarPerfil}
+          onBack={sairDaSelecaoDePerfil}
         />
       )}
 
       {showHeader && (
         <Header
+          publicView={screen === "home"}
           onReports={() => navigate("reports")}
           onAdmin={() => navigate("admin")}
           onProfile={() => setProfileOpen(true)}
@@ -449,15 +467,27 @@ export default function App() {
         )}
 
         {screen === "admin" && !isGestorAdmin() && (
-          <AcessoNegado onVoltar={() => navigate("home")} />
+          <AcessoNegado
+            requiresLogin={!user}
+            onLogin={() => navigate("login")}
+            onVoltar={() => navigate("home")}
+          />
         )}
 
         {screen === "direcao" && !isDirecao() && (
-          <AcessoNegado onVoltar={() => navigate("home")} />
+          <AcessoNegado
+            requiresLogin={!user}
+            onLogin={() => navigate("login")}
+            onVoltar={() => navigate("home")}
+          />
         )}
 
         {screen === "professor" && !isProfessor() && (
-          <AcessoNegado onVoltar={() => navigate("home")} />
+          <AcessoNegado
+            requiresLogin={!user}
+            onLogin={() => navigate("login")}
+            onVoltar={() => navigate("home")}
+          />
         )}
       </main>
 
@@ -468,73 +498,39 @@ export default function App() {
     </div>
   );
 }
-function AcessoNegado({ onVoltar }) {
-  const fitas = [
-    { id: 1, d: "M-200 100 L1400 300", cor: "#111111", texto: "#F5B800" },
-    { id: 2, d: "M-200 700 L1400 -100", cor: "#F5B800", texto: "#111111" },
-    { id: 3, d: "M100 -200 L500 1100", cor: "#111111", texto: "#F5B800" },
-    { id: 4, d: "M1100 -200 L700 1100", cor: "#F5B800", texto: "#111111" },
-    { id: 5, d: "M-200 950 L1400 450", cor: "#111111", texto: "#F5B800" },
-    { id: 6, d: "M-200 400 L1400 850", cor: "#F5B800", texto: "#111111" },
-  ];
-
+function AcessoNegado({ requiresLogin, onLogin, onVoltar }) {
   return (
-    <div className="relative isolate flex min-h-screen items-center justify-center overflow-hidden bg-[#F8F7F2]">
-
-      <svg
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 h-full w-full"
-        viewBox="0 0 1200 900"
-        preserveAspectRatio="xMidYMid slice"
-      >
-        <defs>
-          {fitas.map(({ id, d }) => (
-            <path key={id} id={`access-ribbon-${id}`} d={d} />
-          ))}
-        </defs>
-
-        {fitas.map(({ id, cor, texto }) => (
-          <g key={id}>
-            {/* Fita */}
-            <use
-              href={`#access-ribbon-${id}`}
-              fill="none"
-              stroke={cor}
-              strokeWidth="34"
-              opacity="0.95"
-            />
-
-            {/* Texto repetido */}
-            <text
-              fill={texto}
-              fontSize="13"
-              fontWeight="900"
-              letterSpacing="2.5"
-            >
-              <textPath
-                href={`#access-ribbon-${id}`}
-                startOffset="0%"
-              >
-                {Array(8)
-                  .fill("ACESSO NEGADO  ✳  ACESSO NEGADO  ✳  ")
-                  .join("")}
-              </textPath>
-            </text>
-          </g>
-        ))}
-      </svg>
-
-      <div role="alert" className="relative z-10">
-        <span className="sr-only">Acesso negado</span>
-
+    <main className="not-found-page">
+      <div className="not-found-content" role="alert">
+        <ErrorSphere />
+        <span className="not-found-badge">Acesso negado</span>
+        <h1>
+          {requiresLogin
+            ? "Entre para acessar esta página."
+            : "Você não tem acesso a esta página."}
+        </h1>
+        <p className="not-found-message">
+          {requiresLogin
+            ? "Faça login na sua conta para acessar os painéis de administrador ou professor."
+            : "Seu perfil não tem permissão para acessar este conteúdo. Volte à página inicial e escolha uma área disponível para você."}
+        </p>
+        {requiresLogin && (
+          <button
+            type="button"
+            onClick={onLogin}
+            className="access-denied-login"
+          >
+            Entrar na plataforma <span aria-hidden="true">→</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={onVoltar}
-          className="rounded-lg border-2 border-black bg-[#F5B800] px-9 py-3.5 text-sm font-black text-black shadow-[5px_5px_0px_#111] transition-all duration-150 hover:translate-x-[3px] hover:translate-y-[3px] hover:shadow-[2px_2px_0px_#111] active:translate-x-[5px] active:translate-y-[5px] active:shadow-none"
+          className="not-found-home-link"
         >
-          ← Voltar
+          Voltar à página inicial
         </button>
       </div>
-    </div>
+    </main>
   );
 }

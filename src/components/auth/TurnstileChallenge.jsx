@@ -48,6 +48,7 @@ export default function TurnstileChallenge({ onToken, resetKey = 0 }) {
       widgetIdRef.current = turnstile.render(containerRef.current, {
         sitekey: siteKey,
         action: "auth",
+        size: "normal",
         theme: "light",
         callback: (token) => onTokenRef.current?.(token),
         "expired-callback": () => {
@@ -79,8 +80,8 @@ export default function TurnstileChallenge({ onToken, resetKey = 0 }) {
     };
   }, [siteKey, resetKey]);
 
-  return <div className="my-4">
-    {siteKey && <div ref={containerRef} />}
+  return <div className="my-5 w-full max-w-[300px]">
+    {siteKey && <div ref={containerRef} className="min-h-[65px] w-full" />}
     {loadError && <p role="alert" className="mt-2 text-xs font-semibold text-rose-700">{loadError}</p>}
   </div>;
 }

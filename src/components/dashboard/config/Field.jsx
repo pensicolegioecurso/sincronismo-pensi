@@ -1,7 +1,7 @@
 export default function Field({ label, children }) {
   return (
-    <label className="block space-y-1.5">
-      <span className="text-[10px] font-black uppercase tracking-wider text-gray-500">
+    <label className="block space-y-2">
+      <span className="block text-sm font-medium text-gray-700">
         {label}
       </span>
       {children}

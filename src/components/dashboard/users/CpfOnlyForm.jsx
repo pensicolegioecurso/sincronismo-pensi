@@ -45,8 +45,8 @@ export default function CpfOnlyForm({ onClose, onSuccess, setErro }) {
   return (
     <form onSubmit={handleSubmit} className="animate-fade-in space-y-5">
       <div>
-        <h3 className="text-sm font-black uppercase text-gray-900">Cadastro exclusivo de CPF</h3>
-        <p className="mt-1 text-xs leading-relaxed text-gray-500">
+        <h3 className="text-base font-semibold text-gray-900">Cadastro exclusivo de CPF</h3>
+        <p className="mt-1 text-sm leading-6 text-gray-500">
           Cadastre previamente um CPF sem precisar criar uma conta ou informar os dados completos do usuário.
         </p>
       </div>
@@ -57,8 +57,8 @@ export default function CpfOnlyForm({ onClose, onSuccess, setErro }) {
             <CreditCard className="h-5 w-5" />
           </div>
           <div>
-            <h4 className="text-xs font-black uppercase text-gray-900">Identificação</h4>
-            <p className="text-[11px] font-medium text-gray-400">Apenas o número do CPF</p>
+            <h4 className="text-sm font-semibold text-gray-900">Identificação</h4>
+            <p className="text-sm text-gray-500">Apenas o número do CPF</p>
           </div>
         </div>
 
@@ -77,7 +77,7 @@ export default function CpfOnlyForm({ onClose, onSuccess, setErro }) {
           className={inputClass}
           autoFocus
         />
-        <p className="mt-2 text-[11px] font-medium text-gray-400">
+        <p className="mt-2 text-xs text-gray-500">
           O CPF será validado automaticamente antes de ser salvo.
         </p>
       </div>
@@ -85,8 +85,8 @@ export default function CpfOnlyForm({ onClose, onSuccess, setErro }) {
       <div className="flex items-start gap-2 rounded-2xl border border-sky-100 bg-sky-50 p-3">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-sky-700" />
         <div>
-          <p className="text-[11px] font-black uppercase text-sky-900">Cadastro independente</p>
-          <p className="mt-1 text-[11px] leading-relaxed text-sky-800">
+          <p className="text-sm font-semibold text-sky-900">Cadastro independente</p>
+          <p className="mt-1 text-sm leading-6 text-sky-800">
             Este procedimento salva o CPF na coleção exclusiva de CPFs. Nenhum usuário ou acesso ao
             sistema será criado.
           </p>

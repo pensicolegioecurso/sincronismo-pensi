@@ -4,7 +4,7 @@ import Modal from "./Modal";
 import Field from "./Field";
 import { cadastrarMateria, popularBaseMaterias } from "../../../services/materias";
 
-export default function MateriasModal({ onClose }) {
+export default function MateriasModal({ onClose, inline = false, embedded = false }) {
   const [nome, setNome] = useState("");
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
@@ -30,13 +30,35 @@ export default function MateriasModal({ onClose }) {
     }
   }
 
-  return <Modal titulo="Cadastrar matéria" tamanho="max-w-md" onClose={onClose}>
-    <div className="p-5">
-      <form onSubmit={salvar} className="space-y-4 rounded-2xl bg-gray-50 p-4">
-        <div className="flex items-center gap-2"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-gray-700"><BookOpen size={17} /></span><div><h3 className="text-xs font-semibold">Cadastrar matéria</h3><p className="text-[10px] text-gray-500">Aparecerá nas listas de cadastro e planejamento.</p></div></div>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end"><Field label="Nome da matéria"><input value={nome} onChange={(event) => setNome(event.target.value)} placeholder="Ex.: Química" className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm font-medium outline-none focus:border-gray-400" /></Field><button disabled={salvando || !nome.trim()} className="rounded-xl bg-black px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-gray-800 disabled:opacity-50">{salvando ? "Salvando..." : "Cadastrar"}</button></div>
+  const conteudo = (
+    <div className={embedded ? "w-full" : "p-5"}>
+      <form
+        onSubmit={salvar}
+        className={embedded
+          ? "grid w-full items-end gap-4 md:grid-cols-[minmax(0,1fr)_auto]"
+          : "space-y-4 rounded-2xl bg-gray-50 p-4"}
+      >
+        {!embedded && <div className="flex items-center gap-2"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-gray-700"><BookOpen size={17} /></span><div><h3 className="text-xs font-semibold">Cadastrar matéria</h3><p className="text-[10px] text-gray-500">Aparecerá nas listas de cadastro e planejamento.</p></div></div>}
+        <Field label="Nome da matéria">
+          <input
+            value={nome}
+            onChange={(event) => setNome(event.target.value)}
+            placeholder="Ex.: Química"
+            className="min-h-12 w-full rounded-xl border border-gray-200 bg-[#f7f7f7] px-4 py-3 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-gray-400 focus:bg-white focus:ring-2 focus:ring-gray-100"
+          />
+        </Field>
+        <button
+          disabled={salvando || !nome.trim()}
+          className="min-h-11 rounded-xl bg-gray-900 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {salvando ? "Salvando..." : "Cadastrar matéria"}
+        </button>
       </form>
-      {erro && <p className="rounded-lg bg-red-50 p-2 text-xs font-medium text-red-700">{erro}</p>}
+      {erro && <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700">{erro}</p>}
     </div>
-  </Modal>;
+  );
+
+  if (embedded) return conteudo;
+
+  return <Modal titulo="Cadastrar matéria" tamanho="max-w-md" onClose={onClose} inline={inline}>{conteudo}</Modal>;
 }

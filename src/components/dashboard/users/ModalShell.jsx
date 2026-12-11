@@ -18,9 +18,12 @@ export default function ModalShell({
   role = "dialog",
   footer,
   children,
+  inline = false,
+  embedded = false,
 }) {
-  const { closing, close } = useBottomSheet(onClose);
+  const { closing, close } = useBottomSheet(onClose, 280, !inline);
   useEffect(() => {
+    if (inline) return undefined;
     const aoTeclar = (e) => {
       if (e.key === "Escape") close();
     };
@@ -29,7 +32,30 @@ export default function ModalShell({
     return () => {
       window.removeEventListener("keydown", aoTeclar);
     };
-  }, [close]);
+  }, [close, inline]);
+
+  if (inline) {
+    return (
+      <BottomSheetCloseContext.Provider value={close}>
+        {embedded ? children : <section role="region" aria-label={title} className="mx-auto w-full max-w-[1100px] bg-white">
+          <header className="relative border-b border-gray-100 px-4 pb-4 pt-5 sm:px-8">
+            <button type="button" onClick={close} aria-label="Voltar" className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full text-gray-400 transition hover:bg-gray-100 hover:text-black sm:right-8">
+              <X size={18} />
+            </button>
+            <div className="flex items-center gap-3 pr-12">
+              {Icon && <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gray-50 text-gray-800"><Icon size={20} strokeWidth={2} /></div>}
+              <div className="min-w-0">
+                <h2 className="text-lg font-semibold leading-tight tracking-tight text-gray-900">{title}</h2>
+                {subtitle && <p className="mt-0.5 truncate text-xs font-medium text-gray-500">{subtitle}</p>}
+              </div>
+            </div>
+          </header>
+          <div className="px-4 py-5 sm:px-8">{children}</div>
+          {footer && <footer className="border-t border-gray-100 bg-white px-4 py-4 sm:px-8">{footer}</footer>}
+        </section>}
+      </BottomSheetCloseContext.Provider>
+    );
+  }
 
   return createPortal(
     <div

@@ -8,15 +8,13 @@ import { extrairSerieTurma, normalizarTurma, parseTurmasPorUnidade } from "../..
 import { obterTurmasAtivas } from "../../utils/turmasAtivas";
 import { calcularResumoPorTurma } from "../../utils/classDaySummary";
 import { obterDataAtual, obterLimiteDePendencias } from "../../config/dataAtual";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-
+import { ChevronLeft, ChevronRight, Filter, Download, Info, ChevronDown } from "lucide-react";
+import { agruparUnidades, extrairUnidades, unidadeDentroDoEscopo } from "../../utils/unidades";
 
 import { ChatModal } from "../../features/chat/components/ChatModal";
 import { useChatModal } from "../../features/chat/hooks/useChatModal";
 
 import OverviewReportsModal from "./overview/OverviewReportsModal";
-import OverviewHeader from "./overview/OverviewHeader";
-import OverviewSummary from "./overview/OverviewSummary";
 import OverviewUnits from "./overview/OverviewUnits";
 import UnitDetailsModal from "./overview/UnitDetailsModal";
 import OverviewTeacherRanking from "./overview/OverviewTeacherRanking";
@@ -90,17 +88,11 @@ function mesmaUnidade(a, b) {
 }
 
 function obterUnidadesDoCampo(valor) {
-  if (Array.isArray(valor)) {
-    return valor.flatMap((item) => obterUnidadesDoCampo(item)).filter(Boolean);
-  }
-  if (typeof valor === "string") {
-    return valor.split(",").map((item) => item.trim()).filter(Boolean);
-  }
-  return [];
+  return extrairUnidades(valor);
 }
 
 function unidadeEstaNoEscopo(unidade, escopo = []) {
-  return escopo.some((item) => mesmaUnidade(item, unidade));
+  return unidadeDentroDoEscopo(unidade, escopo);
 }
 
 function usuarioPossuiUnidade(usuario, unidade) {
@@ -164,53 +156,10 @@ function excecaoAbrangeDia(excecao, dia) {
   return dia >= dataLocalString(inicio) && dia <= dataLocalString(fim);
 }
 
-// --- SKELETON COMPONENTS ---
-function SkeletonSummary() {
-  return (
-    <div className="mb-8 animate-pulse">
-      <div className="mb-4 h-6 w-48 bg-gray-200 rounded-lg"></div>
-      <div className="flex flex-col md:flex-row items-stretch gap-4 rounded-[32px] bg-white border border-gray-100 p-6 h-48">
-        <div className="flex flex-col items-center justify-center p-4 border-b md:border-b-0 md:border-r border-gray-100 md:pr-8">
-          <div className="w-[120px] h-[120px] rounded-full border-8 border-gray-100"></div>
-          <div className="mt-3 h-4 w-20 bg-gray-200 rounded-md"></div>
-        </div>
-        <div className="flex-1 flex flex-col justify-center gap-5 p-2 md:pl-6">
-          {[1, 2, 3].map(i => (
-            <div key={i} className="space-y-2">
-              <div className="flex justify-between">
-                <div className="h-4 w-24 bg-gray-200 rounded"></div>
-                <div className="h-4 w-8 bg-gray-200 rounded"></div>
-              </div>
-              <div className="h-1.5 w-full bg-gray-100 rounded-full"></div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function SkeletonUnits() {
-  return (
-    <div className="space-y-4 animate-pulse">
-      <div className="h-6 w-32 bg-gray-200 rounded-lg"></div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {[1, 2, 3].map(i => (
-          <div key={i} className="rounded-[28px] bg-white border border-gray-100 p-5 h-[170px] space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-gray-200 rounded-2xl"></div>
-              <div className="space-y-2 flex-1">
-                <div className="h-4 w-3/4 bg-gray-200 rounded"></div>
-                <div className="h-3 w-1/2 bg-gray-100 rounded"></div>
-              </div>
-            </div>
-            <div className="h-1.5 w-full bg-gray-100 rounded-full mt-4"></div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
+const meses = [
+  "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+  "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
+];
 
 // --- COMPONENTE PRINCIPAL ---
 
@@ -223,6 +172,7 @@ export default function AdminOverview({
   onBack,
   onProfileOpen,
   onDirects,
+  onAssistant,
   solicitacoesVinculo,
   atalhosInicio = [],
   atalhosPessoa = [],
@@ -232,17 +182,15 @@ export default function AdminOverview({
   onDownloadPDF,
   reportRequestPending = false,
   onReportRequestHandled,
+  onReportDataChange,
 }) {
   const [mostrarRelatorios, setMostrarRelatorios] = useState(false);
   const [formatoInicialRelatorio, setFormatoInicialRelatorio] = useState("excel");
-  const chat = useChatModal(); // Hook do chat instanciado
+  const chat = useChatModal();
 
-  useEffect(() => {
-    if (!reportRequestPending) return;
-    setMostrarRelatorios(true);
-    onReportRequestHandled?.();
-  }, [reportRequestPending, onReportRequestHandled]);
-
+  // Estados de Filtro
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const filterRef = useRef(null);
   const [filtroRegional, setFiltroRegional] = useState([]);
   const [filtroUnidade, setFiltroUnidade] = useState([]);
   const [filtroPeriodo, setFiltroPeriodo] = useState("mes");
@@ -258,7 +206,7 @@ export default function AdminOverview({
   const [regionais, setRegionais] = useState([]);
   const [unidadesCadastradas, setUnidadesCadastradas] = useState([]);
   const [turmasCadastradas, setTurmasCadastradas] = useState([]);
-  const [secoesVisiveis, setSecoesVisiveis] = useState({ resumo: true, unidades: false, ranking: false });
+  const [secoesVisiveis, setSecoesVisiveis] = useState({ resumo: true, unidades: true, ranking: true });
   const algumaSecaoVisivel = Object.values(secoesVisiveis).some(Boolean);
   const precisaBaseCompleta = secoesVisiveis.resumo || secoesVisiveis.unidades;
   const baseCarregadaRef = useRef(false);
@@ -266,6 +214,7 @@ export default function AdminOverview({
 
   const [carregandoBase, setCarregandoBase] = useState(false);
   const [carregandoChecks, setCarregandoChecks] = useState(false);
+  const [erroChecks, setErroChecks] = useState("");
   const carregando = carregandoBase || carregandoChecks;
   const [unidadeSelecionada, setUnidadeSelecionada] = useState(null);
   const [paginaAtual, setPaginaAtual] = useState(1);
@@ -273,17 +222,32 @@ export default function AdminOverview({
   const ITENS_POR_PAGINA = 6;
 
   const cargoNormalizado = normalizarTexto(cargoUsuario);
-  const unidadesEscopoNormalizadas = Array.isArray(unidadesEscopo) ? unidadesEscopo : [];
-  const isDiretor = ["diretor", "direcao", "coordenador"].includes(cargoNormalizado)
-    && unidadesEscopoNormalizadas.length <= 1
-    && Boolean(unidadeFoco);
-  const isRegional = !isDiretor && unidadesEscopoNormalizadas.length > 0;
+  const unidadesEscopoNormalizadas = useMemo(() => extrairUnidades(unidadesEscopo), [unidadesEscopo]);
+  const isDiretor = ["diretor", "direcao", "coordenador"].includes(cargoNormalizado);
+  const isRegional = cargoNormalizado === "regional";
 
+  useEffect(() => {
+    if (!reportRequestPending) return;
+    setMostrarRelatorios(true);
+    onReportRequestHandled?.();
+  }, [reportRequestPending, onReportRequestHandled]);
+
+  useEffect(() => {
+    function handleClickOutside(event) {
+      if (filterRef.current && !filterRef.current.contains(event.target)) {
+        setIsFilterOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  // --- LÓGICA DE DADOS DO FIREBASE ---
   useEffect(() => {
     if (!algumaSecaoVisivel) { setCarregandoBase(false); return undefined; }
     if (!currentUser?.uid) { setCarregandoBase(false); return undefined; }
     let cancelado = false;
-    const escopoCache = JSON.stringify({ cargo: cargoUsuario || "", unidadeFoco: unidadeFoco || "", unidades: (unidadesEscopo || []).slice().sort() });
+    const escopoCache = JSON.stringify({ cargo: cargoUsuario || "", unidadeFoco: unidadeFoco || "", unidades: unidadesEscopoNormalizadas.slice().sort() });
     const esperados = precisaBaseCompleta ? ["users", "calendarios", "excecoes_calendario", "unidades_db", "turmas_escolares"] : ["users"];
     const carregados = new Set();
     const cancelar = [];
@@ -334,12 +298,11 @@ export default function AdminOverview({
       }).filter(Boolean), setTurmasCadastradas);
     }
     return () => { cancelado = true; cancelar.forEach((stop) => stop()); };
-  }, [algumaSecaoVisivel, precisaBaseCompleta, currentUser?.uid, cargoUsuario, unidadeFoco, JSON.stringify(unidadesEscopo || [])]);
+  }, [algumaSecaoVisivel, precisaBaseCompleta, currentUser?.uid, cargoUsuario, unidadeFoco, unidadesEscopoNormalizadas]);
 
   useEffect(() => {
     if (!algumaSecaoVisivel || !currentUser?.uid) { setCarregandoChecks(false); return undefined; }
     let cancelado = false;
-    let recebeuSnapshot = false;
     let inicio;
     let fim;
     if (filtroPeriodo === "mes") {
@@ -351,12 +314,33 @@ export default function AdminOverview({
     } else if (dataInicioCustom && dataFimCustom) {
       inicio = dataInicioCustom;
       fim = dataFimCustom;
-    } else { setChecks([]); setCarregandoChecks(false); return undefined; }
+    } else {
+      setChecks([]);
+      setCarregandoChecks(false);
+      setErroChecks("");
+      return undefined;
+    }
 
-    const escopoCache = JSON.stringify({ cargo: cargoUsuario || "", unidadeFoco: unidadeFoco || "", unidades: (unidadesEscopo || []).slice().sort(), inicio, fim });
-    const chave = `overview:checks:${escopoCache}`;
-    const consulta = query(collection(db, "checks"), where("dataReal", ">=", inicio), where("dataReal", "<=", fim));
+    const escopoLimitado = isRegional || isDiretor;
+    const gruposUnidades = escopoLimitado
+      ? agruparUnidades(unidadesEscopoNormalizadas)
+      : [null];
+    if (escopoLimitado && gruposUnidades.length === 0) {
+      setChecks([]);
+      setCarregandoChecks(false);
+      setErroChecks("");
+      return undefined;
+    }
+
+    const escopoCache = JSON.stringify({
+      cargo: cargoUsuario || "",
+      unidadeFoco: unidadeFoco || "",
+      unidades: unidadesEscopoNormalizadas.slice().sort(),
+      inicio,
+      fim,
+    });
     setCarregandoChecks(true);
+    setErroChecks("");
     const mapear = (snapshot) => snapshot.docs.map((documento) => {
       const data = documento.data();
       return {
@@ -370,18 +354,64 @@ export default function AdminOverview({
         motivo: data.motivo || "", descricao: data.descricao || "", comentario: data.comentario || "", comentarios: data.comentarios || "",
       };
     });
-    const stop = subscribeCachedQuery(currentUser.uid, chave, consulta, mapear, (lista) => {
-      recebeuSnapshot = true;
-      if (!cancelado) { setChecks(lista); setCarregandoChecks(false); }
-    }, (error) => {
-      console.error("Erro ao sincronizar Checks do período:", error);
-      if (!cancelado) { setChecks([]); setCarregandoChecks(false); }
-    }, { keepAlive: false });
-    getCachedData(currentUser.uid, chave).then((record) => {
-      if (!cancelado && !recebeuSnapshot && record) { setChecks(record.data); setCarregandoChecks(false); }
-    }).catch(() => {});
-    return () => { cancelado = true; stop(); };
-  }, [filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom, algumaSecaoVisivel, currentUser?.uid, cargoUsuario, unidadeFoco, JSON.stringify(unidadesEscopo || [])]);
+    const resultados = gruposUnidades.map(() => null);
+    const pararConsultas = gruposUnidades.map(() => () => {});
+
+    function publicarResultados() {
+      const porId = new Map();
+      resultados.filter(Boolean).flat().forEach((check) => porId.set(check.id, check));
+      setChecks([...porId.values()]);
+      setCarregandoChecks(resultados.some((resultado) => resultado === null));
+    }
+
+    function filtrarPeriodo(lista) {
+      return lista.filter((check) => check.dataReal >= inicio && check.dataReal <= fim);
+    }
+
+    function iniciarConsulta(indice, semFiltroDeData = false) {
+      const grupo = gruposUnidades[indice];
+      const filtros = [];
+      if (grupo?.length === 1) filtros.push(where("unidade", "==", grupo[0]));
+      else if (grupo?.length) filtros.push(where("unidade", "in", grupo));
+      if (!semFiltroDeData) {
+        filtros.push(where("dataReal", ">=", inicio), where("dataReal", "<=", fim));
+      }
+      const consulta = query(collection(db, "checks"), ...filtros);
+      const chave = `overview:checks:${escopoCache}:parte:${indice}${semFiltroDeData ? ":compat" : ""}`;
+      let recebeuSnapshot = false;
+      const stop = subscribeCachedQuery(currentUser.uid, chave, consulta, mapear, (lista) => {
+        recebeuSnapshot = true;
+        if (cancelado) return;
+        resultados[indice] = filtrarPeriodo(lista);
+        publicarResultados();
+      }, (error) => {
+        if (!semFiltroDeData && grupo?.length && error.code === "failed-precondition") {
+          pararConsultas[indice]();
+          iniciarConsulta(indice, true);
+          return;
+        }
+        console.error("Erro ao sincronizar Checks do período:", error);
+        if (!cancelado) {
+          resultados[indice] = [];
+          setErroChecks("Não foi possível carregar os registros das unidades do seu perfil.");
+          publicarResultados();
+        }
+      }, { keepAlive: false });
+      pararConsultas[indice] = stop;
+      getCachedData(currentUser.uid, chave).then((record) => {
+        if (!cancelado && !recebeuSnapshot && record) {
+          resultados[indice] = filtrarPeriodo(record.data);
+          publicarResultados();
+        }
+      }).catch((error) => console.warn("Erro ao carregar Checks salvos:", error));
+    }
+
+    gruposUnidades.forEach((_, indice) => iniciarConsulta(indice));
+    return () => {
+      cancelado = true;
+      pararConsultas.forEach((stop) => stop());
+    };
+  }, [filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom, algumaSecaoVisivel, currentUser?.uid, cargoUsuario, unidadeFoco, unidadesEscopoNormalizadas, isRegional, isDiretor]);
 
   const dadosFiltrados = useMemo(() => {
     const vazio = { total: { concluidas: 0, pendentes: 0, justificadas: 0 }, porUnidade: [] };
@@ -416,8 +446,7 @@ export default function AdminOverview({
 
     function unidadeEstaVisivel(nome) {
       if (!nome) return false;
-      if (isDiretor) return mesmaUnidade(nome, unidadeFoco);
-      if (isRegional) return unidadeEstaNoEscopo(nome, unidadesEscopo);
+      if ((isDiretor || isRegional) && !unidadeEstaNoEscopo(nome, unidadesEscopoNormalizadas)) return false;
       if (filtroRegional.length > 0 && !filtroRegional.includes(obterRegionalDaLista(nome, regionais))) return false;
       if (filtroUnidade.length > 0 && !filtroUnidade.some((unidade) => mesmaUnidade(unidade, nome))) return false;
       return true;
@@ -495,10 +524,8 @@ export default function AdminOverview({
 
     let professoresVisiveis = users.filter((user) => (user.disciplinas || []).length > 0);
 
-    if (isDiretor) {
-      professoresVisiveis = professoresVisiveis.filter((user) => usuarioPossuiUnidade(user, unidadeFoco));
-    } else if (isRegional) {
-      professoresVisiveis = professoresVisiveis.filter((user) => obterUnidadesDoCampo(user.unidade).some((unidade) => unidadeEstaNoEscopo(unidade, unidadesEscopo)));
+    if (isDiretor || isRegional) {
+      professoresVisiveis = professoresVisiveis.filter((user) => obterUnidadesDoCampo(user.unidade).some((unidade) => unidadeEstaNoEscopo(unidade, unidadesEscopoNormalizadas)));
     } else {
       if (filtroRegional.length > 0) {
         professoresVisiveis = professoresVisiveis.filter((user) => obterUnidadesDoCampo(user.unidade).some((unidade) => filtroRegional.includes(obterRegionalDaLista(unidade, regionais))));
@@ -589,7 +616,20 @@ export default function AdminOverview({
     porUnidade.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 
     return { total, porUnidade };
-  }, [checks, users, calendarios, excecoesCalendario, regionais, unidadesCadastradas, turmasCadastradas, filtroRegional, filtroUnidade, filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom, isDiretor, isRegional, unidadeFoco, unidadesEscopo, carregando]);
+  }, [checks, users, calendarios, excecoesCalendario, regionais, unidadesCadastradas, turmasCadastradas, filtroRegional, filtroUnidade, filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom, isDiretor, isRegional, unidadesEscopoNormalizadas, carregando]);
+
+  useEffect(() => {
+    onReportDataChange?.({
+      dadosFiltrados,
+      users,
+      calendarios,
+      excecoesCalendario,
+      filtroPeriodo,
+      mesFiltro,
+      dataInicioCustom,
+      dataFimCustom,
+    });
+  }, [dadosFiltrados, users, calendarios, excecoesCalendario, filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom, onReportDataChange]);
 
   const unidadesBuscadas = useMemo(() => {
     return dadosFiltrados.porUnidade.filter((unidade) =>
@@ -614,8 +654,7 @@ export default function AdminOverview({
 
     function unidadeVisivel(unidade) {
       if (!unidade) return false;
-      if (isDiretor) return mesmaUnidade(unidade, unidadeFoco);
-      if (isRegional) return unidadeEstaNoEscopo(unidade, unidadesEscopo);
+      if ((isDiretor || isRegional) && !unidadeEstaNoEscopo(unidade, unidadesEscopoNormalizadas)) return false;
       if (filtroRegional.length && !filtroRegional.includes(obterRegionalDaLista(unidade, regionais))) return false;
       if (filtroUnidade.length && !filtroUnidade.some((item) => mesmaUnidade(item, unidade))) return false;
       return true;
@@ -666,22 +705,25 @@ export default function AdminOverview({
       const total = professor.concluidas + professor.pendentes + professor.justificadas;
       return { ...professor, total, percentual: total ? Math.round((professor.concluidas / total) * 100) : 0 };
     });
-  }, [checks, users, filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom, filtroRegional, filtroUnidade, regionais, isDiretor, isRegional, unidadeFoco, unidadesEscopo, carregando]);
+  }, [checks, users, filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom, filtroRegional, filtroUnidade, regionais, isDiretor, isRegional, unidadesEscopoNormalizadas, carregando]);
 
   const totalGeral = dadosFiltrados.total.concluidas + dadosFiltrados.total.pendentes + dadosFiltrados.total.justificadas;
+  const percentualConcluidas = totalGeral > 0 ? Math.round((dadosFiltrados.total.concluidas / totalGeral) * 100) : 0;
+  const percentualConcluidasExato = totalGeral > 0 ? (dadosFiltrados.total.concluidas / totalGeral) * 100 : 0;
+  const percentualPendentesExato = totalGeral > 0 ? (dadosFiltrados.total.pendentes / totalGeral) * 100 : 0;
+  const gradienteRegistros = totalGeral > 0
+    ? `conic-gradient(#111827 0% ${percentualConcluidasExato}%, #f59e0b ${percentualConcluidasExato}% ${percentualConcluidasExato + percentualPendentesExato}%, #ef4444 ${percentualConcluidasExato + percentualPendentesExato}% 100%)`
+    : "#e5e7eb";
+  
   const abrirUnidadeDoResumo = () => {
     if (!isDiretor) return;
     const unidade = dadosFiltrados.porUnidade.find((item) => mesmaUnidade(item.nome, unidadeFoco)) || {
       nome: unidadeFoco,
-      c: 0,
-      p: 0,
-      j: 0,
-      turmas: [],
-      historico: [],
+      c: 0, p: 0, j: 0, turmas: [], historico: [],
     };
     setUnidadeSelecionada(unidade);
   };
-  const percentualConcluidas = totalGeral > 0 ? Math.round((dadosFiltrados.total.concluidas / totalGeral) * 100) : 0;
+
   const alternarSecao = (secao) => setSecoesVisiveis((atual) => ({ ...atual, [secao]: !atual[secao] }));
   const totalPaginas = Math.ceil(unidadesBuscadas.length / ITENS_POR_PAGINA);
 
@@ -694,144 +736,231 @@ export default function AdminOverview({
     setPaginaAtual(1);
   }, [filtroRegional, filtroUnidade, filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom, busca]);
 
-  // CORREÇÃO CRUCIAL AQUI:
-  // Colocamos o ChatModal no nível mais alto (Fragmento <>), fora do container animado,
-  // garantindo que ele flutue acima de tudo e não trave a tela.
+  const handlePrev = () => {
+    const novaData = new Date(mesFiltro);
+    if (filtroPeriodo === "anual") novaData.setFullYear(novaData.getFullYear() - 1);
+    else novaData.setMonth(novaData.getMonth() - 1);
+    setMesFiltro(novaData);
+  };
+
+  const handleNext = () => {
+    const novaData = new Date(mesFiltro);
+    if (filtroPeriodo === "anual") novaData.setFullYear(novaData.getFullYear() + 1);
+    else novaData.setMonth(novaData.getMonth() + 1);
+    setMesFiltro(novaData);
+  };
+
+  const labelPeriodo = filtroPeriodo === "anual" ? mesFiltro.getFullYear() : `${meses[mesFiltro.getMonth()]} ${mesFiltro.getFullYear()}`;
+
   return (
     <>
-      <div className="w-full min-w-0 pb-10 animate-fade-in bg-gray-50/30 min-h-screen">
-        <div className="mx-auto max-w-5xl">
+      <div className="h-[740px] overflow-hidden p-5">
+      {unidadeSelecionada ? (
+        <UnitDetailsModal
+          unidade={unidadeSelecionada}
+          onClose={() => setUnidadeSelecionada(null)}
+        />
+      ) : (
+      <div className="h-full overflow-y-auto hide-scrollbar">
+      {erroChecks && (
+        <p role="alert" className="mb-4 rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
+          {erroChecks}
+        </p>
+      )}
+      <div className="mb-8">
+        <h1 className="text-2xl font-bold tracking-tight text-[#111] mb-1">Insights</h1>
+        <p className="text-gray-500 text-sm">Visualize as métricas e o desempenho das suas unidades.</p>
+      </div>
 
-          <OverviewHeader
-            isDiretor={isDiretor}
-            currentUser={currentUser}
-            onProfile={onProfileOpen}
-            onBack={onBack || (() => window.history.back())}
-            onReports={() => setMostrarRelatorios(true)}
-            onChat={chat.abrir}
-            onDirects={onDirects}
-            solicitacoesVinculo={solicitacoesVinculo}
-            chatAberto={chat.aberto}
-            busca={busca} setBusca={setBusca}
-            filtroPeriodo={filtroPeriodo} setFiltroPeriodo={setFiltroPeriodo}
-            mesFiltro={mesFiltro} setMesFiltro={setMesFiltro}
-            dataInicioCustom={dataInicioCustom} setDataInicioCustom={setDataInicioCustom}
-            dataFimCustom={dataFimCustom} setDataFimCustom={setDataFimCustom}
-            filtroRegional={filtroRegional} setFiltroRegional={setFiltroRegional}
-            filtroUnidade={filtroUnidade} setFiltroUnidade={setFiltroUnidade}
-            regionaisDisponiveis={regionais}
-            unidadesDisponiveis={unidadesEscopo || []}
-          />
+      {/* Filtros e Ações */}
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
+        <div className="flex items-center gap-2">
+          
+          {/* Botão de Filtro com Dropdown */}
+          <div className="relative" ref={filterRef}>
+            <button 
+              onClick={() => setIsFilterOpen(!isFilterOpen)}
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-semibold transition-colors ${
+                filtroPeriodo !== "mes" || filtroUnidade.length > 0 
+                  ? "bg-black text-white" 
+                  : "bg-gray-100 hover:bg-gray-200 text-gray-800"
+              }`}
+            >
+              <Filter size={14} /> 
+              {filtroUnidade.length > 0 ? filtroUnidade[0] : "Filtros"}
+              <ChevronDown size={14} className="ml-1 opacity-60" />
+            </button>
 
-          <div className="px-4 sm:px-6 mt-6">
-                {/* SAUDAÇÃO */}
-                <div className="mb-8 flex flex-col gap-1 px-1 mt-10">
-                  <h2 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight flex flex-wrap items-center gap-2">
-                    Olá,
-                    <span className="bg-pensi-yellow text-black px-3 py-0.5 rounded-lg inline-block -rotate-2 shadow-sm">
-                      {(nomeUsuario || currentUser?.nome || "Pessoa").split(" ")[0]}
-                    </span>
-                    !
-                  </h2>
-                  <p className="text-sm font-medium text-gray-500 mt-1">
-                    Bom ter você aqui novamente. Aqui está o resumo do seu dia.
-                  </p>
+            {/* Dropdown do Filtro */}
+            {isFilterOpen && (
+              <div className="absolute top-full mt-2 left-0 w-72 bg-white border border-gray-200 rounded-xl shadow-lg z-50 p-4 animate-fade-in">
+                <div className="mb-4">
+                  <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2 block">Período</span>
+                  <div className="flex gap-1.5 bg-gray-50 p-1 rounded-xl border border-gray-100">
+                    {[{id:"mes", l:"Mensal"}, {id:"anual", l:"Anual"}].map(p => (
+                      <button 
+                        key={p.id} 
+                        onClick={() => setFiltroPeriodo(p.id)}
+                        className={`flex-1 text-xs font-bold py-2 rounded-lg transition-all ${
+                          filtroPeriodo === p.id ? 'bg-white text-gray-900 shadow-sm ring-1 ring-black/5' : 'text-gray-500 hover:text-gray-900'
+                        }`}
+                      >
+                        {p.l}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
-                <OverviewSummary
-                  totalGeral={totalGeral}
-                  percentualConcluidas={percentualConcluidas}
-                  total={dadosFiltrados.total}
-                  onClick={isDiretor ? abrirUnidadeDoResumo : undefined}
-                  visivel={secoesVisiveis.resumo}
-                  onAlternarVisibilidade={() => alternarSecao("resumo")}
-                  carregando={carregando}
-                />
+                <div className="mb-4 flex items-center justify-between bg-gray-50 rounded-xl p-1 border border-gray-100">
+                  <button onClick={handlePrev} className="p-2 rounded-lg hover:bg-white hover:shadow-sm transition"><ChevronLeft size={14} /></button>
+                  <span className="text-xs font-bold text-gray-700">{labelPeriodo}</span>
+                  <button onClick={handleNext} className="p-2 rounded-lg hover:bg-white hover:shadow-sm transition"><ChevronRight size={14} /></button>
+                </div>
 
-                {atalhosInicio.some((atalho) => ["relatorio-excel", "relatorio-pdf"].includes(atalho)) && (
-                  <div className="my-4 flex flex-wrap gap-2">
-                    {atalhosInicio.includes("relatorio-excel") && <button type="button" onClick={() => { setFormatoInicialRelatorio("excel"); setMostrarRelatorios(true); }} className="rounded-full bg-white px-4 py-2 text-xs font-bold shadow-sm hover:bg-amber-50">Baixar relatório Excel</button>}
-                    {atalhosInicio.includes("relatorio-pdf") && <button type="button" onClick={() => { setFormatoInicialRelatorio("pdf"); setMostrarRelatorios(true); }} className="rounded-full bg-white px-4 py-2 text-xs font-bold shadow-sm hover:bg-amber-50">Gerar relatório PDF</button>}
-                  </div>
-                )}
-
-                {(atalhosPessoa.length > 0 || atalhosEntidade.length > 0) && (
-                  <div className="my-4 flex flex-wrap gap-2" aria-label="Atalhos">
-                    {atalhosPessoa.map((pessoa) => <button key={pessoa.id} type="button" onClick={() => onProfileOpen?.(pessoa)} className="rounded-full border border-gray-200 bg-white px-4 py-2 text-xs font-bold text-gray-700 shadow-sm transition hover:border-amber-300 hover:bg-amber-50">Perfil: {pessoa.nome}</button>)}
-                    {atalhosEntidade.map((atalho) => <button key={atalho.id} type="button" onClick={() => onNavigate?.(atalho)} className="rounded-full border border-gray-200 bg-white px-4 py-2 text-xs font-bold text-gray-700 shadow-sm transition hover:border-amber-300 hover:bg-amber-50">{atalho.label}</button>)}
-                  </div>
-                )}
-
-                {!isDiretor && (
-                  <OverviewUnits
-                    isDiretor={false}
-                    porUnidade={unidadesPaginadas}
-                    onOpenUnit={setUnidadeSelecionada}
-                    visivel={secoesVisiveis.unidades}
-                    onAlternarVisibilidade={() => alternarSecao("unidades")}
-                    carregando={carregando}
-                  />
-                )}
-
-                {totalPaginas > 1 && (
-                  <div className="mt-8 flex items-center justify-between border-t border-gray-100 pt-5">
-                    <span className="text-sm font-medium text-gray-500">
-                      Página {paginaAtual} de {totalPaginas}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => setPaginaAtual((pagina) => Math.max(1, pagina - 1))}
-                        disabled={paginaAtual === 1}
-                        className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 shadow-sm transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+                {unidadesEscopo?.length > 0 && (
+                  <div>
+                    <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2 block">Unidade</span>
+                    <div className="relative">
+                      <select 
+                        value={filtroUnidade[0] || "todas"} 
+                        onChange={(e) => setFiltroUnidade(e.target.value === "todas" ? [] : [e.target.value])}
+                        className="w-full text-sm font-semibold text-gray-700 p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-gray-400 appearance-none cursor-pointer"
                       >
-                        <ChevronLeft size={18} />
-                      </button>
-                      <button
-                        onClick={() => setPaginaAtual((pagina) => Math.min(totalPaginas, pagina + 1))}
-                        disabled={paginaAtual === totalPaginas}
-                        className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 shadow-sm transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <ChevronRight size={18} />
-                      </button>
+                        <option value="todas">Todas as Unidades</option>
+                        {unidadesEscopo.map(u => <option key={u} value={u}>{u}</option>)}
+                      </select>
+                      <ChevronDown size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                     </div>
                   </div>
                 )}
-
-                <OverviewTeacherRanking
-                  professores={rankingProfessores}
-                  unidades={dadosFiltrados.porUnidade.map((unidade) => unidade.nome)}
-                  visivel={secoesVisiveis.ranking}
-                  onAlternarVisibilidade={() => alternarSecao("ranking")}
-                  carregando={carregando}
-                />
+              </div>
+            )}
           </div>
         </div>
 
-        {unidadeSelecionada && (
-          <UnitDetailsModal
-            unidade={unidadeSelecionada}
-            onClose={() => setUnidadeSelecionada(null)}
-          />
-        )}
-
-        {mostrarRelatorios && (
-          <OverviewReportsModal
-            onClose={() => setMostrarRelatorios(false)}
-            dadosFiltrados={dadosFiltrados}
-            users={users}
-            excecoesCalendario={excecoesCalendario}
-            calendarios={calendarios}
-            filtroPeriodo={filtroPeriodo}
-            mesFiltro={mesFiltro}
-            dataInicioCustom={dataInicioCustom}
-            dataFimCustom={dataFimCustom}
-            initialFormat={formatoInicialRelatorio}
-          />
-        )}
+       
       </div>
 
-      {/* CHAT MODAL - FORA DO CONTAINER PARA FLUTUAR CORRETAMENTE */}
+      {/* GRÁFICOS lado a lado */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+        
+        {/* Card: Performance */}
+        <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden flex flex-col">
+          <div className="border-b border-gray-100 p-4 bg-gray-50/50">
+            <h3 className="text-sm font-semibold text-gray-800">Performance</h3>
+          </div>
+          <div className="p-6 flex flex-col items-center justify-center flex-1">
+             <div className="text-center">
+                <p className="text-5xl font-extrabold tracking-tighter text-gray-900">{percentualConcluidas}%</p>
+                <p className="text-sm font-medium text-gray-500 mt-2">Média de Conclusão</p>
+             </div>
+          </div>
+        </div>
+
+        {/* Card: Events (Rosca) */}
+        <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden flex flex-col">
+          <div className="border-b border-gray-100 p-4 bg-gray-50/50 flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold text-gray-800">Total de Registros</h3>
+            <Info size={14} className="text-gray-400" />
+          </div>
+          <div className="p-6 flex flex-col items-center justify-center flex-1">
+            <div
+              role="img"
+              aria-label={`Total ${totalGeral} checks: ${dadosFiltrados.total.concluidas} concluídas, ${dadosFiltrados.total.pendentes} pendentes e ${dadosFiltrados.total.justificadas} justificadas`}
+              className="relative flex h-40 w-40 items-center justify-center rounded-full p-5"
+              style={{ background: gradienteRegistros }}
+            >
+              <div className="flex h-full w-full flex-col items-center justify-center rounded-full bg-white text-center">
+                <span className="block text-2xl font-bold text-gray-900">{totalGeral}</span>
+                <span className="block text-[10px] text-gray-500">Total de checks</span>
+                <span className="mt-1 block text-xs font-semibold text-gray-700">{percentualConcluidas}% concluídos</span>
+              </div>
+            </div>
+            <div className="mt-5 grid w-full max-w-md grid-cols-3 gap-2 text-center">
+              <div className="min-w-0">
+                <span className="mx-auto mb-1 block h-2.5 w-2.5 rounded-full bg-gray-900" />
+                <p className="text-[10px] font-medium text-gray-500">Concluídas</p>
+                <p className="text-sm font-bold tabular-nums text-gray-900">{dadosFiltrados.total.concluidas}</p>
+              </div>
+              <div className="min-w-0">
+                <span className="mx-auto mb-1 block h-2.5 w-2.5 rounded-full bg-amber-500" />
+                <p className="text-[10px] font-medium text-gray-500">Pendentes</p>
+                <p className="text-sm font-bold tabular-nums text-gray-900">{dadosFiltrados.total.pendentes}</p>
+              </div>
+              <div className="min-w-0">
+                <span className="mx-auto mb-1 block h-2.5 w-2.5 rounded-full bg-red-500" />
+                <p className="text-[10px] font-medium text-gray-500">Justificadas</p>
+                <p className="text-sm font-bold tabular-nums text-gray-900">{dadosFiltrados.total.justificadas}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      {/* SEÇÕES DETALHADAS */}
+      <div className="space-y-8">
+        <OverviewUnits
+          isDiretor={false}
+          porUnidade={unidadesPaginadas}
+          onOpenUnit={setUnidadeSelecionada}
+          visivel={secoesVisiveis.unidades}
+          onAlternarVisibilidade={() => alternarSecao("unidades")}
+          carregando={carregando}
+        />
+
+        {totalPaginas > 1 && (
+          <div className="flex items-center justify-between border-t border-gray-100 pt-5">
+            <span className="text-sm font-medium text-gray-500">
+              Página {paginaAtual} de {totalPaginas}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setPaginaAtual((pagina) => Math.max(1, pagina - 1))}
+                disabled={paginaAtual === 1}
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 shadow-sm transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronLeft size={18} />
+              </button>
+              <button
+                onClick={() => setPaginaAtual((pagina) => Math.min(totalPaginas, pagina + 1))}
+                disabled={paginaAtual === totalPaginas}
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 shadow-sm transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronRight size={18} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        <OverviewTeacherRanking
+          professores={rankingProfessores}
+          unidades={dadosFiltrados.porUnidade.map((unidade) => unidade.nome)}
+          visivel={secoesVisiveis.ranking}
+          onAlternarVisibilidade={() => alternarSecao("ranking")}
+          carregando={carregando}
+        />
+      </div>
+      </div>
+      )}
+
+      {mostrarRelatorios && (
+        <OverviewReportsModal
+          onClose={() => setMostrarRelatorios(false)}
+          dadosFiltrados={dadosFiltrados}
+          users={users}
+          excecoesCalendario={excecoesCalendario}
+          calendarios={calendarios}
+          filtroPeriodo={filtroPeriodo}
+          mesFiltro={mesFiltro}
+          dataInicioCustom={dataInicioCustom}
+          dataFimCustom={dataFimCustom}
+          initialFormat={formatoInicialRelatorio}
+        />
+      )}
+
       <ChatModal aberto={chat.aberto} onClose={chat.fechar} />
+      </div>
     </>
   );
 }

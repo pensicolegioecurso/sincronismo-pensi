@@ -297,7 +297,7 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
       {/* Progresso */}
       <div className="flex items-center justify-between">
         <div>
-          <p className="text-[10px] font-black uppercase tracking-widest text-gray-400">
+          <p className="text-xs font-medium text-gray-500">
             Etapa {etapaAtual} de {totalEtapas}
           </p>
           <div className="mt-2 flex gap-1">
@@ -312,8 +312,8 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
       </div>
 
       <div>
-        <h3 className="text-sm font-black uppercase text-gray-900">{titulos[step]}</h3>
-        <p className="mt-1 text-xs text-gray-500">{descricoes[step]}</p>
+        <h3 className="text-base font-semibold text-gray-900">{titulos[step]}</h3>
+        <p className="mt-1 text-sm leading-6 text-gray-500">{descricoes[step]}</p>
       </div>
       <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
 
@@ -346,7 +346,7 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
                 autoComplete="email"
               />
             </div>
-            <p className="mt-1 text-[11px] font-medium text-gray-400">
+            <p className="mt-2 text-xs font-medium text-gray-500">
               Apenas e-mails institucionais {DOMINIO_PERMITIDO}.
             </p>
           </div>
@@ -385,7 +385,7 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
 
           <div className="flex items-center gap-2 rounded-xl border border-sky-100 bg-sky-50 p-3">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-sky-700" />
-            <p className="text-[11px] font-bold text-sky-900">
+            <p className="text-sm font-medium text-sky-900">
               O CPF será validado antes de avançar e salvo no cadastro do usuário.
             </p>
           </div>
@@ -420,7 +420,7 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
                   className="h-4 w-4 accent-black"
                 />
                 <MapPin className="h-3.5 w-3.5 shrink-0 text-gray-400" />
-                <span className="text-xs font-bold text-gray-900">{unidade}</span>
+                <span className="text-sm font-medium text-gray-900">{unidade}</span>
               </label>
             ))}
           </div>
@@ -431,7 +431,7 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
             </p>
           )}
 
-          <p className="text-[11px] font-semibold text-gray-400">{unidades.length} unidade(s) selecionada(s).</p>
+          <p className="text-sm text-gray-500">{unidades.length} unidade(s) selecionada(s).</p>
         </div>
       )}
 
@@ -445,7 +445,7 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
                 onChange={() => toggleItem(setDisciplinas, key)}
                 className="h-3.5 w-3.5 accent-black"
               />
-              <span className="truncate text-[11px] font-bold text-gray-900">{nomeDisciplina}</span>
+              <span className="truncate text-sm font-medium text-gray-900">{nomeDisciplina}</span>
             </label>
           ))}
         </div>
@@ -463,13 +463,13 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
               <div key={chave} className={panelClass}>
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="truncate text-xs font-black uppercase text-gray-900">{disciplina}</p>
-                    <p className="truncate text-[10px] font-bold uppercase text-gray-400">{unidade}</p>
+                    <p className="truncate text-sm font-semibold text-gray-900">{disciplina}</p>
+                    <p className="truncate text-xs text-gray-500">{unidade}</p>
                   </div>
                   <MapPin className="h-4 w-4 shrink-0 text-gray-300" />
                 </div>
 
-                <p className="mb-2 text-[10px] font-black uppercase tracking-wider text-gray-500">Séries</p>
+                <p className="mb-2 text-sm font-medium text-gray-700">Séries</p>
                 <div className="mb-4 flex flex-wrap gap-1.5">
                   {seriesDisponiveis.map((serie) => (
                     <button
@@ -492,10 +492,10 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
                   ))}
                 </div>
 
-                <p className="mb-2 text-[10px] font-black uppercase tracking-wider text-gray-500">Turmas</p>
+                <p className="mb-2 text-sm font-medium text-gray-700">Turmas</p>
                 <div className="flex flex-wrap gap-1.5">
                   {turmasDisponiveis.length === 0 ? (
-                    <span className="text-[11px] italic text-gray-400">Selecione as séries primeiro.</span>
+                    <span className="text-sm text-gray-500">Selecione as séries primeiro.</span>
                   ) : (
                     turmasDisponiveis.map((turma) => (
                       <button

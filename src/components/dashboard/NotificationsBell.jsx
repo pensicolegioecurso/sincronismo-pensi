@@ -1,0 +1,100 @@
+import { useEffect, useRef, useState } from "react";
+import { Bell, CheckCheck } from "lucide-react";
+import { collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp, updateDoc } from "firebase/firestore";
+import { db } from "../../services/firebase";
+
+function dataNotificacao(timestamp) {
+  const data = timestamp?.toDate?.() || (timestamp ? new Date(timestamp) : null);
+  return data && !Number.isNaN(data.getTime())
+    ? data.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })
+    : "";
+}
+
+export default function NotificationsBell({ user, open, onClose, onOpenNotification, onUnreadCountChange }) {
+  const [estadoNotificacoes, setEstadoNotificacoes] = useState({ uid: null, items: [] });
+  const [erro, setErro] = useState("");
+  const [notificacaoEmAtualizacao, setNotificacaoEmAtualizacao] = useState("");
+  const processandoRef = useRef(false);
+
+  useEffect(() => {
+    if (!user?.uid) return undefined;
+
+    return onSnapshot(
+      query(collection(db, "users", user.uid, "notifications"), orderBy("createdAt", "desc"), limit(30)),
+      (snapshot) => {
+        setEstadoNotificacoes({ uid: user.uid, items: snapshot.docs.map((item) => ({ id: item.id, ...item.data() })) });
+        setErro("");
+      },
+      (error) => {
+        console.error("Erro ao carregar notificações:", error);
+        setErro("Não foi possível carregar as notificações.");
+      }
+    );
+  }, [user?.uid]);
+
+  const notificacoes = estadoNotificacoes.uid === user?.uid ? estadoNotificacoes.items : [];
+  const naoLidas = notificacoes.filter((item) => !item.readAt).length;
+
+  useEffect(() => {
+    onUnreadCountChange?.(naoLidas);
+  }, [naoLidas, onUnreadCountChange]);
+
+  const abrirNotificacao = async (item) => {
+    if (processandoRef.current) return;
+    processandoRef.current = true;
+    setNotificacaoEmAtualizacao(item.id);
+    setErro("");
+    try {
+      if (!item.readAt) {
+        await updateDoc(doc(db, "users", user.uid, "notifications", item.id), {
+          readAt: serverTimestamp(),
+        });
+      }
+      onClose?.();
+      onOpenNotification?.(item);
+    } catch (error) {
+      console.error("Erro ao marcar notificação como lida:", error);
+      setErro("Não foi possível atualizar a notificação.");
+    } finally {
+      processandoRef.current = false;
+      setNotificacaoEmAtualizacao("");
+    }
+  };
+
+  if (!user?.uid || !open) return null;
+
+  return (
+    <section aria-label="Notificações" className="flex min-h-[740px] w-full flex-col p-5">
+      <header className="flex shrink-0 items-center gap-3 pb-6">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-2xl font-bold tracking-tight text-gray-900">Notificações</h2>
+          <p className="mt-1 text-sm text-gray-500">{naoLidas} não lidas</p>
+        </div>
+      </header>
+      {erro && <p role="alert" className="shrink-0 px-5 py-3 text-xs font-semibold text-rose-700">{erro}</p>}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {notificacoes.length === 0 ? (
+          <p className="px-4 py-12 text-center text-sm text-gray-500">Você ainda não tem notificações.</p>
+        ) : notificacoes.map((item) => (
+          <button
+            type="button"
+            key={item.id}
+            onClick={() => abrirNotificacao(item)}
+            disabled={Boolean(notificacaoEmAtualizacao)}
+            className={`flex w-full items-start gap-3 border-b border-gray-50 px-5 py-4 text-left transition hover:bg-gray-50 disabled:opacity-60 ${item.readAt ? "" : "bg-amber-50/60"}`}
+          >
+            <span className={`mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${item.readAt ? "bg-gray-100 text-gray-500" : "bg-pensi-yellow text-gray-900"}`}>
+              {item.readAt ? <Bell size={16} /> : <CheckCheck size={16} />}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-bold text-gray-900">{item.title || "Nova atividade"}</span>
+              <span className="mt-1 block text-sm leading-relaxed text-gray-600">{item.message || item.actorName || "Há uma atualização na sua conta."}</span>
+              <span className="mt-1.5 block text-[11px] text-gray-400">{dataNotificacao(item.createdAt)}</span>
+            </span>
+            {!item.readAt && <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-rose-500" />}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}

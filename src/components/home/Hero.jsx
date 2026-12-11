@@ -1,148 +1,126 @@
-import { LogIn, UserPlus, ArrowDown, CheckCircle2, BookOpen, Clock } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Mail, GraduationCap, Users, Briefcase, BookOpen } from "lucide-react";
+
+// Componente do Relógio Analógico Animado
+const AnalogClock = () => {
+  const [time, setTime] = useState(new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => setTime(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const seconds = time.getSeconds();
+  const minutes = time.getMinutes();
+  const hours = time.getHours();
+
+  const secondAngle = seconds * 6;
+  const minuteAngle = minutes * 6 + seconds * 0.1;
+  const hourAngle = (hours % 12) * 30 + minutes * 0.5;
+
+  return (
+    <div className="relative w-10 h-10 bg-white rounded-full border border-gray-200 shadow-sm flex items-center justify-center shrink-0">
+      {[...Array(12)].map((_, i) => (
+        <div key={i} className="absolute w-full h-full flex justify-center py-0.5" style={{ transform: `rotate(${i * 30}deg)` }}>
+          <div className={`w-0.5 h-1 rounded-full ${i % 3 === 0 ? "bg-gray-400" : "bg-gray-300"}`} />
+        </div>
+      ))}
+      <div className="absolute w-1 h-2.5 bg-gray-800 rounded-full origin-bottom" style={{ transform: `translateY(-50%) rotate(${hourAngle}deg)`, bottom: "50%" }} />
+      <div className="absolute w-[2px] h-3.5 bg-gray-800 rounded-full origin-bottom" style={{ transform: `translateY(-50%) rotate(${minuteAngle}deg)`, bottom: "50%" }} />
+      <div className="absolute w-[1px] h-4 bg-orange-500 rounded-full origin-bottom" style={{ transform: `translateY(-50%) rotate(${secondAngle}deg)`, bottom: "50%" }} />
+      <div className="absolute w-1.5 h-1.5 bg-gray-800 rounded-full z-10 border-2 border-white" />
+    </div>
+  );
+};
 
 export default function Hero({ onLogin, onRegister }) {
+  const GoogleIcon = () => (
+    <svg className="w-5 h-5" viewBox="0 0 24 24">
+      <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/>
+      <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+      <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
+      <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+    </svg>
+  );
+
   return (
-    <section className="relative px-4 overflow-hidden min-h-[100svh] flex flex-col justify-center pt-24 pb-10 sm:pt-28 sm:pb-12">
-      <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-gradient-to-bl from-pensi-yellow/50 via-pensi-yellow/10 to-transparent rounded-full blur-[190px] pointer-events-none translate-x-1/4 -translate-y-1/4" />
-
-      <style>
-        {`
-          @keyframes floatA { 0%,100% { transform: translateY(0) rotate(var(--r)); } 50% { transform: translateY(-10px) rotate(var(--r)); } }
-          @keyframes floatB { 0%,100% { transform: translateY(0) rotate(var(--r)); } 50% { transform: translateY(-14px) rotate(var(--r)); } }
-          .float-a { animation: floatA 5s ease-in-out infinite; }
-          .float-b { animation: floatB 6s ease-in-out infinite; }
-          @media (prefers-reduced-motion: reduce) { .float-a, .float-b { animation: none; transform: rotate(var(--r)); } }
-        `}
-      </style>
-
-      {/* Mesma largura da nav */}
-      <div className="relative z-10 w-full max-w-[900px] mx-auto">
-        <h1 className="text-[clamp(2.4rem,12vw,4.5rem)] font-black leading-[0.9] tracking-[-0.05em] text-[#111] mb-0 sm:mb-8 lg:mb-10 text-center lg:text-left">
-          SUA <br />ROTINA EM <br /><span className=" text-black px-2.5 inline-block rounded-md  lg:origin-left">SINCRONIA.</span>
+    <div className="min-h-screen bg-[#F9FAFB] pt-[120px] pb-16 font-sans flex flex-col items-center overflow-hidden">
+      
+      <section className="w-full max-w-[900px] mx-auto flex flex-col items-center justify-center pt-12 pb-24 text-center px-4">
+        
+        {/* Título Gigante */}
+        <h1 className="text-[clamp(2.5rem,5vw,4.5rem)] font-bold leading-[1.15] tracking-tight text-[#111111] mb-6">
+          Onde a{" "}
+          <span className="inline-flex items-center justify-center bg-gray-200 text-gray-800 rounded-2xl px-4 py-1 align-middle -translate-y-2 mx-1 shadow-sm">
+            <BookOpen size={32} strokeWidth={2} />
+          </span>{" "}
+          gestão <br className="hidden md:block" />
+          encontra{" "}
+          <span className="inline-flex items-center justify-center bg-gray-200 text-gray-800 rounded-2xl px-4 py-1 align-middle -translate-y-2 mx-1 shadow-sm">
+            <Users size={32} strokeWidth={2} />
+          </span>{" "}
+          tempo{" "}
+          
+          {/* Card do Relógio Animado (GMT-3) */}
+          <span className="inline-flex items-center gap-2.5 bg-gray-100 rounded-2xl p-1.5 pl-2 pr-4 align-middle -translate-y-2 mx-1 shadow-sm border border-gray-200">
+            <AnalogClock />
+            <span className="text-[13px] font-bold text-gray-500 tracking-wider">GMT-3</span>
+          </span>
+          
+          <br className="hidden md:block" /> 
+          para se sincronizar.
         </h1>
 
-        <div className="grid lg:grid-cols-[1.25fr_1fr] gap-0 lg:gap-12 items-center">
-          {/* Esquerda */}
-          <div className="flex flex-col items-center text-center lg:items-start lg:text-left">
-            <p className="text-[14px] sm:text-[17px] mt-5 mb-10 sm:mt-[-15px] text-gray-500 max-w-[460px] mb-6 sm:mb-8 leading-snug mx-auto lg:mx-0">
-              Organize suas aulas e registre os checks em poucos toques.{" "}
-              <span className="font-bold text-[#111]">Sem planilha, sem estresse.</span>
-            </p>
+        {/* Subtítulo */}
+        <p className="text-gray-500 text-[15px] md:text-base max-w-[500px] mb-10 leading-relaxed">
+          Criando tempo para milhares de professores todos os dias. Deixe a burocracia conosco.
+        </p>
 
-            <div className="flex flex-col sm:flex-row gap-3 w-full max-w-[340px] sm:max-w-none mb-6 sm:mb-8 mx-auto lg:mx-0">
-              {/* ENTRAR — preto, sombra dura amarela */}
-              <button
-                onClick={onLogin}
-                className="group flex-1 flex items-center justify-between gap-4 bg-[#0a0a0a] rounded-[20px] px-5 py-4 sm:py-5 transition-all duration-150 translate-y-0 hover:translate-y-[2px] hover:shadow-[4px_4px_0_0_#F5C518] active:translate-y-[6px] active:shadow-none shadow-[6px_6px_0_0_#F5C518]"
-              >
-                <div className="flex items-center gap-3">
-                  <LogIn className="w-7 h-7 sm:w-8 sm:h-8 text-white shrink-0" />
-                  <div className="text-left">
-                    <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
-                      Já tenho conta
-                    </p>
-                    <p className="text-base sm:text-lg text-white font-black leading-tight">
-                      Entrar
-                    </p>
-                  </div>
-                </div>
-                <ArrowDown className="w-5 h-5 text-white/40 shrink-0 rotate-[-45deg] group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform" />
-              </button>
-
-              {/* CRIAR CONTA — branco, sombra dura preta */}
-              <button
-                onClick={onRegister}
-                className="group flex-1 flex items-center justify-between gap-4 bg-white border border-gray-200 rounded-[20px] px-5 py-4 sm:py-5 transition-all duration-150 translate-y-0 hover:translate-y-[2px] hover:shadow-[4px_4px_0_0_#0a0a0a] active:translate-y-[6px] active:shadow-none shadow-[6px_6px_0_0_#0a0a0a]"
-              >
-                <div className="flex items-center gap-3">
-                  <UserPlus className="w-7 h-7 sm:w-8 sm:h-8 text-black shrink-0" />
-                  <div className="text-left">
-                    <p className="text-[10px] text-gray-500 font-bold uppercase tracking-wider">
-                      Primeiro acesso
-                    </p>
-                    <p className="text-base sm:text-lg text-black font-black leading-tight">
-                      Criar conta
-                    </p>
-                  </div>
-                </div>
-                <ArrowDown className="w-5 h-5 text-gray-400 shrink-0 rotate-[-45deg] group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform" />
-              </button>
-            </div>
-          </div>
-
-          {/* Direita: só as coisinhas flutuando */}
-          <div className="mt-11 hidden lg:block lg:absolute lg:top-0 lg:right-0 lg:w-[340px] lg:h-[330px] lg:scale-[0.85] lg:origin-top-right">
-            {/* Notificação 1 */}
-            <div
-              style={{ "--r": "-4deg" }}
-              className="float-a absolute top-0 right-0 w-60 bg-white/90 backdrop-blur rounded-[20px] ring-1 ring-black/5 shadow-[0_16px_40px_rgba(0,0,0,0.10)] px-4 py-3.5"
-            >
-              <div className="flex justify-between items-center mb-1.5">
-                <span className="text-[13px] font-black tracking-tight text-[#111]">
-                  sincronismo<span className="text-pensi-yellow">.</span>
-                </span>
-                <span className="text-[11px] text-gray-400">agora</span>
-              </div>
-              <p className="text-[13px] text-gray-500 leading-snug">
-                Check de <b className="text-[#111] font-bold">Matemática</b> registrado. A direção já viu.
-              </p>
-            </div>
-
-            {/* Check feito */}
-            <div
-              style={{ "--r": "0deg" }}
-              className="float-b absolute top-[92px] left-6 w-44 bg-white p-3.5 rounded-[20px] ring-1 ring-black/5 shadow-[0_12px_30px_rgba(0,0,0,0.07)]"
-            >
-              <div className="flex items-center gap-1.5 mb-2">
-                <CheckCircle2 size={15} className="text-black" />
-                <p className="text-[11px] font-semibold text-gray-500">Check feito</p>
-              </div>
-              <p className="text-base font-black tracking-tight text-[#111] leading-none mb-2.5">Matemática</p>
-              <div className="h-1.5 w-full rounded-full bg-gray-100 overflow-hidden">
-                <div className="h-full w-3/4 rounded-full bg-black" />
-              </div>
-              <p className="text-[10px] text-gray-400 mt-1.5">3 de 4 checks hoje</p>
-            </div>
-
-            {/* Selo amarelo */}
-            <div
-              style={{ "--r": "6deg" }}
-              className="float-a absolute top-[104px] right-2 bg-black text-white text-[13px] font-black tracking-tight px-4 py-2.5 rounded-2xl ring-1 ring-black/5 "
-            >
-              Tudo em dia!
-            </div>
-
-            {/* Notificação 2 */}
-            <div
-              style={{ "--r": "3deg" }}
-              className="float-b absolute top-[188px] right-4 w-60 bg-white/90 backdrop-blur rounded-[20px] ring-1 ring-black/5 shadow-[0_16px_40px_rgba(0,0,0,0.10)] px-4 py-3.5"
-            >
-              <div className="flex justify-between items-center mb-1.5">
-                <span className="text-[13px] font-black tracking-tight text-[#111]">
-                  sincronismo<span className="text-pensi-yellow">.</span>
-                </span>
-                <span className="text-[11px] text-gray-400">2 min</span>
-              </div>
-              <p className="text-[13px] text-gray-500 leading-snug">
-                Falta só o planejamento de <b className="text-[#111] font-bold">Ciências</b>. Dá tempo.
-              </p>
-            </div>
-
-            {/* Próxima aula */}
-            <div
-              style={{ "--r": "-3deg" }}
-              className="float-a absolute top-[262px] left-2 w-44 bg-[#111] p-3.5 rounded-[20px] ring-1 ring-white/10 shadow-[0_14px_30px_rgba(0,0,0,0.22)]"
-            >
-              <div className="flex items-center gap-1.5 mb-2">
-                <Clock size={14} className="text-white" />
-                <p className="text-[11px] font-semibold text-gray-400">Próxima aula</p>
-              </div>
-              <p className="text-base font-black tracking-tight text-white leading-none">História</p>
-              <p className="text-[11px] font-bold text-white mt-1.5">Hoje, 14:20</p>
-            </div>
-          </div>
+        {/* Botões lado a lado */}
+        <div className="flex flex-col sm:flex-row gap-3 w-full justify-center max-w-[500px] mb-6">
+          <button 
+            onClick={onLogin} 
+            className="flex flex-1 items-center justify-center gap-3 bg-[#111] text-white px-6 py-3.5 rounded-xl font-semibold text-[15px] hover:bg-black transition-colors shadow-sm"
+          >
+            <GoogleIcon />
+            Entrar com o Google
+          </button>
+          
+          <button 
+            onClick={onLogin} 
+            className="flex flex-1 items-center justify-center gap-3 bg-white border border-gray-200 text-gray-800 px-6 py-3.5 rounded-xl font-semibold text-[15px] hover:bg-gray-50 transition-colors shadow-sm"
+          >
+            <Mail size={18} />
+            Entrar com e-mail
+          </button>
         </div>
-      </div>
-    </section>
+
+        {/* Links inferiores */}
+        <div className="text-[13px] text-gray-500 mb-10">
+          Cadastre-se com e-mail. {" "}
+          <button 
+            onClick={onRegister} 
+            className="font-medium text-[#111] hover:underline underline-offset-4"
+          >
+            Criar uma conta
+          </button>
+        </div>
+
+        {/* 3 Ícones de Acesso Rápido (Sem cards, soltos) */}
+        <div className="flex items-center justify-center gap-6">
+          <button className="p-2 text-gray-400 hover:text-[#111] transition-colors" title="Professores">
+            <BookOpen size={24} strokeWidth={2} />
+          </button>
+          <button className="p-2 text-gray-400 hover:text-[#111] transition-colors" title="Orientadores">
+            <GraduationCap size={24} strokeWidth={2} />
+          </button>
+          <button className="p-2 text-gray-400 hover:text-[#111] transition-colors" title="Diretores">
+            <Briefcase size={24} strokeWidth={2} />
+          </button>
+        </div>
+        
+      </section>
+
+    </div>
   );
 }

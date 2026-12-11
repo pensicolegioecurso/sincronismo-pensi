@@ -11,10 +11,10 @@ import { permitirAcaoLocal } from "../../../utils/actionRateLimit";
 
 const SERIES = ["1º ano", "2º ano", "3º ano", "4º ano", "5º ano", "6º ano", "7º ano", "8º ano", "9º ano", "1ª Série", "2ª Série", "3ª Série"];
 const normalizar = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
-const field = "w-full rounded-2xl bg-[#f2f2f2] px-4 py-3 text-sm font-semibold outline-none transition focus:bg-yellow-50";
+const field = "min-h-12 w-full rounded-xl border border-gray-200 bg-[#f7f7f7] px-4 py-3 text-sm font-medium text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-gray-400 focus:bg-white focus:ring-2 focus:ring-gray-100";
 
-export default function SyncModal({ onClose, unidades = [] }) {
-  const { closing, close } = useBottomSheet(onClose);
+export default function SyncModal({ onClose, unidades = [], inline = false, embedded = false }) {
+  const { closing, close } = useBottomSheet(onClose, 280, !inline);
   const [nome, setNome] = useState("");
   const [ano, setAno] = useState("2027");
   const [materia, setMateria] = useState("");
@@ -74,38 +74,40 @@ export default function SyncModal({ onClose, unidades = [] }) {
     } finally { setSalvando(false); }
   }
 
-  return <div className={`bottom-sheet-backdrop fixed inset-0 z-[100] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
-    <div className={`bottom-sheet-panel max-h-[94dvh] w-full max-w-3xl overflow-hidden rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`} onClick={(event) => event.stopPropagation()}>
-      <header className="flex items-center gap-3 px-5 pb-4 pt-5 sm:px-7">
-        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-pensi-yellow"><BookOpen size={21} /></div>
-        <div className="min-w-0 flex-1"><h2 className="text-lg font-black">Novo sincronismo</h2><p className="text-xs text-gray-500">Cadastre uma ementa e escolha onde ela ficará disponível.</p></div>
-        <button type="button" onClick={close} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100" aria-label="Fechar">Fechar</button>
-      </header>
-      <form onSubmit={salvar} className="max-h-[calc(94dvh-76px)] space-y-5 overflow-y-auto px-5 pb-[max(24px,env(safe-area-inset-bottom))] sm:px-7">
+  return <div className={`${inline ? "w-full bg-white" : "bottom-sheet-backdrop fixed inset-0 z-[100] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm"} ${closing ? "is-closing" : ""}`} onClick={(event) => { if (!inline && event.target === event.currentTarget) close(); }}>
+    <div className={`${inline ? embedded ? "w-full" : "mx-auto w-full max-w-[1100px]" : "bottom-sheet-panel max-h-[94dvh] w-full max-w-3xl overflow-hidden rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)]"} ${closing ? "is-closing" : ""}`} onClick={(event) => event.stopPropagation()}>
+      {!embedded && (
+        <header className="flex items-center gap-3 px-5 pb-4 pt-5 sm:px-7">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-pensi-yellow"><BookOpen size={21} /></div>
+          <div className="min-w-0 flex-1"><h2 className="text-lg font-black">Novo sincronismo</h2><p className="text-xs text-gray-500">Cadastre uma ementa e escolha onde ela ficará disponível.</p></div>
+          <button type="button" onClick={close} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100" aria-label="Fechar">Fechar</button>
+        </header>
+      )}
+      <form onSubmit={salvar} className={`${inline ? embedded ? "space-y-5" : "space-y-5 px-4 pb-8 sm:px-8" : "max-h-[calc(94dvh-76px)] space-y-5 overflow-y-auto px-5 pb-[max(24px,env(safe-area-inset-bottom))] sm:px-7"}`}>
         {erro && <p role="alert" className="rounded-2xl bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700">{erro}</p>}
-        <section className="space-y-3 rounded-3xl bg-[#f8f8f8] p-4 sm:p-5">
-          <h3 className="text-xs font-black uppercase tracking-wide">Identificação</h3>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1 text-xs font-bold text-gray-600">Ano<input type="number" min="2026" step="1" required value={ano} onChange={(e) => setAno(e.target.value)} className={field} /></label>
-            <label className="space-y-1 text-xs font-bold text-gray-600">Matéria<select required value={materia} onChange={(e) => setMateria(e.target.value)} disabled={carregandoMaterias} className={field}><option value="">{carregandoMaterias ? "Carregando…" : "Selecione"}</option>{materias.map((item) => <option key={item.key} value={item.key}>{item.nome}</option>)}</select></label>
+        <section className="space-y-5 border-b border-gray-200 pb-6">
+          <h3 className="text-base font-semibold text-gray-900">Identificação</h3>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <label className="block space-y-2 text-sm font-medium text-gray-700">Ano<input type="number" min="2026" step="1" required value={ano} onChange={(e) => setAno(e.target.value)} className={field} /></label>
+            <label className="block space-y-2 text-sm font-medium text-gray-700">Matéria<select required value={materia} onChange={(e) => setMateria(e.target.value)} disabled={carregandoMaterias} className={field}><option value="">{carregandoMaterias ? "Carregando…" : "Selecione"}</option>{materias.map((item) => <option key={item.key} value={item.key}>{item.nome}</option>)}</select></label>
           </div>
-          <label className="block space-y-1 text-xs font-bold text-gray-600">Nome do sincronismo<input required value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Química 2027" className={field} /></label>
+          <label className="block space-y-2 text-sm font-medium text-gray-700">Nome do sincronismo<input required value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Química 2027" className={field} /></label>
         </section>
 
-        <section className="space-y-3 rounded-3xl bg-[#f8f8f8] p-4 sm:p-5">
-          <div className="flex items-center gap-2"><MapPin size={17} /><h3 className="text-xs font-black uppercase tracking-wide">Unidades disponíveis</h3></div>
-          <div className="grid gap-2 sm:grid-cols-3">
-            {[["todas", "Todas"], ["uma", "Somente uma"], ["selecionadas", "Escolher várias"], ["todasMenos", "Todas menos uma"]].map(([value, label]) => <label key={value} className={`flex cursor-pointer items-center gap-2 rounded-2xl px-3 py-3 text-xs font-bold ${modoUnidades === value ? "bg-pensi-yellow" : "bg-white"}`}><input type="radio" name="modo-unidades" checked={modoUnidades === value} onChange={() => setModoUnidades(value)} className="accent-black" />{label}</label>)}
+        <section className="space-y-5 border-b border-gray-200 pb-6">
+          <div className="flex items-center gap-2"><MapPin size={18} className="text-gray-700" /><h3 className="text-base font-semibold text-gray-900">Unidades disponíveis</h3></div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {[["todas", "Todas"], ["uma", "Somente uma"], ["selecionadas", "Escolher várias"], ["todasMenos", "Todas menos uma"]].map(([value, label]) => <label key={value} className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-3 py-3 text-sm font-medium transition-colors ${modoUnidades === value ? "border-gray-900 bg-gray-900 text-white" : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"}`}><input type="radio" name="modo-unidades" checked={modoUnidades === value} onChange={() => setModoUnidades(value)} className="accent-black" />{label}</label>)}
           </div>
           {modoUnidades === "uma" && <select value={unidadeUnica} onChange={(e) => setUnidadeUnica(e.target.value)} className={field}><option value="">Selecione a unidade</option>{listaUnidades.map((u) => <option key={u} value={u}>{u}</option>)}</select>}
           {modoUnidades === "todasMenos" && <select value={unidadeExcluida} onChange={(e) => setUnidadeExcluida(e.target.value)} className={field}><option value="">Unidade que ficará de fora</option>{listaUnidades.map((u) => <option key={u} value={u}>{u}</option>)}</select>}
-          {modoUnidades === "selecionadas" && <div className="grid max-h-40 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">{listaUnidades.map((unidade) => <label key={unidade} className="flex cursor-pointer items-center gap-2 rounded-xl bg-white px-3 py-2.5 text-xs font-semibold"><input type="checkbox" checked={unidadesSelecionadas.includes(unidade)} onChange={() => setUnidadesSelecionadas((atual) => atual.includes(unidade) ? atual.filter((item) => item !== unidade) : [...atual, unidade])} className="accent-black" />{unidade}</label>)}</div>}
-          {!listaUnidades.length && <p className="text-xs text-amber-800">Nenhuma unidade foi carregada. Confira a permissão de leitura da coleção unidades_db.</p>}
+          {modoUnidades === "selecionadas" && <div className="grid max-h-48 grid-cols-1 gap-x-6 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">{listaUnidades.map((unidade) => <label key={unidade} className="flex min-h-11 cursor-pointer items-center gap-3 border-b border-gray-100 px-2 py-2 text-sm text-gray-700"><input type="checkbox" checked={unidadesSelecionadas.includes(unidade)} onChange={() => setUnidadesSelecionadas((atual) => atual.includes(unidade) ? atual.filter((item) => item !== unidade) : [...atual, unidade])} className="h-4 w-4 accent-black" />{unidade}</label>)}</div>}
+          {!listaUnidades.length && <p className="text-sm text-amber-800">Nenhuma unidade foi carregada. Confira a permissão de leitura da coleção unidades_db.</p>}
         </section>
 
-        <label className="flex cursor-pointer items-center gap-3 rounded-3xl bg-[#f8f8f8] p-4"><span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white"><Upload size={18} /></span><span className="min-w-0 flex-1"><span className="block text-xs font-black uppercase">Planilha de planejamento</span><span className="block text-xs text-gray-500">Arquivo .xlsx ou .xls</span></span><input required type="file" accept=".xlsx,.xls" onChange={lerArquivo} className="w-40 text-[10px]" /></label>
-        {!!guias.length && <section className="space-y-3 rounded-3xl bg-[#f8f8f8] p-4 sm:p-5"><div className="flex items-center gap-2"><FileSpreadsheet size={17} /><h3 className="text-xs font-black uppercase">Atribua segmentos às guias</h3></div><div className="max-h-64 space-y-3 overflow-y-auto pr-1">{guias.map((guia, index) => <div key={`${guia.nome}-${index}`} className="rounded-2xl bg-white p-3"><p className="mb-2 truncate text-sm font-bold">{guia.nome}</p><div className="grid grid-cols-1 gap-1 sm:grid-cols-2">{opcoesSegmento.map((segmento) => { const marcado = guia.segmentos.includes(segmento); return <label key={segmento} className={`flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold ${marcado ? "bg-yellow-100" : "bg-[#f7f7f7]"}`}><input type="checkbox" checked={marcado} onChange={() => setGuias((atuais) => atuais.map((item, i) => i === index ? { ...item, segmentos: marcado ? item.segmentos.filter((s) => s !== segmento) : [...item.segmentos, segmento] } : item))} className="accent-black" />{segmento}</label>; })}</div></div>)}</div></section>}
-        <button type="submit" disabled={salvando} className="w-full rounded-2xl bg-pensi-yellow px-4 py-4 text-xs font-black uppercase disabled:opacity-50">{salvando ? "Salvando…" : "Salvar sincronismo"}</button>
+        <label className="flex flex-col gap-3 border-b border-gray-200 pb-6 sm:flex-row sm:items-center"><span className="min-w-48"><span className="block text-sm font-semibold text-gray-900">Planilha de planejamento</span><span className="mt-1 block text-sm text-gray-500">Arquivo .xlsx ou .xls</span></span><input required type="file" accept=".xlsx,.xls" onChange={lerArquivo} className="min-w-0 flex-1 text-sm text-gray-700 file:mr-4 file:min-h-10 file:rounded-lg file:border-0 file:bg-gray-900 file:px-4 file:font-medium file:text-white hover:file:bg-gray-700" /></label>
+        {!!guias.length && <section className="space-y-4 border-b border-gray-200 pb-6"><div className="flex items-center gap-2"><FileSpreadsheet size={18} className="text-gray-700" /><h3 className="text-base font-semibold text-gray-900">Atribua segmentos às guias</h3></div><div className="max-h-72 divide-y divide-gray-200 overflow-y-auto">{guias.map((guia, index) => <div key={`${guia.nome}-${index}`} className="py-4 first:pt-0"><p className="mb-3 truncate text-sm font-semibold text-gray-900">{guia.nome}</p><div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2 lg:grid-cols-3">{opcoesSegmento.map((segmento) => { const marcado = guia.segmentos.includes(segmento); return <label key={segmento} className="flex min-h-10 cursor-pointer items-center gap-3 border-b border-gray-100 px-2 py-2 text-sm text-gray-700"><input type="checkbox" checked={marcado} onChange={() => setGuias((atuais) => atuais.map((item, i) => i === index ? { ...item, segmentos: marcado ? item.segmentos.filter((s) => s !== segmento) : [...item.segmentos, segmento] } : item))} className="h-4 w-4 accent-black" />{segmento}</label>; })}</div></div>)}</div></section>}
+        <div className="flex justify-end"><button type="submit" disabled={salvando} className="min-h-11 w-full rounded-xl bg-gray-900 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto">{salvando ? "Salvando…" : "Salvar sincronismo"}</button></div>
       </form>
     </div>
   </div>;

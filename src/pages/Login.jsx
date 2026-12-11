@@ -204,6 +204,22 @@ export default function Login({ onNavigate }) {
     setErro("");
   };
 
+  const manterConectadoControl = (
+    <label htmlFor="manter-conectado" className="mt-4 flex cursor-pointer items-start gap-3 text-sm text-gray-700">
+      <input
+        id="manter-conectado"
+        type="checkbox"
+        checked={manterConectado}
+        onChange={(event) => setManterConectado(event.target.checked)}
+        className="mt-0.5 h-4 w-4 rounded border-gray-300 accent-black"
+      />
+      <span>
+        <span className="block font-semibold text-gray-900">Manter-me conectado</span>
+        <span className="block text-xs text-gray-500">Desmarque em dispositivos compartilhados.</span>
+      </span>
+    </label>
+  );
+
   return (
     <main className="relative isolate min-h-screen flex items-center justify-center bg-[#F1F2F4] px-4 sm:px-6 py-12">
       <LoginBackButton onClick={() => onNavigate("home")} />
@@ -214,20 +230,6 @@ export default function Login({ onNavigate }) {
           {/* Coluna do Formulário com Divisória */}
           <div className="order-2 lg:order-1 flex flex-col justify-center w-full max-w-md mx-auto lg:max-w-none lg:border-r border-gray-100 lg:pr-12">
             <LoginError>{erro}</LoginError>
-            <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
-            <label htmlFor="manter-conectado" className="mb-5 flex cursor-pointer items-start gap-3 text-sm text-gray-700">
-              <input
-                id="manter-conectado"
-                type="checkbox"
-                checked={manterConectado}
-                onChange={(event) => setManterConectado(event.target.checked)}
-                className="mt-0.5 h-4 w-4 rounded border-gray-300 accent-black"
-              />
-              <span>
-                <span className="block font-semibold text-gray-900">Manter-me conectado</span>
-                <span className="block text-xs text-gray-500">Desmarque em dispositivos compartilhados.</span>
-              </span>
-            </label>
 
             {vinculoPendente ? (
               <div className="space-y-5 animate-fade-in">
@@ -265,8 +267,6 @@ export default function Login({ onNavigate }) {
               </div>
             ) : (
               <>
-                <LoginGoogleButton onClick={handleGoogleLogin} loading={googleLoading} />
-                <LoginDivider label="ou e-mail" />
                 <form onSubmit={handleSubmit} className="space-y-4">
                   <LoginFormField
                     id="login-email" label="E-mail institucional" type="email" value={email}
@@ -293,6 +293,10 @@ export default function Login({ onNavigate }) {
                     {loading ? <><span className="w-4 h-4 border-[2px] border-white border-t-transparent rounded-full animate-spin" /> Entrando...</> : <>Acessar <ArrowRight className="w-4 h-4" strokeWidth={2.5} /></>}
                   </button>
                 </form>
+                {manterConectadoControl}
+                <LoginDivider label="ou" />
+                <LoginGoogleButton onClick={handleGoogleLogin} loading={googleLoading} />
+                <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
                 <div className="mt-6 text-center pt-5 border-t border-gray-100">
                   <p className="text-[13px] font-medium text-gray-500">
                     Ainda não tem acesso?{" "}
@@ -301,6 +305,12 @@ export default function Login({ onNavigate }) {
                     </button>
                   </p>
                 </div>
+              </>
+            )}
+            {vinculoPendente && (
+              <>
+                {manterConectadoControl}
+                <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
               </>
             )}
           </div>

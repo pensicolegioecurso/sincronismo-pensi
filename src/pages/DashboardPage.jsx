@@ -1,7 +1,12 @@
 // Arquivo: src/pages/DashboardPage.jsx
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useAuth } from "../hooks/useAuth";
-import DashboardNavbar from "../components/dashboard/DashboardNavbar";
+import DashboardSidebar from "../components/dashboard/DashboardSidebar";
+import MobileBottomNav from "../components/dashboard/MobileBottomNav";
+import GlobalFooter from "../components/dashboard/GlobalFooter";
+import MaisView from "../components/dashboard/MaisView"; // <-- Importação do novo componente
+import MaisProfessorModal from "../components/dashboard/MaisProfessorModal";
+import DashboardSettingsModal from "../components/dashboard/DashboardSettingsModal";
 import ProfileModal from "../components/ProfileModal";
 import AdminOverview from "../components/dashboard/AdminOverview";
 import AdminUsers from "../components/dashboard/AdminUsers";
@@ -12,9 +17,13 @@ import FeedTab from "../components/dashboard/FeedTab";
 import TeacherProfileModal from "../components/dashboard/TeacherProfileModal";
 import DirectMessagesModal from "../components/dashboard/DirectMessagesModal";
 import AffiliationRequestsControl from "../components/dashboard/AffiliationRequestsControl";
-import { Eye, EyeOff } from "lucide-react";
+import NotificationsBell from "../components/dashboard/NotificationsBell";
+import DashboardReportsView from "../components/dashboard/DashboardReportsView";
+import ChatPage from "../features/chat/ChatPage";
+import { Eye, FileSpreadsheet, FileText, Download, CalendarDays, Users, Building2, ClipboardCheck } from "lucide-react";
 import { arrayUnion, doc, updateDoc } from "firebase/firestore";
 import { db } from "../services/firebase";
+import { extrairUnidades } from "../utils/unidades";
 
 const DIRECTION_ROLES = ["diretor", "direcao", "coordenador"];
 const ADMIN_MANAGER_ROLES = ["admin", "nucleo", "regional"];
@@ -56,32 +65,59 @@ function SecaoComVisibilidade({ titulo, visivel, aoAlternar, children }) {
 }
 
 export default function DashboardPage({ onNavigate, perfilAtivo }) {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const isTeacher = perfilAtivo === "professor";
 
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [viewAtiva, setViewAtiva] = useState("dashboard"); // Controla qual tela principal mostrar
+  const [maisInicial, setMaisInicial] = useState(null);
+  const [solicitacoesPendentes, setSolicitacoesPendentes] = useState(0);
+  const [notificacoesNaoLidas, setNotificacoesNaoLidas] = useState(0);
+
   const [activeTab, setActiveTab] = useState(isTeacher ? "inicio" : "dashboard");
-  const [profileOpen, setProfileOpen] = useState(false);
   const [teacherProfile, setTeacherProfile] = useState(null);
   const [directOpen, setDirectOpen] = useState(false);
   const [directTarget, setDirectTarget] = useState(null);
   const [reportRequestPending, setReportRequestPending] = useState(false);
+  const [dadosRelatorio, setDadosRelatorio] = useState(null);
   const [atalhosInicio, setAtalhosInicio] = useState([]);
   const [atalhosPessoa, setAtalhosPessoa] = useState([]);
   const [atalhosEntidade, setAtalhosEntidade] = useState([]);
   const [secoesVisiveis, setSecoesVisiveis] = useState({});
+  const [navbarItens, setNavbarItens] = useState(null);
+  const contentScrollRef = useRef(null);
+  const scrollContentToTop = useCallback(() => {
+    contentScrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
+  }, []);
+
+  const atualizarContagemSolicitacoes = useCallback((quantidade) => {
+    setSolicitacoesPendentes(quantidade);
+  }, []);
+  const atualizarContagemNotificacoes = useCallback((quantidade) => {
+    setNotificacoesNaoLidas(quantidade);
+  }, []);
+
   const abrirDirects = (contacto = null) => {
-    setProfileOpen(false);
+    setViewAtiva("dashboard");
     setTeacherProfile(null);
     setDirectTarget(contacto);
     setDirectOpen(true);
   };
+  const abrirMeuPerfil = () => {
+    setTeacherProfile(null);
+    scrollContentToTop();
+    setViewAtiva("perfil");
+  };
   const abrirRelatorios = () => {
-    setActiveTab("dashboard");
-    setReportRequestPending(true);
+    scrollContentToTop();
+    setViewAtiva("relatorios");
+  };
+  const selecionarAba = (tab) => {
+    setViewAtiva("dashboard");
+    setActiveTab(tab);
   };
   const handleNavigate = (card) => {
     if (!card) return;
-
     onNavigate(
       "calendar",
       card.key || card.disciplinaKey,
@@ -94,6 +130,7 @@ export default function DashboardPage({ onNavigate, perfilAtivo }) {
 
   useEffect(() => {
     setActiveTab(isTeacher ? "inicio" : "dashboard");
+    setViewAtiva("dashboard"); // Garante que volta para o dashboard ao mudar de perfil
   }, [perfilAtivo, isTeacher]);
 
   useEffect(() => {
@@ -101,10 +138,25 @@ export default function DashboardPage({ onNavigate, perfilAtivo }) {
   }, [user?.uid, perfilAtivo]);
 
   useEffect(() => {
+    scrollContentToTop();
+  }, [activeTab, viewAtiva, maisInicial, scrollContentToTop]);
+
+  useEffect(() => {
     setAtalhosInicio(user?.atalhosInicio || []);
     setAtalhosPessoa(user?.atalhosPessoa || []);
     setAtalhosEntidade(user?.atalhosEntidade || []);
   }, [user?.uid, user?.atalhosInicio, user?.atalhosPessoa, user?.atalhosEntidade]);
+
+  useEffect(() => {
+    const cargos = [
+      ...(Array.isArray(user?.cargos) ? user.cargos : []),
+      user?.cargo,
+    ].filter(Boolean).map((cargo) => String(cargo).toLowerCase());
+    const multipleRoles = new Set(cargos).size > 1;
+    const saved = user?.navbarItensPorCargo?.[perfilAtivo] ||
+      (multipleRoles ? null : user?.navbarItens);
+    setNavbarItens(saved);
+  }, [user?.uid, user?.navbarItens, user?.navbarItensPorCargo, perfilAtivo]);
 
   const adicionarAtalhoPessoa = async (profile) => {
     if (!user?.uid || !profile?.id || profile.id === user.uid) return;
@@ -133,6 +185,31 @@ export default function DashboardPage({ onNavigate, perfilAtivo }) {
   const isDirection = DIRECTION_ROLES.includes(perfilAtivo);
   const isManager = ADMIN_MANAGER_ROLES.includes(perfilAtivo) || isDirection;
   const podeConfigurar = isAdmin || isNucleo;
+  const unidadesEscopo = useMemo(() => {
+    if (isRegional) return extrairUnidades(user?.unidadesComando);
+    if (isDirection) return extrairUnidades(user?.unidade);
+    return null;
+  }, [isRegional, isDirection, user?.unidadesComando, user?.unidade]);
+  const unidadeFoco = useMemo(() => {
+    if (!isDirection && !isTeacher) return null;
+    return extrairUnidades(user?.unidade)[0] || null;
+  }, [isDirection, isTeacher, user?.unidade]);
+  const navItemsBase = isTeacher
+    ? [
+        { key: "inicio", title: "Início" },
+        { key: "feed", title: "Feed" },
+      ]
+    : [
+        { key: "dashboard", title: "Visão Geral" },
+        ...(isManager ? [{ key: "usuarios", title: "Usuários" }] : []),
+        ...(podeConfigurar ? [{ key: "turmas", title: "Turmas" }] : []),
+        ...(isDirection && !podeConfigurar ? [{ key: "calendario", title: "Calendário" }] : []),
+        { key: "feed", title: "Feed" },
+      ];
+  const navItemsVisiveis = navbarItens
+    ? navItemsBase.filter((item) => navbarItens.includes(item.key))
+    : navItemsBase;
+  
   const alternarVisibilidade = (secao) => setSecoesVisiveis((atuais) => ({ ...atuais, [secao]: !atuais[secao] }));
   const renderSecao = (chave, titulo, conteudo) => (
     <SecaoComVisibilidade titulo={titulo} visivel={Boolean(secoesVisiveis[chave])} aoAlternar={() => alternarVisibilidade(chave)}>
@@ -140,114 +217,244 @@ export default function DashboardPage({ onNavigate, perfilAtivo }) {
     </SecaoComVisibilidade>
   );
 
-  let unidadesEscopo = null;
-  let unidadeFoco = null;
+  const handleOpenMore = () => {
+    setMaisInicial(null);
+    scrollContentToTop();
+    setViewAtiva("mais");
+  };
+  const handleOpenMoreOption = (option) => {
+    setMaisInicial(option);
+    scrollContentToTop();
+    setViewAtiva("mais");
+  };
+  const abrirNotificacao = (notificacao) => {
+    if (["comment", "like", "justification"].includes(notificacao.type)) {
+      selecionarAba("feed");
+    } else {
+      setViewAtiva("dashboard");
+    }
+  };
 
-  if (isRegional) {
-    unidadesEscopo = user?.unidadesComando || [];
-  } else if (isDirection) {
-    unidadesEscopo = (user?.unidade || "")
-      .split(",")
-      .map((u) => u.trim())
-      .filter(Boolean);
-    unidadeFoco = unidadesEscopo[0] || null;
-  } else if (isTeacher) {
-    unidadeFoco = user?.unidade?.split(",")[0]?.trim() || null;
-  }
+  const salvarConfiguracoes = (preferences) => {
+    setNavbarItens(preferences.navbarItens);
+    setAtalhosInicio(preferences.atalhosInicio);
+    setAtalhosPessoa(preferences.atalhosPessoa);
+    setAtalhosEntidade(preferences.atalhosEntidade);
+    if (!preferences.navbarItens.includes(activeTab)) {
+      setActiveTab(preferences.navbarItens[0] || (isTeacher ? "inicio" : "dashboard"));
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-[#f3f4f6] flex flex-col font-sans text-gray-800 relative pb-28">
-      <main className="relative z-10 flex-1 w-full max-w-[1100px] mx-auto px-4 pt-4">
-        {isManager && activeTab === "dashboard" && (
-          <AdminOverview
-            unidadeFoco={unidadeFoco}
-            unidadesEscopo={unidadesEscopo}
-            cargoUsuario={perfilAtivo}
-            currentUser={user}
-            onProfileOpen={(profile) => profile?.id ? setTeacherProfile(profile) : setProfileOpen(true)}
-            onDirects={isAdmin ? undefined : () => abrirDirects()}
-            solicitacoesVinculo={(isAdmin || isNucleo) ? <AffiliationRequestsControl user={user} /> : null}
-            atalhosInicio={atalhosInicio}
-            atalhosPessoa={atalhosPessoa}
-            atalhosEntidade={atalhosEntidade}
-            onNavigate={handleNavigate}
-            reportRequestPending={reportRequestPending}
-            onReportRequestHandled={() => setReportRequestPending(false)}
-          />
-        )}
-
-        {isManager && activeTab === "usuarios" && (
-          <AdminUsers
-            unidadesEscopo={unidadesEscopo}
-            perfilAtivo={perfilAtivo}
-            currentUser={user}
-            onProfileOpen={(profile) => profile?.id ? setTeacherProfile(profile) : setProfileOpen(true)}
-            onDirects={() => abrirDirects()}
-            onReports={abrirRelatorios}
-          />
-        )}
-
-        {podeConfigurar && activeTab === "turmas" && (
-          renderSecao("turmas", "Turmas", <TurmasAdmin
-            perfilAtivo={perfilAtivo}
-            unidadeFoco={unidadeFoco}
-            unidadesEscopo={unidadesEscopo}
-          />)
-        )}
-
-        {isDirection && !podeConfigurar && activeTab === "calendario" && (
-          renderSecao("calendario", "Calendário", <DirecaoCalendario perfilAtivo={perfilAtivo} />)
-        )}
-
-        {isTeacher && activeTab === "inicio" && (
-          <StartTab
-            onNavigate={handleNavigate}
-            onDirects={() => abrirDirects()}
-            onOpenProfile={() => setProfileOpen(true)}
-            onOpenTab={setActiveTab}
-            atalhosInicio={atalhosInicio}
-            atalhosPessoa={atalhosPessoa}
-            atalhosEntidade={atalhosEntidade}
-            onOpenPerson={(profile) => setTeacherProfile(profile)}
-          />
-        )}
-
-        {activeTab === "feed" && (
-          <FeedTab
-            user={user}
-            perfilAtivo={perfilAtivo}
-            unidadeFoco={unidadeFoco}
-            unidadesEscopo={unidadesEscopo}
-            onProfileOpen={(profile) => profile?.id ? setTeacherProfile(profile) : setProfileOpen(true)}
-            onDirects={() => abrirDirects()}
-            onReports={isManager ? abrirRelatorios : undefined}
-          />
-        )}
-      </main>
-
-      <DashboardNavbar
+    <div className="relative h-dvh overflow-hidden bg-white font-sans text-gray-800 flex flex-col sm:bg-[oklch(98.26%_0_0)]">
+      
+      <DashboardSidebar
+        currentUser={user}
+        activeRole={perfilAtivo}
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        onProfileOpen={() => setProfileOpen(true)}
-        logout={logout}
-        isAdmin={isAdmin}
-        isNucleo={isNucleo}
-        isDirecao={isRegional || isDirection}
-        perfilAtivo={{ cargo: perfilAtivo }}
-        unidadesEscopo={unidadesEscopo}
-        onNavigate={handleNavigate}
-        user={{ ...user, atalhosPessoa, atalhosEntidade }}
-        onShortcutsChange={setAtalhosInicio}
-        onPersonShortcutsChange={setAtalhosPessoa}
-        onEntityShortcutsChange={setAtalhosEntidade}
+        setActiveTab={selecionarAba}
+        onProfile={abrirMeuPerfil}
+        onDirects={() => abrirDirects()}
+        onReports={isManager ? abrirRelatorios : undefined}
+        onOpenMore={handleOpenMore} // <-- Passa a nova função
+        onOpenMoreOption={handleOpenMoreOption}
+        onRequests={(isAdmin || isNucleo) ? () => setViewAtiva("solicitacoes") : undefined}
+        requestCount={solicitacoesPendentes}
+        onNotifications={() => setViewAtiva("notificacoes")}
+        notificationCount={notificacoesNaoLidas}
+        activeView={viewAtiva}
+        profileOpen={viewAtiva === "perfil"}
+        onAssistant={() => setViewAtiva("agente")}
+        onOpenSettings={() => setViewAtiva("configuracoes")}
+        items={navItemsVisiveis}
+        isCollapsed={isSidebarCollapsed}
+        onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
       />
 
-      <ProfileModal
-        open={profileOpen}
-        onClose={() => setProfileOpen(false)}
+      <div 
+        className={`min-h-0 flex-1 flex flex-col w-full pt-0 px-0 pb-0 transition-all duration-300 sm:px-2 sm:pt-2 ${
+          isSidebarCollapsed ? "lg:pl-[72px]" : "lg:pl-[260px]"
+        }`}
+      >
+        <main className="flex h-[95dvh] max-h-full w-full min-h-0 flex-none flex-col overflow-hidden bg-white sm:rounded-xl sm:border sm:border-gray-200 sm:shadow-sm">
+          
+          {/* AQUI É ONDE A MÁGICA ACONTECE: Renderiza o MaisView se viewAtiva === "mais" */}
+          <div ref={contentScrollRef} className="flex-1 overflow-y-auto w-full">
+            <div className={`mx-auto w-full max-w-[1200px] px-4 py-8 sm:px-8 ${viewAtiva === "solicitacoes" || viewAtiva === "notificacoes" ? "" : "hidden"}`}>
+              <AffiliationRequestsControl
+                user={user}
+                inline
+                open={viewAtiva === "solicitacoes"}
+                onClose={() => setViewAtiva("dashboard")}
+                onCountChange={atualizarContagemSolicitacoes}
+              />
+              <NotificationsBell
+                user={user}
+                open={viewAtiva === "notificacoes"}
+                onClose={() => setViewAtiva("dashboard")}
+                onOpenNotification={abrirNotificacao}
+                onUnreadCountChange={atualizarContagemNotificacoes}
+              />
+            </div>
+            {viewAtiva === "solicitacoes" || viewAtiva === "notificacoes" ? null : viewAtiva === "relatorios" ? (
+              <div className="mx-auto w-full max-w-[1200px] px-4 py-8 sm:px-8">
+                <DashboardReportsView
+                  dados={dadosRelatorio}
+                  currentUser={user}
+                  perfilAtivo={perfilAtivo}
+                  unidadesEscopo={unidadesEscopo}
+                />
+              </div>
+            ) : viewAtiva === "perfil" ? (
+              <div className="mx-auto w-full max-w-[1200px] px-4 py-8 sm:px-8">
+                <ProfileModal open inline onClose={() => setViewAtiva("dashboard")} />
+              </div>
+            ) : viewAtiva === "configuracoes" ? (
+              <div className="mx-auto w-full max-w-[1200px] px-4 py-8 sm:px-8">
+                <DashboardSettingsModal
+                  user={user}
+                  navItems={navItemsBase}
+                  roleKey={perfilAtivo}
+                  multipleRoles={[...(Array.isArray(user?.cargos) ? user.cargos : []), user?.cargo].filter(Boolean).map((cargo) => String(cargo).toLowerCase()).filter((cargo, index, cargos) => cargos.indexOf(cargo) === index).length > 1}
+                  onClose={() => setViewAtiva("dashboard")}
+                  onSave={salvarConfiguracoes}
+                />
+              </div>
+            ) : viewAtiva === "agente" ? (
+              <div className="h-[740px] w-full overflow-hidden">
+                <ChatPage onClose={() => setViewAtiva("dashboard")} />
+              </div>
+            ) : viewAtiva === "mais" ? (
+              <div className="min-h-[740px] w-full">
+                <div className="mx-auto w-full max-w-[1200px] px-4 py-8 sm:px-8">
+                  {isTeacher ? (
+                    <MaisProfessorModal
+                      key={maisInicial ? `${maisInicial.id}:${maisInicial.tab || ""}` : "inicio"}
+                      inline
+                      abaInicial={maisInicial?.tab || "materia"}
+                      onScreenChange={scrollContentToTop}
+                      onClose={() => setViewAtiva("dashboard")}
+                      onNavigate={handleNavigate}
+                    />
+                  ) : (
+                    <MaisView
+                      key={maisInicial ? `${maisInicial.id}:${maisInicial.mode || ""}` : "inicio"}
+                      onClose={() => setViewAtiva("dashboard")}
+                      onNavigate={handleNavigate}
+                      perfilAtivo={user}
+                      unidadesEscopo={unidadesEscopo}
+                      onProfileOpen={(profile) => profile?.id ? setTeacherProfile(profile) : abrirMeuPerfil()}
+                      initialTela={maisInicial?.id || null}
+                      initialMode={maisInicial?.mode || "adicionar"}
+                      onScreenChange={scrollContentToTop}
+                    />
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="mx-auto w-full max-w-[1200px] px-4 py-8 sm:px-8">
+                
+                {isManager && activeTab === "dashboard" && (
+                  <AdminOverview
+                    unidadeFoco={unidadeFoco}
+                    unidadesEscopo={unidadesEscopo}
+                    cargoUsuario={perfilAtivo}
+                    currentUser={user}
+                    onProfileOpen={(profile) => profile?.id ? setTeacherProfile(profile) : abrirMeuPerfil()}
+                    onDirects={isAdmin ? undefined : () => abrirDirects()}
+                    solicitacoesVinculo={null}
+                    atalhosInicio={atalhosInicio}
+                    atalhosPessoa={atalhosPessoa}
+                    atalhosEntidade={atalhosEntidade}
+                    onNavigate={handleNavigate}
+                    reportRequestPending={reportRequestPending}
+                    onReportRequestHandled={() => setReportRequestPending(false)}
+                    onReportDataChange={setDadosRelatorio}
+                  />
+                )}
+
+                {isManager && activeTab === "usuarios" && (
+                  <AdminUsers
+                    unidadesEscopo={unidadesEscopo}
+                    perfilAtivo={perfilAtivo}
+                    currentUser={user}
+                    onProfileOpen={(profile) => profile?.id ? setTeacherProfile(profile) : abrirMeuPerfil()}
+                    onDirects={() => abrirDirects()}
+                    onReports={abrirRelatorios}
+                  />
+                )}
+
+                {podeConfigurar && activeTab === "turmas" && (
+                  renderSecao("turmas", "Turmas", <TurmasAdmin
+                    perfilAtivo={perfilAtivo}
+                    unidadeFoco={unidadeFoco}
+                    unidadesEscopo={unidadesEscopo}
+                  />)
+                )}
+
+                {isDirection && !podeConfigurar && activeTab === "calendario" && (
+                  renderSecao("calendario", "Calendário", <DirecaoCalendario perfilAtivo={perfilAtivo} />)
+                )}
+
+                {isTeacher && activeTab === "inicio" && (
+                  <StartTab />
+                )}
+
+                {activeTab === "feed" && (
+                  <FeedTab
+                    user={user}
+                    perfilAtivo={perfilAtivo}
+                    unidadeFoco={unidadeFoco}
+                    unidadesEscopo={unidadesEscopo}
+                    onProfileOpen={(profile) => profile?.id ? setTeacherProfile(profile) : abrirMeuPerfil()}
+                    onDirects={() => abrirDirects()}
+                    onReports={isManager ? abrirRelatorios : undefined}
+                  />
+                )}
+
+              </div>
+            )}
+          </div>
+        </main>
+      </div>
+
+      <div className="hidden h-9 shrink-0 sm:block">
+        <GlobalFooter />
+      </div>
+
+      <MobileBottomNav 
+        onOpenMore={handleOpenMore}
+        onOpenMoreOption={handleOpenMoreOption}
+        onRequests={(isAdmin || isNucleo) ? () => setViewAtiva("solicitacoes") : undefined}
+        requestCount={solicitacoesPendentes}
+        onNotifications={() => setViewAtiva("notificacoes")}
+        notificationCount={notificacoesNaoLidas}
+        onDirects={() => abrirDirects()}
+        directsActive={directOpen}
+        activeView={viewAtiva}
+        onAssistant={() => setViewAtiva("agente")}
+        onOpenSettings={() => setViewAtiva("configuracoes")}
+        onProfile={abrirMeuPerfil}
+        onProfileOpen={(profile) => profile?.id ? setTeacherProfile(profile) : abrirMeuPerfil()}
+        onReports={isManager ? abrirRelatorios : undefined}
+        onNavigate={handleNavigate}
+        atalhosInicio={atalhosInicio}
+        atalhosPessoa={atalhosPessoa}
+        atalhosEntidade={atalhosEntidade}
+        activeTab={activeTab}
+        setActiveTab={selecionarAba}
+        items={navItemsVisiveis}
       />
+
       {teacherProfile && (
-        <TeacherProfileModal user={teacherProfile} onClose={() => setTeacherProfile(null)} onDirectMessage={!isAdmin && teacherProfile.id !== user?.uid ? abrirDirects : undefined} onAddShortcut={teacherProfile.id !== user?.uid ? adicionarAtalhoPessoa : undefined} />
+        <TeacherProfileModal
+          user={teacherProfile}
+          perfilAtivo={perfilAtivo}
+          unidadesEscopo={unidadesEscopo}
+          onClose={() => setTeacherProfile(null)}
+          onDirectMessage={!isAdmin && teacherProfile.id !== user?.uid ? abrirDirects : undefined}
+          onAddShortcut={teacherProfile.id !== user?.uid ? adicionarAtalhoPessoa : undefined}
+        />
       )}
       {directOpen && <DirectMessagesModal user={user} perfilAtivo={perfilAtivo} initialContact={directTarget} onClose={() => { setDirectOpen(false); setDirectTarget(null); }} />}
     </div>

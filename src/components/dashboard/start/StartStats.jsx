@@ -12,25 +12,6 @@ function corDoPercentual(percent) {
   return percent >= 80 ? COR_META : COR_BASE;
 }
 
-function RingProgress({ percent, label = `${percent}%`, size = 120, stroke = 10 }) {
-  const radius = (size - stroke) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (Math.min(percent, 100) / 100) * circumference;
-  const cor = corDoPercentual(percent);
-
-  return (
-    <div className="relative flex items-center justify-center shrink-0" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={radius} stroke="#f3f4f6" strokeWidth={stroke} fill="none" />
-        <circle cx={size / 2} cy={size / 2} r={radius} stroke={cor} strokeWidth={stroke} fill="none" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={offset} className="transition-all duration-1000 ease-out" />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-3xl font-black tracking-tighter text-gray-900">{label}</span>
-      </div>
-    </div>
-  );
-}
-
 const TABS = [
   { id: "padrao", label: "Padrão" },
   { id: "maior", label: "Maior valor" },
@@ -54,12 +35,12 @@ function ListaCard({ titulo, itens, itemIcone, visivel, onAlternar, carregando }
   return (
     <section className="space-y-4">
       <div className="flex items-center justify-between px-1">
-        <h2 className="text-lg font-black text-gray-900">{titulo}</h2>
+        <h2 className="text-lg font-bold text-gray-900">{titulo}</h2>
         <button type="button" onClick={onAlternar} className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-bold text-gray-600 shadow-sm hover:bg-gray-50" aria-pressed={visivel} title={visivel ? "Ocultar dados" : "Exibir dados"}>
           <Eye size={14} /> {visivel ? "Ocultar" : "Exibir"}
         </button>
       </div>
-      <div className="rounded-[32px] border border-gray-100 bg-white p-2 shadow-sm sm:p-4">
+      <div className="rounded-2xl border border-gray-200 bg-white p-2 sm:p-4">
 
       {(!visivel || carregando) ? (
         <div className="space-y-3 px-3 py-4">
@@ -143,59 +124,67 @@ function ListaCard({ titulo, itens, itemIcone, visivel, onAlternar, carregando }
   );
 }
 
-export default function StartStats({ carregando, stats, porTurma = [], porUnidade = [], secoesVisiveis = {}, onAlternarSecao }) {
+export default function StartStats({
+  carregando,
+  stats,
+  porTurma = [],
+  porUnidade = [],
+  secoesVisiveis = {},
+  onAlternarSecao,
+}) {
   const totalGeral = stats.concluidas + stats.pendentes + stats.justificadas;
   const percentualConcluidas = totalGeral > 0 ? Math.round((stats.concluidas / totalGeral) * 100) : 0;
-
+  const percentualConcluidasExato = totalGeral > 0 ? (stats.concluidas / totalGeral) * 100 : 0;
+  const percentualPendentesExato = totalGeral > 0 ? (stats.pendentes / totalGeral) * 100 : 0;
+  const gradienteResumo = totalGeral > 0
+    ? `conic-gradient(#111827 0% ${percentualConcluidasExato}%, #f59e0b ${percentualConcluidasExato}% ${percentualConcluidasExato + percentualPendentesExato}%, #ef4444 ${percentualConcluidasExato + percentualPendentesExato}% 100%)`
+    : "#e5e7eb";
+  const valorVisivel = (valor) => !secoesVisiveis.resumo ? "••" : carregando ? "—" : valor;
   return (
     <section className="mb-8 space-y-6">
       {/* CARD RESUMO GERAL */}
       <div>
         <div className="mb-4 flex items-center justify-between px-1">
-          <h2 className="text-lg font-black text-gray-900">Resumo do período</h2>
-          <button type="button" onClick={() => onAlternarSecao?.("resumo")} className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-bold text-gray-600 shadow-sm hover:bg-gray-50" aria-pressed={Boolean(secoesVisiveis.resumo)} title={secoesVisiveis.resumo ? "Ocultar dados" : "Exibir dados"}>
-            <Eye size={14} /> {secoesVisiveis.resumo ? "Ocultar" : "Exibir"}
-          </button>
+          <h2 className="text-lg font-bold text-gray-900">Resumo do período</h2>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => onAlternarSecao?.("resumo")} className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-bold text-gray-600 shadow-sm hover:bg-gray-50" aria-pressed={Boolean(secoesVisiveis.resumo)} title={secoesVisiveis.resumo ? "Ocultar dados" : "Exibir dados"}>
+              <Eye size={14} /> {secoesVisiveis.resumo ? "Ocultar" : "Exibir"}
+            </button>
+          </div>
         </div>
 
-        <div className="relative overflow-hidden flex flex-col md:flex-row items-stretch gap-4 rounded-[32px] bg-white/70 backdrop-blur-xl border border-white/60 p-6 shadow-[0_8px_32px_rgba(0,0,0,0.04)]">
-          <div className="pointer-events-none absolute -top-24 -right-24 h-48 w-48 rounded-full bg-gradient-to-br from-black/5 to-transparent blur-2xl" />
-          <div className="pointer-events-none absolute -bottom-24 -left-24 h-48 w-48 rounded-full bg-gradient-to-tr from-black/5 to-transparent blur-2xl" />
-
-          <div className="relative z-10 flex flex-col items-center justify-center p-4 border-b md:border-b-0 md:border-r border-gray-200/60 md:pr-8">
-            {carregando && secoesVisiveis.resumo ? (
-              <div className="flex flex-col items-center justify-center" style={{ width: 120, height: 120 }}>
-                <Loader2 className="h-8 w-8 animate-spin text-gray-300" />
-              </div>
-            ) : (
-              <RingProgress percent={secoesVisiveis.resumo && !carregando ? percentualConcluidas : 0} label={!secoesVisiveis.resumo ? "••" : carregando ? "—" : `${percentualConcluidas}%`} />
-            )}
-            <p className="mt-3 text-xs font-bold text-gray-500 uppercase tracking-wide">
-              Total: {!secoesVisiveis.resumo ? "••" : carregando ? "—" : totalGeral}
-            </p>
+        <div className="relative flex flex-col items-center gap-5 overflow-hidden rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+          <div
+            role="img"
+            aria-label={`Total ${totalGeral} registros: ${stats.concluidas} concluídas, ${stats.pendentes} pendentes e ${stats.justificadas} justificadas`}
+            className="relative z-10 flex h-40 w-40 items-center justify-center rounded-full p-5"
+            style={{ background: secoesVisiveis.resumo && !carregando ? gradienteResumo : "#e5e7eb" }}
+          >
+            <div className="flex h-full w-full flex-col items-center justify-center rounded-full bg-white text-center">
+              {carregando && secoesVisiveis.resumo ? (
+                <Loader2 className="h-7 w-7 animate-spin text-gray-400" />
+              ) : (
+                <>
+                  <span className="block text-2xl font-bold text-gray-900">{valorVisivel(totalGeral)}</span>
+                  <span className="block text-[10px] text-gray-500">Total de registros</span>
+                  <span className="mt-1 block text-xs font-semibold text-gray-700">{valorVisivel(percentualConcluidas)}{secoesVisiveis.resumo && !carregando ? "%" : ""} conclusão média</span>
+                </>
+              )}
+            </div>
           </div>
 
-          <div className="relative z-10 flex-1 flex flex-col justify-center gap-5 p-2 md:pl-6">
+          <div className="relative z-10 grid w-full max-w-md grid-cols-3 gap-2 text-center">
             {[
-              { label: "Concluídas", val: stats.concluidas, Icon: CheckCircle2 },
-              { label: "Pendentes", val: stats.pendentes, Icon: Clock },
-              { label: "Justificadas", val: stats.justificadas, Icon: AlertCircle },
-            ].map((item) => {
-              const pct = totalGeral > 0 ? (item.val / totalGeral) * 100 : 0;
-              return (
-                <div key={item.label} className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-2 text-sm font-bold text-gray-800">
-                      <item.Icon size={16} className="text-gray-400" /> {item.label}
-                    </span>
-                    <span className="text-sm font-bold text-gray-900">{!secoesVisiveis.resumo ? "••" : carregando ? "—" : item.val}</span>
-                  </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-100/80">
-                    <div className="h-full rounded-full transition-all duration-700" style={{ width: `${secoesVisiveis.resumo && !carregando ? pct : 0}%`, backgroundColor: corDoPercentual(pct) }} />
-                  </div>
-                </div>
-              );
-            })}
+              { label: "Concluídas", value: stats.concluidas, color: "bg-gray-900" },
+              { label: "Pendentes", value: stats.pendentes, color: "bg-amber-500" },
+              { label: "Justificadas", value: stats.justificadas, color: "bg-red-500" },
+            ].map((item) => (
+              <div key={item.label} className="min-w-0">
+                <span className={`mx-auto mb-1 block h-2.5 w-2.5 rounded-full ${item.color}`} />
+                <p className="text-[10px] font-medium text-gray-500">{item.label}</p>
+                <p className="text-sm font-bold tabular-nums text-gray-900">{valorVisivel(item.value)}</p>
+              </div>
+            ))}
           </div>
         </div>
       </div>

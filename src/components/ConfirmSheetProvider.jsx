@@ -60,7 +60,8 @@ export default function ConfirmSheetProvider({ children }) {
       {children}
       {pedido && typeof document !== "undefined" && createPortal(
         <div className={`bottom-sheet-backdrop fixed inset-0 z-[2147483647] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`} onMouseDown={(event) => { if (event.target === event.currentTarget) resolverPedido(false); }}>
-          <section role="alertdialog" aria-modal="true" aria-label={pedido.title || "Confirmar ação"} className={`bottom-sheet-panel w-full max-w-xl rounded-t-[28px] border border-gray-100 bg-white p-5 pb-[max(24px,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,0.12)] sm:p-7 ${closing ? "is-closing" : ""}`}>
+          <section role="alertdialog" aria-modal="true" aria-label={pedido.title || "Confirmar ação"} className={`bottom-sheet-panel w-full max-w-xl rounded-t-[28px] border border-gray-100 bg-white px-5 pb-[max(24px,env(safe-area-inset-bottom))] pt-3 shadow-[0_-12px_40px_rgba(0,0,0,0.12)] sm:px-7 sm:pb-7 ${closing ? "is-closing" : ""}`}>
+            <div className="flex justify-center pb-3" aria-hidden="true"><span className="h-1.5 w-12 rounded-full bg-gray-300" /></div>
             <header className="flex items-start gap-3">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-800"><AlertTriangle size={19}/></span>
               <div className="min-w-0 flex-1"><h2 className="text-base font-semibold text-gray-950">{pedido.title || "Confirmar ação"}</h2><p className="mt-1 whitespace-pre-wrap text-sm leading-5 text-gray-600">{pedido.message || pedido.text}</p></div>

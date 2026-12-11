@@ -1,8 +1,6 @@
 import { useMemo, useState } from "react";
-import { createPortal } from "react-dom";
-import { useBottomSheet } from "../../../hooks/useBottomSheet";
 import {
-  X, Building2, Users, CheckCircle2, Clock3, FileCheck2, Search,
+  Building2, Users, CheckCircle2, Clock3, FileCheck2, Search,
   RotateCcw, SlidersHorizontal, ChevronDown, CalendarDays, UserRound, Activity,
   ArrowLeft, MessageSquareText,
 } from "lucide-react";
@@ -29,6 +27,7 @@ const STATUS = [
 ];
 
 const inputClass = "min-w-0 w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-gray-800 outline-none transition focus:border-black cursor-pointer";
+const HISTORICO_VAZIO = [];
 
 function CircularProgress({ percent, size = 96, stroke = 10 }) {
   const radius = (size - stroke) / 2;
@@ -50,7 +49,6 @@ function CircularProgress({ percent, size = 96, stroke = 10 }) {
 }
 
 export default function UnitDetailsModal({ unidade, onClose }) {
-  const { closing, close } = useBottomSheet(onClose);
   const [aba, setAba] = useState("unidade");
   const [turmaAberta, setTurmaAberta] = useState(null);
   const [filtroTurma, setFiltroTurma] = useState("Todas");
@@ -62,7 +60,7 @@ export default function UnitDetailsModal({ unidade, onClose }) {
   const [dataFim, setDataFim] = useState("");
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
 
-  const historico = unidade?.historico || [];
+  const historico = unidade?.historico || HISTORICO_VAZIO;
 
   const turmas = useMemo(() => [...new Set(unidade?.turmas || [])].sort((a, b) => a.localeCompare(b, "pt-BR")), [unidade]);
   const professores = useMemo(() => [...new Set(historico.map((item) => item.responsavel).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR")), [historico]);
@@ -128,25 +126,20 @@ export default function UnitDetailsModal({ unidade, onClose }) {
 
   if (!unidade) return null;
 
-  return createPortal(
-    <div className={`bottom-sheet-backdrop fixed inset-0 z-[99999] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`} onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
-      <div className={`bottom-sheet-panel flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`}>
-        <header className="flex items-center justify-between border-b border-gray-200 bg-white px-5 py-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gray-50 text-gray-700">
-              <Building2 size={20} strokeWidth={2} />
-            </div>
-            <div>
-              <h2 className="text-base font-semibold text-gray-950 sm:text-lg">{unidade.nome}</h2>
-              <p className="text-xs text-gray-500">{unidade.regional || "Sem regional"}</p>
-            </div>
-          </div>
-          <button onClick={close} className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-black" aria-label="Fechar">
-            <X size={20} />
-          </button>
-        </header>
+  return (
+    <section className="flex h-full min-h-0 w-full flex-col">
+      <header className="mb-6 flex shrink-0 items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="truncate text-2xl font-bold tracking-tight text-gray-950">{unidade.nome}</h1>
+          <p className="mt-1 text-sm text-gray-500">Regional: {unidade.regional || "Sem regional"}</p>
+        </div>
+        <button type="button" onClick={onClose} className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50" aria-label="Voltar para a Visão Geral">
+          <ArrowLeft size={16} /> Voltar
+        </button>
+      </header>
 
-        <div className="overflow-y-auto p-4 sm:p-6">
+      <div className="min-h-0 flex-1 overflow-y-auto hide-scrollbar">
+        <div className="pb-5">
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             {turmaAberta ? (
               <div className="flex min-w-0 items-center gap-3">
@@ -167,7 +160,7 @@ export default function UnitDetailsModal({ unidade, onClose }) {
                 ))}
               </div>
             )}
-            <button onClick={() => setFiltrosAbertos(!filtrosAbertos)} className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${filtrosAbertos || temFiltros ? "bg-gray-100 text-gray-900" : "bg-transparent text-gray-500 hover:bg-gray-100"}`}>
+            <button type="button" onClick={() => setFiltrosAbertos(!filtrosAbertos)} className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${filtrosAbertos || temFiltros ? "bg-gray-100 text-gray-900" : "bg-transparent text-gray-500 hover:bg-gray-100"}`}>
               <SlidersHorizontal size={14} /> Filtros
               {temFiltros && <span className="h-1.5 w-1.5 rounded-full bg-black" />}
               <ChevronDown size={13} className={`transition-transform ${filtrosAbertos ? "rotate-180" : ""}`} />
@@ -390,7 +383,6 @@ export default function UnitDetailsModal({ unidade, onClose }) {
           )}
         </div>
       </div>
-    </div>,
-    document.body
+    </section>
   );
 }

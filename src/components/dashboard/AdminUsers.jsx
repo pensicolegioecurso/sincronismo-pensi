@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { X, Search, Filter, ChevronDown } from "lucide-react";
 import { collection, deleteDoc, doc, documentId, getDoc, getDocs, limit, onSnapshot, orderBy, query, startAfter, updateDoc, where } from "firebase/firestore";
 
 import { auth, db } from "../../services/firebase";
@@ -11,9 +11,7 @@ import { useCalendario } from "../../hooks/useCalendario";
 import { obterDataAtual, obterLimiteDePendencias, dataLocalString } from "../../config/dataAtual";
 import { parseTurmasPorUnidade } from "../../utils/turmas";
 
-import UsersHeader from "./users/UsersHeader";
 import UsersList from "./users/UsersList";
-
 import StatusModal from "./users/StatusModal";
 import PermissionsModal from "./users/PermissionsModal";
 import SubjectsModal from "./users/SubjectsModal";
@@ -24,9 +22,11 @@ import { ChatModal } from "../../features/chat/components/ChatModal";
 import { useChatModal } from "../../features/chat/hooks/useChatModal";
 import { informarUsuario } from "../ConfirmSheetProvider";
 import { useBottomSheet } from "../../hooks/useBottomSheet";
+import { useAuth } from "../../hooks/useAuth";
 
 const USUARIOS_POR_PAGINA = 20;
 
+// --- FUNÇÕES AUXILIARES ---
 function normalizarTexto(texto) {
   return String(texto || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 }
@@ -50,14 +50,11 @@ function dataParaMs(valor) {
 
 function obterStatus(usuario) {
   const cargos = usuario.cargos || [];
-
   if (cargos.includes("regional") || obterUnidades(usuario).length === 0) {
     return usuario.status || "Ativo";
   }
-
   const unidades = obterUnidades(usuario);
   const inativas = usuario.unidadesInativas || [];
-
   return unidades.some((u) => !inativas.includes(u)) ? "Ativo" : "Inativo";
 }
 
@@ -112,7 +109,7 @@ function calcularProfessoresPendentesEmail(usuarios, checks, calendarios) {
 export default function AdminUsers({
   unidadesEscopo,
   perfilAtivo,
-  currentUser,
+  currentUser: propCurrentUser,
   onBack,
   onChat,
   onFamily,
@@ -120,10 +117,13 @@ export default function AdminUsers({
   onDirects,
   onReports,
 }) {
+  const { user } = useAuth();
+  const currentUser = propCurrentUser || user;
+
   const chat = useChatModal();
   const { todas: todasTurmasDb } = useTurmas();
   const { todasUnidades } = useUnidades();
-  const { calendarios } = useCalendario();
+  const { calendarios, carregandoCalendarios, erroCarregamento: erroCalendarios } = useCalendario();
 
   const [users, setUsers] = useState([]);
   const [usersScope, setUsersScope] = useState("");
@@ -133,7 +133,6 @@ export default function AdminUsers({
 
   const [isCadastroOpen, setIsCadastroOpen] = useState(false);
 
-  // Estados dos filtros
   const [busca, setBusca] = useState("");
   const [filtroCargo, setFiltroCargo] = useState("todos");
   const [filtroUnidade, setFiltroUnidade] = useState([]);
@@ -153,11 +152,14 @@ export default function AdminUsers({
   const [perfilProfessor, setPerfilProfessor] = useState(null);
   const [lembreteAberto, setLembreteAberto] = useState(false);
   const [professoresPendentesEmail, setProfessoresPendentesEmail] = useState([]);
+  const [usuariosLembrete, setUsuariosLembrete] = useState(null);
+  const [checksLembrete, setChecksLembrete] = useState(null);
   const [destinatariosLembrete, setDestinatariosLembrete] = useState([]);
   const [unidadesLembrete, setUnidadesLembrete] = useState([]);
   const [carregandoPendentesEmail, setCarregandoPendentesEmail] = useState(false);
   const [mensagemLembrete, setMensagemLembrete] = useState("Olá! Este é um lembrete para realizar o check das suas aulas pendentes. Acesse o Sincronismo Pedagógico para atualizar seus registros.");
   const [resultadoLembrete, setResultadoLembrete] = useState("");
+  const destinatariosLembreteInicializadosRef = useRef(false);
   const { closing: lembreteFechando, close: fecharLembrete } = useBottomSheet(() => setLembreteAberto(false), 280, lembreteAberto);
 
   const isAdminOrNucleo = ["admin", "administrador", "nucleo"].includes(perfilAtivo);
@@ -179,6 +181,24 @@ export default function AdminUsers({
       criadoEm: data.criadoEm, criadoEmMs: dataParaMs(data.criadoEm),
       photoURL: data.photoURL || data.fotoURL || data.photoUrl || data.avatarURL || data.imagem || "",
     };
+  }
+
+  async function carregarUsuariosLembrete() {
+    const lista = [];
+    let cursor = null;
+    let temMais = true;
+    while (temMais) {
+      const pagina = await getDocs(query(
+        collection(db, "users"),
+        orderBy(documentId()),
+        ...(cursor ? [startAfter(cursor)] : []),
+        limit(USUARIOS_POR_PAGINA)
+      ));
+      lista.push(...pagina.docs.map(mapearUsuario));
+      cursor = pagina.docs.at(-1) || null;
+      temMais = pagina.size === USUARIOS_POR_PAGINA;
+    }
+    return lista;
   }
 
   function atualizarUsuarios(atualizar) {
@@ -350,14 +370,11 @@ export default function AdminUsers({
   const usersVisiveis = useMemo(() => {
     return usersAtivos.filter((u) => {
       if (currentUser && u.id === currentUser.uid) return false;
-
       if (ehDirecao || ehRegional) {
         if (ehDirecao && !u.cargos.includes("professor")) return false;
-
         const unidadesDoUser = obterUnidades(u);
         if (!unidadesDoUser.some((uni) => (unidadesEscopo || []).includes(uni))) return false;
       }
-
       return true;
     });
   }, [usersAtivos, ehRegional, ehDirecao, unidadesEscopo, currentUser]);
@@ -423,34 +440,91 @@ export default function AdminUsers({
     let recebeuSnapshot = false;
     setCarregandoPendentesEmail(true);
     setResultadoLembrete("");
+    setProfessoresPendentesEmail([]);
+    setUsuariosLembrete(null);
+    setChecksLembrete(null);
+    destinatariosLembreteInicializadosRef.current = false;
     const chaveChecks = `checks:gestao:${perfilAtivo}`;
-    const atualizarPendencias = (checks) => {
-      if (cancelado) return;
-      const professores = calcularProfessoresPendentesEmail(usersAtivos, checks, calendarios);
-      setProfessoresPendentesEmail(professores);
-      setDestinatariosLembrete(professores.map((professor) => professor.id));
-      setCarregandoPendentesEmail(false);
-    };
-    const stop = subscribeCachedQuery(currentUser.uid, chaveChecks, collection(db, "checks"), (snapshot) => snapshot.docs.map((item) => ({ id: item.id, ...item.data() })), (checks) => { recebeuSnapshot = true; atualizarPendencias(checks); }, (error) => {
+    const stop = subscribeCachedQuery(currentUser.uid, chaveChecks, collection(db, "checks"), (snapshot) => snapshot.docs.map((item) => ({ id: item.id, ...item.data() })), (checks) => {
+      recebeuSnapshot = true;
+      if (!cancelado) setChecksLembrete(checks);
+    }, (error) => {
+      console.error("Erro ao carregar checks para o lembrete:", error);
       if (!cancelado) { setResultadoLembrete(error?.message || "Não foi possível carregar as pendências."); setCarregandoPendentesEmail(false); }
     });
     getCachedData(currentUser.uid, chaveChecks).then((record) => {
-      if (!cancelado && !recebeuSnapshot && record) atualizarPendencias(record.data);
+      if (!cancelado && !recebeuSnapshot && record) setChecksLembrete(record.data);
     }).catch((error) => {
+      console.warn("Não foi possível abrir o cache de checks do lembrete:", error);
       if (!cancelado) { setResultadoLembrete(error?.message || "Não foi possível carregar as pendências."); setCarregandoPendentesEmail(false); }
     });
+    carregarUsuariosLembrete().then((usuarios) => {
+      if (!cancelado) setUsuariosLembrete(usuarios);
+    }).catch((error) => {
+      console.error("Erro ao carregar usuários para o lembrete:", error);
+      if (!cancelado) {
+        setResultadoLembrete("Não foi possível carregar a lista completa de professores.");
+        setCarregandoPendentesEmail(false);
+      }
+    });
     return () => { cancelado = true; stop(); };
-  }, [lembreteAberto, usersAtivos, calendarios, currentUser?.uid, perfilAtivo]);
+  }, [lembreteAberto, currentUser?.uid, perfilAtivo]);
+
+  useEffect(() => {
+    if (!lembreteAberto || usuariosLembrete === null || checksLembrete === null || carregandoCalendarios) return;
+    if (erroCalendarios) {
+      setResultadoLembrete("Não foi possível carregar o calendário para calcular as pendências.");
+      setCarregandoPendentesEmail(false);
+      return;
+    }
+    if (!calendarios.length) {
+      setResultadoLembrete("Cadastre um calendário letivo para calcular as pendências.");
+      setProfessoresPendentesEmail([]);
+      setDestinatariosLembrete([]);
+      setCarregandoPendentesEmail(false);
+      return;
+    }
+    const professores = calcularProfessoresPendentesEmail(usuariosLembrete, checksLembrete, calendarios);
+    setResultadoLembrete("");
+    setProfessoresPendentesEmail(professores);
+    if (!destinatariosLembreteInicializadosRef.current) {
+      setDestinatariosLembrete(professores.map((professor) => professor.id));
+      destinatariosLembreteInicializadosRef.current = true;
+    } else {
+      const idsPendentes = new Set(professores.map((professor) => professor.id));
+      setDestinatariosLembrete((atuais) => atuais.filter((id) => idsPendentes.has(id)));
+    }
+    setCarregandoPendentesEmail(false);
+  }, [lembreteAberto, usuariosLembrete, checksLembrete, calendarios, carregandoCalendarios, erroCalendarios]);
+
+  const professoresSelecionadosLembrete = professoresPendentesEmail.filter((professor) =>
+    destinatariosLembrete.includes(professor.id)
+    && (!unidadesLembrete.length || professor.unidadesPendentes.some((unidade) => unidadesLembrete.includes(unidade)))
+  );
+  const destinatariosEmailLembrete = professoresSelecionadosLembrete.filter((professor) =>
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(professor.email || "").trim())
+  );
 
   function abrirRascunhoGmail() {
-    const selecionados = professoresPendentesEmail.filter((professor) => destinatariosLembrete.includes(professor.id) && (!unidadesLembrete.length || professor.unidadesPendentes.some((unidade) => unidadesLembrete.includes(unidade))));
-    const destinatarios = selecionados.filter((professor) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(professor.email || "").trim()));
+    const selecionados = professoresSelecionadosLembrete;
+    const destinatarios = destinatariosEmailLembrete;
     const semEmail = selecionados.length - destinatarios.length;
-    if (!destinatarios.length || !mensagemLembrete.trim()) return;
+    if (!selecionados.length) {
+      setResultadoLembrete("Selecione ao menos um professor com pendências.");
+      return;
+    }
+    if (!destinatarios.length) {
+      setResultadoLembrete("Os professores selecionados não possuem um e-mail válido cadastrado.");
+      return;
+    }
+    if (!mensagemLembrete.trim()) {
+      setResultadoLembrete("Escreva uma mensagem antes de abrir o Gmail.");
+      return;
+    }
     const parametros = new URLSearchParams({
       view: "cm",
       fs: "1",
-      bcc: destinatarios.map((professor) => professor.email).join(","),
+      bcc: destinatarios.map((professor) => professor.email.trim()).join(","),
       su: "Lembrete de check de aulas pendentes",
       body: mensagemLembrete.trim(),
     });
@@ -465,44 +539,34 @@ export default function AdminUsers({
       setResultadoLembrete(`Rascunho aberto no Gmail para ${destinatarios.length} professor(es).${semEmail ? ` ${semEmail} selecionado(s) sem e-mail cadastrado foram ignorados.` : ""} Revise e clique em Enviar no Gmail.`);
     }
   }
+  
   const unidadesUnicas = useMemo(() => {
     let unidades = usersVisiveis.flatMap(obterUnidades);
-
     if (filtroRegional.length > 0) {
       const permitidas = regionaisDisponiveis
         .filter((r) => filtroRegional.includes(r.id))
         .flatMap((r) => r.unidades || []);
       unidades = unidades.filter((u) => permitidas.includes(u));
     }
-
     return [...new Set(unidades)].sort((a, b) => a.localeCompare(b, "pt-BR"));
   }, [usersVisiveis, filtroRegional, regionaisDisponiveis]);
 
   const usersFiltrados = useMemo(() => {
     const termoBusca = normalizarTexto(busca);
-
     return usersVisiveis
       .filter((u) => {
-        const matchBusca =
-          normalizarTexto(u.nome).includes(termoBusca) || normalizarTexto(u.email).includes(termoBusca);
-
+        const matchBusca = normalizarTexto(u.nome).includes(termoBusca) || normalizarTexto(u.email).includes(termoBusca);
         const matchCargo = filtroCargo === "todos" || u.cargos.includes(filtroCargo);
-
         const unidadesDoUser = obterUnidades(u);
-        const matchUnidade =
-          filtroUnidade.length === 0 || unidadesDoUser.some((uni) => filtroUnidade.includes(uni));
-
+        const matchUnidade = filtroUnidade.length === 0 || unidadesDoUser.some((uni) => filtroUnidade.includes(uni));
         const matchStatus = filtroStatus === "todos" || obterStatus(u) === filtroStatus;
-
         let matchRegional = true;
         if (filtroRegional.length > 0) {
           const unidadesRegionais = regionaisDisponiveis
             .filter((r) => filtroRegional.includes(r.id))
             .flatMap((r) => r.unidades || []);
-          matchRegional =
-            filtroRegional.includes(u.id) || unidadesDoUser.some((uni) => unidadesRegionais.includes(uni));
+          matchRegional = filtroRegional.includes(u.id) || unidadesDoUser.some((uni) => unidadesRegionais.includes(uni));
         }
-
         return matchBusca && matchCargo && matchUnidade && matchStatus && matchRegional;
       })
       .sort((a, b) => b.criadoEmMs - a.criadoEmMs || a.nome.localeCompare(b.nome, "pt-BR"));
@@ -523,16 +587,12 @@ export default function AdminUsers({
     setProcessando(true);
     try {
       await updateDoc(doc(db, "users", modalStatus.id), { unidadesInativas, turmasInativas });
-      setUsers((prev) =>
-        prev.map((u) => (u.id === modalStatus.id ? { ...u, unidadesInativas, turmasInativas } : u))
-      );
+      setUsers((prev) => prev.map((u) => (u.id === modalStatus.id ? { ...u, unidadesInativas, turmasInativas } : u)));
       return true;
     } catch {
       informarUsuario("Erro ao mudar status.", "Não foi possível salvar");
       return false;
-    } finally {
-      setProcessando(false);
-    }
+    } finally { setProcessando(false); }
   };
 
   const confirmarCargos = async (cargosFinais) => {
@@ -544,9 +604,7 @@ export default function AdminUsers({
     } catch {
       informarUsuario("Erro ao salvar cargos.", "Não foi possível salvar");
       return false;
-    } finally {
-      setProcessando(false);
-    }
+    } finally { setProcessando(false); }
   };
 
   const confirmarMaterias = async (disciplinas) => {
@@ -573,22 +631,14 @@ export default function AdminUsers({
     } catch {
       informarUsuario("Erro ao excluir usuário.", "Não foi possível excluir");
       return false;
-    } finally {
-      setProcessando(false);
-    }
+    } finally { setProcessando(false); }
   };
 
   const adicionarUnidade = async (userId, novasUnidades, novaStringTurmas) => {
     try {
       await updateDoc(doc(db, "users", userId), { unidade: novasUnidades, turmas: novaStringTurmas });
-
-      setUsers((prev) =>
-        prev.map((u) => (u.id === userId ? { ...u, unidade: novasUnidades, turmas: novaStringTurmas } : u))
-      );
-
-      setModalStatus((prev) =>
-        prev ? { ...prev, unidade: novasUnidades, turmas: novaStringTurmas } : prev
-      );
+      setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, unidade: novasUnidades, turmas: novaStringTurmas } : u)));
+      setModalStatus((prev) => prev ? { ...prev, unidade: novasUnidades, turmas: novaStringTurmas } : prev);
       return true;
     } catch (error) {
       console.error("Erro ao vincular unidade ou turma ao usuário:", error);
@@ -597,37 +647,63 @@ export default function AdminUsers({
     }
   };
 
-  // Removi aquele `if (carregando) return <Loader />` que travava a tela inteira
-
   return (
-    <div className="w-full min-w-0 pb-10 animate-fade-in bg-gray-50/30 min-h-screen">
-      <div className="mx-auto max-w-5xl">
+    <div className="w-full min-w-0 animate-fade-in p-5 font-sans h-[740px]">
+     
+      <div className="w-full">
         
-        <UsersHeader
-          user={currentUser} 
-          busca={busca} setBusca={setBusca}
-          onBack={onBack || (() => window.history.back())}
-          onChat={onChat || chat.abrir}
-          onFamily={onFamily}
-          onProfileOpen={onProfileOpen}
-          onDirects={onDirects}
-          onReports={onReports}
-          filtroCargo={filtroCargo} setFiltroCargo={setFiltroCargo}
-          filtroStatus={filtroStatus} setFiltroStatus={setFiltroStatus}
-          filtroRegional={filtroRegional} setFiltroRegional={setFiltroRegional}
-          filtroUnidade={filtroUnidade} setFiltroUnidade={setFiltroUnidade}
-          regionaisDisponiveis={regionaisDisponiveis}
-          unidadesDisponiveis={unidadesUnicas}
-          cargosDisponiveis={cargosDisponiveis}
-        />
-
-        {isAdminOrNucleo && <section className="mx-4 mb-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:mx-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div><h2 className="font-semibold text-gray-950">Lembrete de check</h2><p className="text-sm text-gray-500">Prepare um e-mail para professores com checks pendentes.</p></div>
-            <button type="button" onClick={() => setLembreteAberto(true)} className="rounded-xl bg-gray-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-gray-800">Disparar lembrete</button>
+        {/* Cabeçalho da Página */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-[#111]">Usuários</h1>
+            <p className="text-gray-500 text-sm mt-1">Gerencie os acessos, permissões e vínculos da sua equipe.</p>
           </div>
-        </section>}
+          <button 
+            onClick={() => setIsCadastroOpen(true)} 
+            className="bg-[#111] text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-black transition-colors shadow-sm shrink-0"
+          >
+            Novo Usuário
+          </button>
+        </div>
 
+        {/* Barra de Busca e Filtros */}
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+          <div className="flex items-center gap-2 flex-1 max-w-xl">
+            <div className="relative flex-1">
+              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input 
+                type="text" 
+                placeholder="Pesquisar por nome ou e-mail..." 
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+                className="w-full bg-white border border-gray-200 rounded-xl pl-9 pr-3 py-2.5 text-sm outline-none focus:border-gray-400 focus:ring-2 focus:ring-gray-100 transition-all shadow-sm"
+              />
+            </div>
+            
+            <button className="flex items-center gap-2 bg-white border border-gray-200 hover:bg-gray-50 px-4 py-2.5 rounded-xl text-sm font-semibold text-gray-700 transition-colors shadow-sm shrink-0">
+              <Filter size={14} /> Filtros
+            </button>
+          </div>
+        </div>
+
+        {/* Aviso de Lembrete */}
+        {isAdminOrNucleo && (
+          <section className="mb-6 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="font-semibold text-gray-900 text-sm">Lembrete de check</h2>
+              <p className="text-xs text-gray-500 mt-0.5">Prepare um e-mail para professores com checks pendentes.</p>
+            </div>
+            <button 
+              type="button" 
+              onClick={() => setLembreteAberto(true)} 
+              className="rounded-xl bg-gray-100 px-4 py-2.5 text-xs font-bold text-gray-800 hover:bg-gray-200 transition-colors shrink-0"
+            >
+              Disparar lembrete
+            </button>
+          </section>
+        )}
+
+        {/* Modal de Lembrete */}
         {lembreteAberto && typeof document !== "undefined" && createPortal(
           <div className={`bottom-sheet-backdrop fixed inset-0 z-[2147483000] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${lembreteFechando ? "is-closing" : ""}`} onMouseDown={(event) => { if (event.target === event.currentTarget) fecharLembrete(); }}>
             <section role="dialog" aria-modal="true" aria-labelledby="lembrete-check-title" className={`bottom-sheet-panel flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${lembreteFechando ? "is-closing" : ""}`}>
@@ -636,22 +712,23 @@ export default function AdminUsers({
                 <button type="button" onClick={fecharLembrete} aria-label="Fechar" className="rounded-xl p-2 text-gray-500 transition hover:bg-gray-100"><X size={19}/></button>
               </header>
               <div className="space-y-4 overflow-y-auto p-5 pb-[max(24px,env(safe-area-inset-bottom))] sm:p-7">
-            <textarea value={mensagemLembrete} onChange={(e) => setMensagemLembrete(e.target.value)} rows={3} className="w-full rounded-xl border border-gray-200 bg-white p-3 text-sm outline-none transition focus:border-gray-400 focus:ring-2 focus:ring-gray-100" aria-label="Mensagem de lembrete" />
-            <div><p className="mb-2 text-xs font-semibold text-gray-600">Unidades <span className="font-normal text-gray-400">(nenhuma selecionada = todas)</span></p><div className="flex flex-wrap gap-2">{[...new Set(professoresPendentesEmail.flatMap((p) => p.unidadesPendentes || []))].sort((a,b) => a.localeCompare(b,"pt-BR")).map((unidade) => <label key={unidade} className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${unidadesLembrete.includes(unidade) ? "border-gray-900 bg-gray-900 text-white" : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"}`}><input type="checkbox" checked={unidadesLembrete.includes(unidade)} onChange={() => setUnidadesLembrete((atual) => atual.includes(unidade) ? atual.filter((u) => u !== unidade) : [...atual, unidade])}/>{unidade}</label>)}</div></div>
-            <div className="max-h-48 space-y-1 overflow-y-auto rounded-xl bg-white p-2">
-              {carregandoPendentesEmail && <p className="p-3 text-center text-xs text-gray-500">Buscando pendências...</p>}
-              {!carregandoPendentesEmail && professoresPendentesEmail.filter((p) => !unidadesLembrete.length || p.unidadesPendentes.some((u) => unidadesLembrete.includes(u))).map((professor) => <label key={professor.id} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-amber-50"><input type="checkbox" checked={destinatariosLembrete.includes(professor.id)} onChange={() => setDestinatariosLembrete((atual) => atual.includes(professor.id) ? atual.filter((id) => id !== professor.id) : [...atual, professor.id])} className="accent-black"/><span className="min-w-0 flex-1 truncate">{professor.nome}</span><span className="text-gray-500">{professor.email || "Sem e-mail cadastrado"}</span><span className="shrink-0 rounded-full bg-rose-50 px-2 py-1 font-bold text-rose-700">{professor.quantidadePendencias} pend.</span></label>)}
-              {!carregandoPendentesEmail && !professoresPendentesEmail.length && <p className="p-3 text-center text-xs text-gray-500">Nenhum professor com check pendente.</p>}
-            </div>
-            <p className="text-xs text-gray-500">O Gmail abrirá em uma nova guia com os destinatários em cópia oculta. Revise e confirme o envio por lá.</p>
-            <div className="flex flex-wrap items-center justify-between gap-3"><p role="status" className="text-xs font-medium text-gray-600">{resultadoLembrete}</p><button type="button" disabled={!professoresPendentesEmail.some((p) => destinatariosLembrete.includes(p.id) && (!unidadesLembrete.length || p.unidadesPendentes.some((u) => unidadesLembrete.includes(u)))) || !mensagemLembrete.trim() || carregandoPendentesEmail} onClick={abrirRascunhoGmail} className="rounded-xl bg-gray-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-gray-800 disabled:opacity-50">{`Abrir Gmail (${professoresPendentesEmail.filter((p) => destinatariosLembrete.includes(p.id) && (!unidadesLembrete.length || p.unidadesPendentes.some((u) => unidadesLembrete.includes(u)))).length})`}</button></div>
+                <textarea value={mensagemLembrete} onChange={(e) => setMensagemLembrete(e.target.value)} rows={3} className="w-full rounded-xl border border-gray-200 bg-white p-3 text-sm outline-none transition focus:border-gray-400 focus:ring-2 focus:ring-gray-100" aria-label="Mensagem de lembrete" />
+                <div><p className="mb-2 text-xs font-semibold text-gray-600">Unidades <span className="font-normal text-gray-400">(nenhuma selecionada = todas)</span></p><div className="flex flex-wrap gap-2">{[...new Set(professoresPendentesEmail.flatMap((p) => p.unidadesPendentes || []))].sort((a,b) => a.localeCompare(b,"pt-BR")).map((unidade) => <label key={unidade} className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${unidadesLembrete.includes(unidade) ? "border-gray-900 bg-gray-900 text-white" : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"}`}><input type="checkbox" className="hidden" checked={unidadesLembrete.includes(unidade)} onChange={() => setUnidadesLembrete((atual) => atual.includes(unidade) ? atual.filter((u) => u !== unidade) : [...atual, unidade])}/>{unidade}</label>)}</div></div>
+                <div className="max-h-48 space-y-1 overflow-y-auto rounded-xl bg-white p-2">
+                  {carregandoPendentesEmail && <p className="p-3 text-center text-xs text-gray-500">Buscando pendências...</p>}
+                  {!carregandoPendentesEmail && professoresPendentesEmail.filter((p) => !unidadesLembrete.length || p.unidadesPendentes.some((u) => unidadesLembrete.includes(u))).map((professor) => <label key={professor.id} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-amber-50"><input type="checkbox" checked={destinatariosLembrete.includes(professor.id)} onChange={() => setDestinatariosLembrete((atual) => atual.includes(professor.id) ? atual.filter((id) => id !== professor.id) : [...atual, professor.id])} className="accent-black"/><span className="min-w-0 flex-1 truncate">{professor.nome}</span><span className="text-gray-500">{professor.email || "Sem e-mail"}</span><span className="shrink-0 rounded-full bg-rose-50 px-2 py-1 font-bold text-rose-700">{professor.quantidadePendencias} pend.</span></label>)}
+                  {!carregandoPendentesEmail && !professoresPendentesEmail.length && !resultadoLembrete && <p className="p-3 text-center text-xs text-gray-500">Nenhum professor com check pendente.</p>}
+                </div>
+                <p className="text-xs text-gray-500">O Gmail abrirá em uma nova guia com os destinatários em cópia oculta. Revise e confirme o envio por lá.</p>
+                <div className="flex flex-wrap items-center justify-between gap-3"><p role="status" className="text-xs font-medium text-gray-600">{resultadoLembrete}</p><button type="button" disabled={!professoresSelecionadosLembrete.length || !mensagemLembrete.trim() || carregandoPendentesEmail} onClick={abrirRascunhoGmail} className="rounded-xl bg-gray-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-gray-800 disabled:opacity-50">{`Abrir Gmail (${professoresSelecionadosLembrete.length})`}</button></div>
               </div>
             </section>
           </div>, document.body
         )}
 
+        {/* Lista de Usuários */}
         <UsersList
-          carregando={carregando} // Passando para exibir o Skeleton
+          carregando={carregando}
           users={usersFiltrados}
           sentinelaRef={sentinelaUsuariosRef}
           carregandoMais={carregandoMaisUsuarios}
@@ -678,6 +755,7 @@ export default function AdminUsers({
 
       </div>
 
+      {/* Modais */}
       {modalStatus && (
         <StatusModal
           user={modalStatus}

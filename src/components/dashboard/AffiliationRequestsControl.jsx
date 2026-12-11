@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, Check, Clock3, Loader2, UserRound, X } from "lucide-react";
+import { AlertCircle, Check, Clock3, Loader2, UserRound } from "lucide-react";
 import { collection, documentId, getCountFromServer, limit, onSnapshot, orderBy, query, startAfter, where } from "firebase/firestore";
 import { db } from "../../services/firebase";
 import { getCachedData, saveCachedData } from "../../services/cache/cacheService";
@@ -22,7 +22,7 @@ function timestampSolicitacao(valor) {
   return Number.isNaN(timestamp) ? 0 : timestamp;
 }
 
-export default function AffiliationRequestsControl({ user }) {
+export default function AffiliationRequestsControl({ user, inline = false, open = false, onClose, onCountChange }) {
   const [solicitacoes, setSolicitacoes] = useState([]);
   const [aberto, setAberto] = useState(false);
   const [carregando, setCarregando] = useState(true);
@@ -45,6 +45,7 @@ export default function AffiliationRequestsControl({ user }) {
   const carregandoPaginaRef = useRef(null);
   const uid = user?.uid;
   const chaveCache = "requests:affiliation";
+  const visivel = inline ? open : aberto;
 
   const aplicarSnapshotPagina = useCallback((indice, snapshot, sessao) => {
     if (sessao !== sessaoRef.current) return;
@@ -120,10 +121,14 @@ export default function AffiliationRequestsControl({ user }) {
       if (active) setErro("Não foi possível atualizar o número de solicitações.");
     });
     return () => { active = false; };
-  }, [uid, aberto]);
+  }, [uid]);
 
   useEffect(() => {
-    if (!uid || !aberto) return undefined;
+    onCountChange?.(contagemPendentes);
+  }, [contagemPendentes, onCountChange]);
+
+  useEffect(() => {
+    if (!uid || !visivel) return undefined;
     const sessao = ++sessaoRef.current;
     const listenersDaSessao = listenersPaginasRef.current;
     carregandoPaginaRef.current = null;
@@ -187,7 +192,7 @@ export default function AffiliationRequestsControl({ user }) {
       listenersDaSessao.forEach((stop) => stop());
       listenersDaSessao.clear();
     };
-  }, [uid, aberto, aplicarSnapshotPagina]);
+  }, [uid, visivel, aplicarSnapshotPagina]);
 
   const carregarProximaPagina = useCallback(() => {
     if (!uid || carregandoMais || !temMais || !quantidadeVisivelRef.current) return;
@@ -226,19 +231,19 @@ export default function AffiliationRequestsControl({ user }) {
 
   useEffect(() => {
     const sentinela = sentinelaRef.current;
-    if (!sentinela || typeof IntersectionObserver === "undefined") return undefined;
+    if (!visivel || !sentinela || typeof IntersectionObserver === "undefined") return undefined;
     const observer = new IntersectionObserver(([entry]) => {
       if (entry.isIntersecting) carregarProximaPagina();
     }, { rootMargin: "200px" });
     observer.observe(sentinela);
     return () => observer.disconnect();
-  }, [aberto, carregarProximaPagina, temMais, solicitacoes.length, quantidadeVisivel]);
+  }, [visivel, carregarProximaPagina, temMais, solicitacoes.length, quantidadeVisivel]);
 
   const revisar = async (solicitacao, aprovar) => {
     setErro("");
     setAcaoId(solicitacao.id);
     try {
-      await revisarSolicitacaoVinculo(solicitacao.id, user.uid, aprovar);
+      await revisarSolicitacaoVinculo(solicitacao.id, user.uid, aprovar, user.nome);
       solicitacoesRef.current = solicitacoesRef.current.filter((item) => item.id !== solicitacao.id);
       setSolicitacoes(solicitacoesRef.current);
       await saveCachedData(uid, chaveCache, solicitacoesRef.current, metadataRef.current);
@@ -251,78 +256,83 @@ export default function AffiliationRequestsControl({ user }) {
     }
   };
 
+  const painel = (
+    <section role={inline ? "region" : "dialog"} aria-modal={inline ? undefined : "true"} aria-labelledby="affiliation-requests-title" className={inline ? "flex min-h-[740px] w-full flex-col p-5" : "flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-[28px] bg-white shadow-2xl sm:rounded-3xl"}>
+      <header className="flex shrink-0 items-center gap-3 pb-6">
+        <div className="min-w-0 flex-1">
+          <h2 id="affiliation-requests-title" className="text-2xl font-bold tracking-tight text-gray-950">Solicitações de vínculo</h2>
+          <p className="mt-1 text-sm text-gray-500">Apenas Admin e Núcleo podem aprovar ou rejeitar.</p>
+        </div>
+      </header>
+
+      <div className={`min-h-0 flex-1 space-y-3 overflow-y-auto ${inline ? "" : "p-4 sm:p-6 max-h-[70dvh]"}`}>
+        {erro && <div role="alert" className="flex gap-2 rounded-xl bg-rose-50 p-3 text-sm font-semibold text-rose-800"><AlertCircle size={17} className="mt-0.5 shrink-0" />{erro}</div>}
+        {carregando ? (
+          <div className="flex items-center justify-center gap-2 py-12 text-sm font-semibold text-gray-500"><Loader2 className="animate-spin" size={18} />Carregando solicitações...</div>
+        ) : solicitacoes.length === 0 ? (
+          <div className="flex flex-col items-center py-12 text-center text-gray-500">
+            <Check size={30} className="mb-2 text-emerald-600" />
+            <p className="font-bold text-gray-800">Nenhuma solicitação pendente</p>
+            <p className="mt-1 text-xs">Novos pedidos aparecerão aqui.</p>
+          </div>
+        ) : solicitacoes.slice(0, quantidadeVisivel).map((solicitacao) => (
+          <article key={solicitacao.id} className="rounded-2xl border border-gray-200 p-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="font-black text-gray-900">{solicitacao.professorNome || "Professor"}</h3>
+                <p className="mt-0.5 text-xs text-gray-500">{solicitacao.professorEmail || ""}</p>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-800"><Clock3 size={12} />{dataDaSolicitacao(solicitacao.createdAt)}</span>
+            </div>
+
+            {!!solicitacao.turmasSolicitadas?.length && (
+              <div className="mt-4">
+                <p className="mb-2 text-[10px] font-black uppercase tracking-wider text-gray-500">Turmas solicitadas</p>
+                <div className="space-y-2">
+                  {solicitacao.turmasSolicitadas.map((grupo, index) => (
+                    <div key={`${grupo.unidade}-${index}`} className="rounded-xl bg-gray-50 px-3 py-2">
+                      <p className="text-xs font-bold text-gray-800">{grupo.unidade}</p>
+                      <p className="mt-1 text-xs text-gray-600">{(grupo.turmas || []).map((turma) => `${turma.nome}${turma.serie ? ` (${turma.serie})` : ""}`).join(", ")}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {!!solicitacao.disciplinasSolicitadas?.length && (
+              <div className="mt-4">
+                <p className="mb-2 text-[10px] font-black uppercase tracking-wider text-gray-500">Matérias solicitadas</p>
+                <p className="text-sm font-semibold text-gray-800">{solicitacao.disciplinasSolicitadas.map((item) => typeof item === "string" ? item : item?.nome || item?.key || "").filter(Boolean).join(", ")}</p>
+              </div>
+            )}
+
+            <div className="mt-4 flex justify-end gap-2 border-t border-gray-100 pt-3">
+              <button type="button" disabled={!!acaoId} onClick={() => revisar(solicitacao, false)} className="rounded-xl border border-gray-200 px-4 py-2 text-xs font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+                {acaoId === solicitacao.id ? <Loader2 className="animate-spin" size={15} /> : "Rejeitar"}
+              </button>
+              <button type="button" disabled={!!acaoId} onClick={() => revisar(solicitacao, true)} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50">
+                {acaoId === solicitacao.id ? <Loader2 className="animate-spin" size={15} /> : <><Check size={14} />Aprovar</>}
+              </button>
+            </div>
+          </article>
+        ))}
+        {temMais && solicitacoes.length > 0 && <div ref={sentinelaRef} className="flex min-h-10 items-center justify-center">{carregandoMais && <Loader2 className="animate-spin text-gray-400" size={18} />}</div>}
+      </div>
+    </section>
+  );
+
   return (
     <>
-      <button type="button" onClick={() => setAberto(true)} className="relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-800 shadow-sm transition hover:bg-gray-50" aria-label={`Solicitações de vínculo${contagemPendentes ? `: ${contagemPendentes} pendentes` : ""}`}>
-        <UserRound size={18} />
-        {contagemPendentes > 0 && <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-black text-white">{contagemPendentes}</span>}
-      </button>
+      {!inline && (
+        <button type="button" onClick={() => setAberto(true)} className="relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-800 shadow-sm transition hover:bg-gray-50" aria-label={`Solicitações de vínculo${contagemPendentes ? `: ${contagemPendentes} pendentes` : ""}`}>
+          <UserRound size={18} />
+          {contagemPendentes > 0 && <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-black text-white">{contagemPendentes}</span>}
+        </button>
+      )}
 
-      {aberto && createPortal(
+      {inline ? (open && painel) : aberto && createPortal(
         <div className="fixed inset-0 z-[1000] flex items-end justify-center bg-gray-950/45 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={(event) => { if (event.target === event.currentTarget) setAberto(false); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="affiliation-requests-title" className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-[28px] bg-white shadow-2xl sm:rounded-3xl">
-            <header className="flex shrink-0 items-center gap-3 border-b border-gray-100 px-5 py-4 sm:px-7">
-              <div className="min-w-0 flex-1">
-                <h2 id="affiliation-requests-title" className="text-lg font-black text-gray-950">Solicitações de vínculo</h2>
-                <p className="mt-1 text-xs text-gray-500">Apenas Admin e Núcleo podem aprovar ou rejeitar.</p>
-              </div>
-              <button type="button" onClick={() => setAberto(false)} aria-label="Fechar solicitações" className="flex h-9 w-9 items-center justify-center rounded-full text-gray-500 hover:bg-gray-100"><X size={18} /></button>
-            </header>
-
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:p-6">
-              {erro && <div role="alert" className="flex gap-2 rounded-xl bg-rose-50 p-3 text-sm font-semibold text-rose-800"><AlertCircle size={17} className="mt-0.5 shrink-0" />{erro}</div>}
-              {carregando ? (
-                <div className="flex items-center justify-center gap-2 py-12 text-sm font-semibold text-gray-500"><Loader2 className="animate-spin" size={18} />Carregando solicitações...</div>
-              ) : solicitacoes.length === 0 ? (
-                <div className="flex flex-col items-center py-12 text-center text-gray-500">
-                  <Check size={30} className="mb-2 text-emerald-600" />
-                  <p className="font-bold text-gray-800">Nenhuma solicitação pendente</p>
-                  <p className="mt-1 text-xs">Novos pedidos aparecerão aqui.</p>
-                </div>
-              ) : solicitacoes.slice(0, quantidadeVisivel).map((solicitacao) => (
-                <article key={solicitacao.id} className="rounded-2xl border border-gray-200 p-4 sm:p-5">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <h3 className="font-black text-gray-900">{solicitacao.professorNome || "Professor"}</h3>
-                      <p className="mt-0.5 text-xs text-gray-500">{solicitacao.professorEmail || ""}</p>
-                    </div>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-800"><Clock3 size={12} />{dataDaSolicitacao(solicitacao.createdAt)}</span>
-                  </div>
-
-                  {!!solicitacao.turmasSolicitadas?.length && (
-                    <div className="mt-4">
-                      <p className="mb-2 text-[10px] font-black uppercase tracking-wider text-gray-500">Turmas solicitadas</p>
-                      <div className="space-y-2">
-                        {solicitacao.turmasSolicitadas.map((grupo, index) => (
-                          <div key={`${grupo.unidade}-${index}`} className="rounded-xl bg-gray-50 px-3 py-2">
-                            <p className="text-xs font-bold text-gray-800">{grupo.unidade}</p>
-                            <p className="mt-1 text-xs text-gray-600">{(grupo.turmas || []).map((turma) => `${turma.nome}${turma.serie ? ` (${turma.serie})` : ""}`).join(", ")}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {!!solicitacao.disciplinasSolicitadas?.length && (
-                    <div className="mt-4">
-                      <p className="mb-2 text-[10px] font-black uppercase tracking-wider text-gray-500">Matérias solicitadas</p>
-                      <p className="text-sm font-semibold text-gray-800">{solicitacao.disciplinasSolicitadas.map((item) => typeof item === "string" ? item : item?.nome || item?.key || "").filter(Boolean).join(", ")}</p>
-                    </div>
-                  )}
-
-                  <div className="mt-4 flex justify-end gap-2 border-t border-gray-100 pt-3">
-                    <button type="button" disabled={!!acaoId} onClick={() => revisar(solicitacao, false)} className="rounded-xl border border-gray-200 px-4 py-2 text-xs font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-50">
-                      {acaoId === solicitacao.id ? <Loader2 className="animate-spin" size={15} /> : "Rejeitar"}
-                    </button>
-                    <button type="button" disabled={!!acaoId} onClick={() => revisar(solicitacao, true)} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50">
-                      {acaoId === solicitacao.id ? <Loader2 className="animate-spin" size={15} /> : <><Check size={14} />Aprovar</>}
-                    </button>
-                  </div>
-                </article>
-              ))}
-              {temMais && solicitacoes.length > 0 && <div ref={sentinelaRef} className="flex min-h-10 items-center justify-center">{carregandoMais && <Loader2 className="animate-spin text-gray-400" size={18} />}</div>}
-            </div>
-          </section>
+          {painel}
         </div>,
         document.body
       )}

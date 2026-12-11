@@ -1,0 +1,14 @@
+.not-found-sphere {
+  display: block;
+  width: 96px;
+  height: 96px;
+  margin-bottom: 27px;
+}
+
+@media (max-width: 540px) {
+  .not-found-sphere {
+    width: 82px;
+    height: 82px;
+    margin-bottom: 24px;
+  }
+}

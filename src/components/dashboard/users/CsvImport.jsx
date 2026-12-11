@@ -275,8 +275,8 @@ export default function CsvImport({ onClose, onSuccess, setErro, perfilAtivo, un
       {!csvData.length && !csvErros.length && !importacaoConcluida && (
         <>
           <div>
-            <h3 className="text-sm font-black uppercase text-gray-900">Importação em lote</h3>
-            <p className="mt-1 text-xs text-gray-500">
+            <h3 className="text-base font-semibold text-gray-900">Importação em lote</h3>
+            <p className="mt-1 text-sm leading-6 text-gray-500">
               Cadastre vários usuários de uma só vez usando um arquivo CSV.
             </p>
           </div>
@@ -287,17 +287,17 @@ export default function CsvImport({ onClose, onSuccess, setErro, perfilAtivo, un
                 <FileSpreadsheet className="h-4 w-4" />
               </div>
               <div>
-                <h4 className="text-xs font-black uppercase text-gray-900">Formato do arquivo</h4>
-                <p className="text-[11px] font-medium text-gray-500">CSV separado por vírgulas</p>
+                <h4 className="text-sm font-semibold text-gray-900">Formato do arquivo</h4>
+                <p className="text-sm text-gray-500">CSV separado por vírgulas</p>
               </div>
             </div>
 
-            <p className="mb-2 text-xs font-bold text-gray-600">A ordem das colunas deve ser:</p>
+            <p className="mb-2 text-sm font-medium text-gray-700">A ordem das colunas deve ser:</p>
 
             <ol className="space-y-1.5">
               {["Nome completo", "E-mail institucional", "Senha inicial", "CPF", "Cargo", "Unidade(s)"].map(
                 (coluna, index) => (
-                  <li key={coluna} className="flex items-center gap-2 text-xs font-bold text-gray-700">
+                  <li key={coluna} className="flex items-center gap-2 text-sm font-medium text-gray-700">
                     <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white text-[10px] font-black shadow-sm">
                       {index + 1}
                     </span>
@@ -308,7 +308,7 @@ export default function CsvImport({ onClose, onSuccess, setErro, perfilAtivo, un
             </ol>
 
             <div className="mt-3 rounded-xl border border-sky-100 bg-sky-50 p-3">
-              <p className="text-[11px] font-bold leading-relaxed text-sky-900">
+              <p className="text-sm leading-6 text-sky-900">
                 Para informar mais de uma unidade, separe os nomes com ponto e vírgula (;). Exemplo: Icaraí 1; Flamengo.
               </p>
             </div>
