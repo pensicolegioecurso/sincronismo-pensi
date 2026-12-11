@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isIP } from "node:net";
 import { checkMemoryRateLimit, extractClientIp, formatWaitTimePt } from "./rateLimiter.js";
 
 const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
@@ -49,7 +50,7 @@ export async function validateTurnstileToken({ token, secret, allowedHostnames, 
 
   try {
     const payload = { secret, response: normalizedToken, idempotency_key: randomUUID() };
-    if (remoteIp && remoteIp !== "unknown" && !remoteIp.startsWith("127.") && remoteIp !== "::1") {
+    if (remoteIp && isIP(remoteIp) && !remoteIp.startsWith("127.") && remoteIp !== "::1") {
       payload.remoteip = remoteIp;
     }
 
@@ -59,18 +60,33 @@ export async function validateTurnstileToken({ token, secret, allowedHostnames, 
       body: JSON.stringify(payload),
     });
 
+    const result = await response.json();
+    const hostname = String(result.hostname || "").toLowerCase().replace(/\.$/, "");
+    const errorCodes = Array.isArray(result["error-codes"]) ? result["error-codes"] : [];
+
     if (!response.ok) {
-      console.error("Falha HTTP na validação Turnstile:", response.status);
+      console.error("Falha HTTP na validação Turnstile:", {
+        status: response.status,
+        errorCodes,
+      });
       return { status: 502, body: { success: false, message: "Não foi possível validar o desafio. Tente novamente." } };
     }
 
-    const result = await response.json();
-    const hostname = String(result.hostname || "").toLowerCase().replace(/\.$/, "");
-    const valid = result.success === true
-      && result.action === "auth"
-      && hostnames.includes(hostname);
+    const hostnamePermitido = hostnames.includes(hostname);
+    const acaoValida = result.action === "auth";
+    const valid = result.success === true && acaoValida && hostnamePermitido;
 
     if (!valid) {
+      console.warn("Desafio Turnstile rejeitado:", {
+        success: result.success === true,
+        action: result.action || "",
+        hostname,
+        hostnamePermitido,
+        errorCodes,
+      });
+      if (result.success === true && !hostnamePermitido) {
+        return { status: 400, body: { success: false, message: "Este domínio não está autorizado para a verificação de segurança." } };
+      }
       return { status: 400, body: { success: false, message: "Verificação inválida ou expirada. Resolva um novo desafio." } };
     }
 
