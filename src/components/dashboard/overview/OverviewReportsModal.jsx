@@ -27,6 +27,7 @@ import { obterDataAtual } from "../../../config/dataAtual";
 import { useBottomSheet } from "../../../hooks/useBottomSheet";
 import { informarUsuario } from "../../ConfirmSheetProvider";
 import { permitirAcaoLocal } from "../../../utils/actionRateLimit";
+import BottomSheetHandle from "../BottomSheetHandle";
 
 const OPCOES = [
   {
@@ -672,15 +673,16 @@ export default function OverviewReportsModal({
       onClick={(event) => { if (event.target === event.currentTarget) close(); }}
     >
       <div
-        className={`bottom-sheet-panel max-h-[94dvh] w-full max-w-3xl overflow-y-auto rounded-t-[28px] border border-gray-100 bg-white p-5 pb-[max(24px,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,0.12)] sm:p-8 ${closing ? "is-closing" : ""}`}
+        className={`bottom-sheet-panel max-h-[94dvh] w-full max-w-xl overflow-y-auto rounded-t-[28px] border border-gray-100 bg-white p-5 pb-[max(24px,env(safe-area-inset-bottom))] font-sans shadow-[0_-12px_40px_rgba(0,0,0,0.12)] sm:p-8 ${closing ? "is-closing" : ""}`}
         style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
         onClick={(e) => e.stopPropagation()}
       >
         <style>{`::-webkit-scrollbar { display: none; }`}</style>
 
-        {/* CABEÇALHO PADRONIZADO */}
+        <BottomSheetHandle onClose={close} />
         <div className="mb-4 flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-800"><FileBarChart size={20} /></span>
             {tela ? (
               <button
                 type="button"
@@ -691,7 +693,7 @@ export default function OverviewReportsModal({
                 <ChevronLeft size={18} />
               </button>
             ) : (
-              <FileBarChart size={24} className="text-gray-900" />
+              <span className="sr-only">Relatórios</span>
             )}
             <h2 className="truncate text-xl font-extrabold text-gray-900">
               {tela === "selecionar" ? "O que incluir" : tela === "formato" ? "Formato de saída" : "Relatórios"}

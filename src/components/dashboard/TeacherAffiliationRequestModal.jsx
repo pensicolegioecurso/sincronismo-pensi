@@ -113,8 +113,9 @@ export default function TeacherAffiliationRequestModal({ onClose, user }) {
     <BottomSheetShell
       title="Solicitar novo vínculo"
       description="Escolha turmas cadastradas ou matérias para lecionar."
+      icon={Send}
       onClose={onClose}
-      maxWidth="max-w-2xl"
+      maxWidth="max-w-xl"
     >
         <form onSubmit={enviarSolicitacao} className="space-y-7">
           {erro && <div role="alert" className="mb-4 flex gap-2 rounded-xl bg-rose-50 p-3 text-sm font-semibold text-rose-800"><AlertCircle size={17} className="mt-0.5 shrink-0" />{erro}</div>}

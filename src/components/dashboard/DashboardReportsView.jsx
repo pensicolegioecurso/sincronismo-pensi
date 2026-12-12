@@ -11,6 +11,8 @@ import { db } from "../../services/firebase";
 import { getCachedData } from "../../services/cache/cacheService";
 import { subscribeCachedQuery } from "../../services/cache/cacheSync";
 import { agruparUnidades, extrairUnidades, unidadeDentroDoEscopo } from "../../utils/unidades";
+import BottomSheetHandle from "./BottomSheetHandle";
+import { useOptionalThirdPartyContentConsent } from "../privacy/optionalThirdPartyContent";
 
 const CATEGORIAS = [
   { id: "resumo", titulo: "Resumo geral", descricao: "Indicadores e percentual", icon: ChartNoAxesCombined, image: "https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=700&q=80" },
@@ -39,17 +41,17 @@ function escaparHTML(valor) {
 }
 
 export default function DashboardReportsView({ dados, currentUser, perfilAtivo, unidadesEscopo }) {
+  const allowExternalImages = useOptionalThirdPartyContentConsent();
   const [categoriaAtiva, setCategoriaAtiva] = useState("resumo");
   const [selecionadas, setSelecionadas] = useState(["resumo", "unidades", "pendencias", "registros"]);
   const [modalAberto, setModalAberto] = useState(false);
   const [filtroPeriodo, setFiltroPeriodo] = useState("mes");
-  const [filtroUnidade, setFiltroUnidade] = useState("todas");
+  const [filtroUnidades, setFiltroUnidades] = useState([]);
   const [mesFiltro, setMesFiltro] = useState(() => obterDataAtual());
   const [dataInicioCustom, setDataInicioCustom] = useState("");
   const [dataFimCustom, setDataFimCustom] = useState("");
   const [respostaChecks, setRespostaChecks] = useState({ chave: "", registros: [], erro: "", carregado: false });
   const carrosselRef = useRef(null);
-  const opcoesRef = useRef(null);
 
   const dadosFiltrados = dados?.dadosFiltrados || DADOS_VAZIOS;
   const porUnidade = dadosFiltrados.porUnidade ?? DADOS_VAZIOS.porUnidade;
@@ -212,21 +214,29 @@ export default function DashboardReportsView({ dados, currentUser, perfilAtivo, 
 
   const unidadesDoFiltro = useMemo(() => {
     if (escopoRestrito) return unidadesPermitidas;
-    return [...new Set(registrosComChecks.map((registro) => registro.unidade).filter((unidade) => unidade && unidade !== "-"))]
-      .sort((a, b) => a.localeCompare(b, "pt-BR"));
-  }, [escopoRestrito, unidadesPermitidas, registrosComChecks]);
-  const unidadeFiltroAtiva = unidadesDoFiltro.includes(filtroUnidade) ? filtroUnidade : "todas";
+    const unidades = new Map();
+    [
+      ...usuarios.flatMap((usuario) => extrairUnidades(usuario.unidade)),
+      ...porUnidade.map((unidade) => unidade.nome),
+      ...registrosComChecks.map((registro) => registro.unidade),
+    ].forEach((unidade) => {
+      const nome = String(unidade || "").trim();
+      const chave = normalizarTexto(nome);
+      if (chave && chave !== "-" && !unidades.has(chave)) unidades.set(chave, nome);
+    });
+    return [...unidades.values()].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [escopoRestrito, unidadesPermitidas, usuarios, porUnidade, registrosComChecks]);
 
   const registrosDoPeriodo = useMemo(() => registrosComChecks.filter((registro) => {
     if (!registro.dataISO) return false;
-    if (unidadeFiltroAtiva !== "todas" && registro.unidade !== unidadeFiltroAtiva) return false;
+    if (filtroUnidades.length && !filtroUnidades.some((unidade) => normalizarTexto(unidade) === normalizarTexto(registro.unidade))) return false;
     if (filtroPeriodo === "mes") {
       return registro.dataISO.startsWith(`${mesFiltro.getFullYear()}-${String(mesFiltro.getMonth() + 1).padStart(2, "0")}`);
     }
     if (filtroPeriodo === "anual") return registro.dataISO.startsWith(String(mesFiltro.getFullYear()));
     return (!dataInicioCustom || registro.dataISO >= dataInicioCustom)
       && (!dataFimCustom || registro.dataISO <= dataFimCustom);
-  }), [registrosComChecks, filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom, unidadeFiltroAtiva]);
+  }), [registrosComChecks, filtroUnidades, filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom]);
 
   const contagensPeriodo = useMemo(() => registrosDoPeriodo.reduce((contagens, registro) => {
     const status = normalizarTexto(registro.status);
@@ -316,9 +326,9 @@ export default function DashboardReportsView({ dados, currentUser, perfilAtivo, 
         .filter((excecao) => !escopoRestrito
           || !excecao.unidade
           || unidadeDentroDoEscopo(excecao.unidade, unidadesPermitidas))
-        .filter((excecao) => unidadeFiltroAtiva === "todas"
+        .filter((excecao) => !filtroUnidades.length
           || !excecao.unidade
-          || excecao.unidade === unidadeFiltroAtiva)
+          || filtroUnidades.some((unidade) => normalizarTexto(unidade) === normalizarTexto(excecao.unidade)))
         .map((excecao) => [
           excecao.calendario || "-",
           excecao.unidade || "-",
@@ -329,7 +339,7 @@ export default function DashboardReportsView({ dados, currentUser, perfilAtivo, 
         ]),
     };
     return resultado;
-  }, [dados, escopoRestrito, unidadesPermitidas, unidadeFiltroAtiva, contagensPeriodo, pendencias, percentual, professoresDoPeriodo, registrosDoPeriodo, totalGeral, unidadesDoPeriodo]);
+  }, [dados, escopoRestrito, unidadesPermitidas, filtroUnidades, contagensPeriodo, pendencias, percentual, professoresDoPeriodo, registrosDoPeriodo, totalGeral, unidadesDoPeriodo]);
 
   const categoriaAtual = secoes[categoriaAtiva];
   const categoriaInfo = CATEGORIAS.find((item) => item.id === categoriaAtiva);
@@ -339,6 +349,15 @@ export default function DashboardReportsView({ dados, currentUser, perfilAtivo, 
 
   function alternarSelecionada(id) {
     setSelecionadas((atuais) => atuais.includes(id) ? atuais.filter((item) => item !== id) : [...atuais, id]);
+  }
+
+  function alternarFiltroUnidade(unidade) {
+    setFiltroUnidades((atuais) => {
+      const selecionada = atuais.some((item) => normalizarTexto(item) === normalizarTexto(unidade));
+      return selecionada
+        ? atuais.filter((item) => normalizarTexto(item) !== normalizarTexto(unidade))
+        : [...atuais, unidade];
+    });
   }
 
   function moverPeriodo(direcao) {
@@ -422,17 +441,38 @@ export default function DashboardReportsView({ dados, currentUser, perfilAtivo, 
           </div>
         )}
         {unidadesDoFiltro.length > 0 && (
-          <label className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-500">
-            Unidade
-            <select
-              value={unidadeFiltroAtiva}
-              onChange={(event) => setFiltroUnidade(event.target.value)}
-              className="max-w-[220px] bg-transparent text-xs font-semibold text-gray-800 outline-none"
-            >
-              <option value="todas">Todas as unidades</option>
-              {unidadesDoFiltro.map((unidade) => <option key={unidade} value={unidade}>{unidade}</option>)}
-            </select>
-          </label>
+          <details className="group relative">
+            <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-500">
+              Unidade
+              <span className="max-w-[180px] truncate font-semibold text-gray-800">
+                {filtroUnidades.length ? `${filtroUnidades.length} selecionada(s)` : "Todas"}
+              </span>
+              <ChevronRight size={14} className="shrink-0 text-gray-400 transition group-open:rotate-90" />
+            </summary>
+            <div className="absolute right-0 z-30 mt-2 max-h-64 w-64 overflow-y-auto rounded-xl border border-gray-200 bg-white p-2 shadow-xl">
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
+                <input
+                  type="checkbox"
+                  checked={!filtroUnidades.length}
+                  onChange={() => setFiltroUnidades([])}
+                  className="h-4 w-4 accent-gray-900"
+                />
+                Todas as unidades
+              </label>
+              <div className="my-1 border-t border-gray-100" />
+              {unidadesDoFiltro.map((unidade) => (
+                <label key={unidade} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-xs text-gray-700 hover:bg-gray-50">
+                  <input
+                    type="checkbox"
+                    checked={filtroUnidades.some((item) => normalizarTexto(item) === normalizarTexto(unidade))}
+                    onChange={() => alternarFiltroUnidade(unidade)}
+                    className="h-4 w-4 accent-gray-900"
+                  />
+                  <span className="truncate">{unidade}</span>
+                </label>
+              ))}
+            </div>
+          </details>
         )}
       </div>
 
@@ -453,7 +493,7 @@ export default function DashboardReportsView({ dados, currentUser, perfilAtivo, 
           const ativa = categoriaAtiva === categoria.id;
           return (
             <button type="button" key={categoria.id} onClick={() => setCategoriaAtiva(categoria.id)} className={`relative h-[140px] w-[200px] shrink-0 snap-start overflow-hidden rounded-2xl border text-left ${ativa ? "border-gray-900" : "border-black/10"}`}>
-              <img src={categoria.image} alt="" className="absolute inset-0 h-full w-full object-cover" />
+              {allowExternalImages && <img src={categoria.image} alt="" className="absolute inset-0 h-full w-full object-cover" />}
               <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
               <div className="absolute bottom-2 left-2 right-2 rounded-xl border border-white/20 bg-black/40 px-3 py-2 text-white backdrop-blur-xl">
                 <span className="flex items-center gap-2">
@@ -507,38 +547,37 @@ export default function DashboardReportsView({ dados, currentUser, perfilAtivo, 
 
       {modalAberto && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-black/35 backdrop-blur-sm" onMouseDown={(event) => event.target === event.currentTarget && setModalAberto(false)}>
-          <div className="max-h-[88dvh] w-full max-w-3xl overflow-y-auto rounded-t-[28px] bg-white p-5 pb-8 shadow-2xl">
-            <div className="mx-auto mb-5 h-1.5 w-12 rounded-full bg-gray-200" />
+          <div className="bottom-sheet-panel max-h-[94dvh] w-full max-w-xl overflow-y-auto rounded-t-[28px] bg-white p-5 pb-8 font-sans shadow-2xl">
+            <BottomSheetHandle onClose={() => setModalAberto(false)} />
             <div className="mb-5 flex items-center justify-between">
               <div>
+                <span className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-gray-100 text-gray-800"><ChartNoAxesCombined size={19} /></span>
                 <h2 className="text-xl font-bold text-gray-950">O que incluir</h2>
                 <p className="mt-1 text-sm text-gray-500">Escolha as categorias do relatório.</p>
               </div>
               <button type="button" onClick={() => setModalAberto(false)} aria-label="Fechar" className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-100 text-gray-600"><X size={18} /></button>
             </div>
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-xs font-medium text-gray-500">Selecione os dados para exportar.</p>
-              <div className="flex items-center gap-1">
-                <button type="button" onClick={() => rolarCarrossel(opcoesRef, -1)} aria-label="Opções anteriores" className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 text-gray-600 hover:bg-gray-50"><ChevronLeft size={17} /></button>
-                <button type="button" onClick={() => rolarCarrossel(opcoesRef, 1)} aria-label="Próximas opções" className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 text-gray-600 hover:bg-gray-50"><ChevronRight size={17} /></button>
-              </div>
-            </div>
-            <div ref={opcoesRef} className="flex snap-x gap-3 overflow-x-auto pb-2 hide-scrollbar">
+            <p className="mb-3 text-xs font-medium text-gray-500">Selecione os dados para exportar.</p>
+            <div className="space-y-2">
               {CATEGORIAS.map((categoria) => {
                 const ativa = selecionadas.includes(categoria.id);
                 const Icon = categoria.icon;
                 return (
-                  <button type="button" key={categoria.id} onClick={() => alternarSelecionada(categoria.id)} className={`relative h-[150px] w-[210px] shrink-0 snap-start overflow-hidden rounded-2xl border text-left ${ativa ? "border-gray-900" : "border-black/10"}`}>
-                    <img src={categoria.image} alt="" className="absolute inset-0 h-full w-full object-cover" />
-                    <span className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
-                    <span className="absolute bottom-2 left-2 right-2 rounded-xl border border-white/20 bg-black/40 px-3 py-2 text-white backdrop-blur-xl">
-                      <span className="flex items-center gap-2">
-                        <Icon size={16} className="shrink-0" />
-                        <span className="truncate text-sm font-semibold">{categoria.titulo}</span>
-                      </span>
-                      <span className="mt-1 flex items-center gap-1 text-xs text-white/90">{ativa ? "Incluído" : "Toque para incluir"} <ChevronRight size={13} /></span>
+                  <label key={categoria.id} className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition ${ativa ? "border-gray-300 bg-gray-50" : "border-gray-100 hover:border-gray-200 hover:bg-gray-50/70"}`}>
+                    <input
+                      type="checkbox"
+                      checked={ativa}
+                      onChange={() => alternarSelecionada(categoria.id)}
+                      className="h-4 w-4 shrink-0 accent-gray-900"
+                    />
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-700">
+                      <Icon size={17} />
                     </span>
-                  </button>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold text-gray-900">{categoria.titulo}</span>
+                      <span className="mt-0.5 block text-xs text-gray-500">{categoria.descricao}</span>
+                    </span>
+                  </label>
                 );
               })}
             </div>

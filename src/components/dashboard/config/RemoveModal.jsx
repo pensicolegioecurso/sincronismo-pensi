@@ -95,7 +95,7 @@ export default function RemoveModal({
   }, [itens.length, itensVisiveis.length]);
 
   return (
-    <Modal titulo={TITULOS[tipo] || "Remover"} tamanho="max-w-lg" onClose={onClose}>
+    <Modal titulo={TITULOS[tipo] || "Remover"} tamanho="max-w-xl" onClose={onClose}>
       <div className="space-y-3 p-5">
         {erro && (
           <p className="rounded-lg border-2 border-red-300 bg-red-50 p-2 text-xs font-bold text-red-700">

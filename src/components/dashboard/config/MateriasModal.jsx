@@ -60,5 +60,5 @@ export default function MateriasModal({ onClose, inline = false, embedded = fals
 
   if (embedded) return conteudo;
 
-  return <Modal titulo="Cadastrar matéria" tamanho="max-w-md" onClose={onClose} inline={inline}>{conteudo}</Modal>;
+  return <Modal titulo="Cadastrar matéria" tamanho="max-w-xl" onClose={onClose} inline={inline} icon={BookOpen}>{conteudo}</Modal>;
 }

@@ -41,6 +41,8 @@ import RegisterCountBadge from "../components/register/RegisterCountBadge";
 import RegisterGoogleBanner from "../components/register/RegisterGoogleBanner";
 import TurnstileChallenge from "../components/auth/TurnstileChallenge";
 import { validarTurnstile } from "../services/turnstile";
+import { TermsConsentCheckbox } from "../components/privacy/LegalDocuments";
+import { LEGAL_VERSION } from "../components/privacy/legalVersion";
 
 const DOMINIO_PERMITIDO = import.meta.env.VITE_DOMINIO_PERMITIDO || "@pensi.com.br";
 const RATE_LIMIT_KEY = "register-cpf-check";
@@ -53,7 +55,7 @@ function traduzirErro(error, padrao) {
 }
 
 export default function Register({ onNavigate }) {
-  const { register, atualizarPerfil, vincularCPF, user } = useAuth();
+  const { register, atualizarPerfil, vincularCPF, aceitarTermos, user } = useAuth();
   const { materias } = useMaterias();
   const { getSeriesPorUnidades, getTurmasPorUnidadesESeries } = useTurmas({ somenteAtivas: true });
 
@@ -80,6 +82,7 @@ export default function Register({ onNavigate }) {
   const [selecoesPorPar, setSelecoesPorPar] = useState({});
 
   const [googleUser, setGoogleUser] = useState(null);
+  const [termosAceitos, setTermosAceitos] = useState(false);
   const [erro, setErro] = useState("");
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -365,6 +368,10 @@ export default function Register({ onNavigate }) {
 
   const handleSubmitFinal = async () => {
     setErro("");
+    if (!termosAceitos) {
+      setErro("Aceite os Termos de Uso e a Política de Privacidade para criar sua conta.");
+      return;
+    }
     if (!cpfVerificado || Date.now() >= Number(cpfTicket?.expiresAt || 0) - 5000) {
       reiniciarValidacaoCPF("Sua validação de CPF expirou. Valide seu CPF novamente para concluir.");
       return;
@@ -398,7 +405,7 @@ export default function Register({ onNavigate }) {
       };
       if (googleUser) {
         await validarTurnstile(turnstileToken);
-        const res = await atualizarPerfil(payload);
+        const res = await atualizarPerfil({ ...payload, termosAceitos: true });
         if (!res?.ok) throw new Error(res?.message || "Não foi possível salvar os dados.");
         const cpfResult = await vincularCPF(cpf, {
           verificationTicket: cpfTicket.verificationTicket,
@@ -408,7 +415,7 @@ export default function Register({ onNavigate }) {
         }
         onNavigate("home");
       } else {
-        const res = await register({ ...payload, senha, tokenTurnstile: turnstileToken });
+        const res = await register({ ...payload, senha, tokenTurnstile: turnstileToken, termosAceitos: true });
         if (!res?.ok) throw new Error(res?.message || "Não foi possível criar a conta.");
         const cpfResult = await vincularCPF(cpf, {
           verificationTicket: cpfTicket.verificationTicket,
@@ -434,6 +441,10 @@ export default function Register({ onNavigate }) {
 
   const handleGoogleLogin = async () => {
     setErro("");
+    if (!termosAceitos) {
+      setErro("Aceite os Termos de Uso e a Política de Privacidade antes de continuar com o Google.");
+      return;
+    }
     if (!cpfVerificado || Date.now() >= Number(cpfTicket?.expiresAt || 0)) {
       reiniciarValidacaoCPF("Valide seu CPF pré-cadastrado antes de continuar com o Google.");
       return;
@@ -452,6 +463,10 @@ export default function Register({ onNavigate }) {
       }
       const perfilExistente = await getDoc(doc(db, "users", gUser.uid));
       if (perfilExistente.exists() && perfilExistente.data().perfilIncompleto !== true && perfilExistente.data().cpfVinculado === true) {
+        if (perfilExistente.data().versaoTermosAceitos !== LEGAL_VERSION) {
+          const resultadoAceite = await aceitarTermos();
+          if (!resultadoAceite?.ok) throw new Error(resultadoAceite?.message || "Não foi possível registrar sua aceitação.");
+        }
         onNavigate("home");
         return;
       }
@@ -532,9 +547,9 @@ export default function Register({ onNavigate }) {
           <div className="order-1 lg:order-2 w-full max-w-md mx-auto lg:max-w-none lg:border-l border-gray-100 lg:pl-12">
             <AuthError>{erro}</AuthError>
 
-            <div className={precisaTurnstileVisivel ? "block" : "hidden"}>
+            {precisaTurnstileVisivel && (
               <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
-            </div>
+            )}
 
             {baseStep > 0 && cpfVerificado && (
               <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5">
@@ -556,6 +571,7 @@ export default function Register({ onNavigate }) {
 
             {baseStep === 1 && !googleUser && (
               <>
+                <TermsConsentCheckbox checked={termosAceitos} onChange={setTermosAceitos} id="register-google-legal-consent" />
                 <AuthGoogleButton
                   onClick={handleGoogleLogin}
                   loading={googleLoading}
@@ -662,9 +678,12 @@ export default function Register({ onNavigate }) {
 
               <div className="pt-4 space-y-3">
                 {baseStep === 4 && subStep === "turma" && parIdx === pares.length - 1 ? (
-                  <button type="submit" disabled={loading} className="w-full flex items-center justify-center gap-2 bg-[#111111] text-white rounded-full px-5 py-4 text-[14px] font-bold hover:bg-black transition-colors disabled:opacity-60">
-                    {loading ? <><span className="w-4 h-4 border-[2px] border-white border-t-transparent rounded-full animate-spin" /> Salvando...</> : <>Finalizar Cadastro <CheckCircle2 className="w-4 h-4" strokeWidth={2.5} /></>}
-                  </button>
+                  <>
+                    <TermsConsentCheckbox checked={termosAceitos} onChange={setTermosAceitos} id="register-legal-consent" />
+                    <button type="submit" disabled={loading || !termosAceitos} className="w-full flex items-center justify-center gap-2 bg-[#111111] text-white rounded-full px-5 py-4 text-[14px] font-bold hover:bg-black transition-colors disabled:opacity-60">
+                      {loading ? <><span className="w-4 h-4 border-[2px] border-white border-t-transparent rounded-full animate-spin" /> Salvando...</> : <>Finalizar Cadastro <CheckCircle2 className="w-4 h-4" strokeWidth={2.5} /></>}
+                    </button>
+                  </>
                 ) : (
                   <button
                     type="submit"

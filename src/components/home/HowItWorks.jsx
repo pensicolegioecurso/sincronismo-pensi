@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { ChevronRight, CheckCircle2, MonitorSmartphone, CalendarCheck, BellRing } from "lucide-react";
+import { useOptionalThirdPartyContentConsent } from "../privacy/optionalThirdPartyContent";
 
 export default function HowItWorks() {
   const [activeStep, setActiveStep] = useState(1);
+  const allowExternalImages = useOptionalThirdPartyContentConsent();
 
   const steps = [
     {
@@ -123,11 +125,13 @@ export default function HowItWorks() {
                   activeStep === step.id ? "opacity-100 z-10" : "opacity-0 z-0"
                 }`}
               >
-                <img 
-                  src={step.image} 
-                  alt={step.title}
-                  className="w-full h-full object-cover grayscale opacity-60 mix-blend-multiply"
-                />
+                {allowExternalImages && (
+                  <img
+                    src={step.image}
+                    alt=""
+                    className="w-full h-full object-cover grayscale opacity-60 mix-blend-multiply"
+                  />
+                )}
                 <div className="absolute inset-0 bg-gradient-to-t from-gray-300 via-transparent to-transparent opacity-60" />
               </div>
             ))}

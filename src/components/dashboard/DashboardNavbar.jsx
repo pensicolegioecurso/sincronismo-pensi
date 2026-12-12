@@ -102,6 +102,10 @@ export default function DashboardNavbar({
           roleKey={cargoAtivo}
           multipleRoles={multiplosPerfis}
           onClose={() => setSettingsOpen(false)}
+          onOpenProfile={() => {
+            setSettingsOpen(false);
+            onProfileOpen?.();
+          }}
           onSave={(preferences) => {
             setNavbarItens(preferences.navbarItens);
             onShortcutsChange?.(preferences.atalhosInicio);

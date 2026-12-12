@@ -5,6 +5,7 @@ import { collection, documentId, getCountFromServer, limit, onSnapshot, orderBy,
 import { db } from "../../services/firebase";
 import { getCachedData, saveCachedData } from "../../services/cache/cacheService";
 import { revisarSolicitacaoVinculo } from "../../services/teacherAffiliationRequests";
+import BottomSheetHandle from "./BottomSheetHandle";
 
 const SOLICITACOES_POR_PAGINA = 20;
 
@@ -22,7 +23,7 @@ function timestampSolicitacao(valor) {
   return Number.isNaN(timestamp) ? 0 : timestamp;
 }
 
-export default function AffiliationRequestsControl({ user, inline = false, open = false, onClose, onCountChange }) {
+export default function AffiliationRequestsControl({ user, canReview = false, inline = false, open = false, onClose, onCountChange }) {
   const [solicitacoes, setSolicitacoes] = useState([]);
   const [aberto, setAberto] = useState(false);
   const [carregando, setCarregando] = useState(true);
@@ -45,7 +46,7 @@ export default function AffiliationRequestsControl({ user, inline = false, open 
   const carregandoPaginaRef = useRef(null);
   const uid = user?.uid;
   const chaveCache = "requests:affiliation";
-  const visivel = inline ? open : aberto;
+  const visivel = canReview && (inline ? open : aberto);
 
   const aplicarSnapshotPagina = useCallback((indice, snapshot, sessao) => {
     if (sessao !== sessaoRef.current) return;
@@ -109,7 +110,7 @@ export default function AffiliationRequestsControl({ user, inline = false, open 
   }, [uid]);
 
   useEffect(() => {
-    if (!uid) return undefined;
+    if (!uid || !canReview) return undefined;
     let active = true;
     getCountFromServer(query(
       collection(db, "solicitacoes_vinculo_professor"),
@@ -121,11 +122,11 @@ export default function AffiliationRequestsControl({ user, inline = false, open 
       if (active) setErro("Não foi possível atualizar o número de solicitações.");
     });
     return () => { active = false; };
-  }, [uid]);
+  }, [uid, canReview]);
 
   useEffect(() => {
-    onCountChange?.(contagemPendentes);
-  }, [contagemPendentes, onCountChange]);
+    onCountChange?.(canReview ? contagemPendentes : 0);
+  }, [canReview, contagemPendentes, onCountChange]);
 
   useEffect(() => {
     if (!uid || !visivel) return undefined;
@@ -257,8 +258,10 @@ export default function AffiliationRequestsControl({ user, inline = false, open 
   };
 
   const painel = (
-    <section role={inline ? "region" : "dialog"} aria-modal={inline ? undefined : "true"} aria-labelledby="affiliation-requests-title" className={inline ? "flex min-h-[740px] w-full flex-col p-5" : "flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-[28px] bg-white shadow-2xl sm:rounded-3xl"}>
+    <section role={inline ? "region" : "dialog"} aria-modal={inline ? undefined : "true"} aria-labelledby="affiliation-requests-title" className={inline ? "flex min-h-[740px] w-full flex-col p-5" : "flex max-h-[94dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[28px] bg-white font-sans shadow-2xl sm:rounded-3xl"}>
+      {!inline && <BottomSheetHandle onClose={() => setAberto(false)} />}
       <header className="flex shrink-0 items-center gap-3 pb-6">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gray-100 text-gray-800"><UserRound size={20} /></span>
         <div className="min-w-0 flex-1">
           <h2 id="affiliation-requests-title" className="text-2xl font-bold tracking-tight text-gray-950">Solicitações de vínculo</h2>
           <p className="mt-1 text-sm text-gray-500">Apenas Admin e Núcleo podem aprovar ou rejeitar.</p>

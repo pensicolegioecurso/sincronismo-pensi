@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
-  MessageSquare, CheckCircle2, Send, MapPin,
+  MessageSquare, CheckCircle2, CircleX, Send, MapPin,
   User, AlertCircle, CalendarDays, Loader2, Heart
 } from "lucide-react";
 import { collection, doc, getDocs, query, orderBy, limit, startAfter, serverTimestamp, writeBatch } from "firebase/firestore";
@@ -196,8 +196,26 @@ function FeedPost({ post, comentariosAbertos, toggleComentarios, user, perfil, f
   const inicialProf = post.professor ? post.professor.charAt(0).toUpperCase() : "P";
   const handle = `@${post.professor?.toLowerCase().replace(/\s/g, '') || 'user'}`;
 
+  if (post.tipo?.startsWith("affiliation_")) {
+    const aprovada = post.tipo === "affiliation_approved";
+    return (
+      <article id={`feed-post-${post.id}`} className={`mb-4 flex items-start gap-3 rounded-2xl border bg-white p-5 shadow-sm sm:p-6 ${aprovada ? "border-emerald-100" : "border-rose-100"}`}>
+        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${aprovada ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
+          {aprovada ? <CheckCircle2 size={19} /> : <CircleX size={19} />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-sm font-semibold text-gray-900">{aprovada ? "Solicitação de vínculo aprovada" : "Solicitação de vínculo recusada"}</h2>
+          <p className="mt-1 text-sm leading-relaxed text-gray-600">{post.observacao}</p>
+          <p className="mt-2 text-xs text-gray-500">
+            {post.actorName} · {post.dataHoraFormatada}
+          </p>
+        </div>
+      </article>
+    );
+  }
+
   return (
-    <article className="mb-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm transition hover:border-gray-300 hover:shadow-md sm:p-6">
+    <article id={`feed-post-${post.id}`} className="mb-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm transition hover:border-gray-300 hover:shadow-md sm:p-6">
       {/* Topo */}
       <div className="mb-4 flex items-start justify-between gap-4">
         <div className="flex items-center gap-3">

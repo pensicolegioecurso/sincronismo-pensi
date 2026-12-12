@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useAuth } from "../../hooks/useAuth";
 import logoPensi from "../../assets/LogoEscuro.jpg";
 import { Menu, X, ChevronDown } from "lucide-react";
+import BottomSheetHandle from "../dashboard/BottomSheetHandle";
 
 export default function Header({ onReports, onAdmin, onProfile, publicView = false }) {
   const { user, logout } = useAuth();
@@ -113,10 +114,11 @@ export default function Header({ onReports, onAdmin, onProfile, publicView = fal
 
       {/* Menu mobile */}
       <div
-        className={`md:hidden fixed inset-x-0 bottom-0 z-40 flex max-h-[82dvh] flex-col items-stretch gap-2 overflow-y-auto rounded-t-[28px] border border-gray-100 bg-white px-6 pb-[max(24px,env(safe-area-inset-bottom))] pt-8 shadow-[0_-12px_40px_rgba(0,0,0,0.12)] transition-transform duration-300 ${
+        className={`md:hidden fixed inset-x-0 bottom-0 z-40 mx-auto flex max-h-[82dvh] w-full max-w-xl flex-col items-stretch gap-2 overflow-y-auto rounded-t-[28px] border border-gray-100 bg-white px-6 pb-[max(24px,env(safe-area-inset-bottom))] font-sans shadow-[0_-12px_40px_rgba(0,0,0,0.12)] transition-transform duration-300 ${
           menuOpen ? "translate-y-0 pointer-events-auto" : "translate-y-full pointer-events-none"
         }`}
       >
+        <BottomSheetHandle onClose={() => setMenuOpen(false)} />
         {mostrarComoVisitante ? (
           <>
             <button onClick={() => scrollToSection("como-funciona")} className="rounded-xl px-4 py-3 text-left text-base font-semibold text-gray-900 hover:bg-gray-50">Como funciona</button>

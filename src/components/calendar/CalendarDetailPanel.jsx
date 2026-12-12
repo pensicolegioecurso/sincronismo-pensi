@@ -6,6 +6,7 @@ import { X, CheckCircle2, MessageSquare, AlertCircle, Lock, CalendarX, Pencil, T
 import { useBottomSheet } from "../../hooks/useBottomSheet";
 import { informarUsuario } from "../ConfirmSheetProvider";
 import { obterDataAtual, dataLocalString } from "../../config/dataAtual";
+import BottomSheetHandle from "../dashboard/BottomSheetHandle";
 
 export default function CalendarDetailPanel({
   semData, diaIdx, currentModelo, currentAulas, currentCaps, currentSemanas,
@@ -221,10 +222,11 @@ export default function CalendarDetailPanel({
 
   const modalContent = (
     <div className={`bottom-sheet-backdrop fixed inset-0 z-[9999] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`} onClick={(event) => { if (event.target === event.currentTarget) fecharModal(); }}>
-      <div className={`bottom-sheet-panel max-h-[94dvh] w-full max-w-xl overflow-y-auto rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`}>
-        <div className="flex items-center justify-between p-6 border-b border-gray-100">
+      <div className={`bottom-sheet-panel max-h-[94dvh] w-full max-w-xl overflow-y-auto rounded-t-[28px] border border-gray-100 bg-white font-sans shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`}>
+        <BottomSheetHandle onClose={fecharModal} />
+        <div className="flex items-center justify-between border-b border-gray-100 px-5 pb-4 pt-3 sm:px-7">
           <div className="flex items-center gap-3">
-            {tipoAcao === "editar" ? <Pencil className="w-5 h-5 text-gray-700" /> : tipoAcao === "aula" ? <CheckCircle2 className="w-5 h-5 text-green-600" /> : <AlertCircle className="w-5 h-5 text-amber-500" />}
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gray-100 text-gray-800">{tipoAcao === "editar" ? <Pencil size={20} /> : tipoAcao === "aula" ? <CheckCircle2 size={20} /> : <AlertCircle size={20} />}</span>
             <h3 className="text-[18px] font-bold text-[#111111]">{tipoAcao === "editar" ? "Editar Registro" : tipoAcao === "aula" ? "Registrar Aula" : "Justificar Aula"}</h3>
           </div>
           <button type="button" onClick={fecharModal} className="p-2 bg-gray-50 rounded-full hover:bg-gray-100 transition-colors">

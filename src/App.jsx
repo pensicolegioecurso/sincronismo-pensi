@@ -18,6 +18,8 @@ import SeletorCargo from "./components/SeletorCargo";
 import VincularCPF from "./pages/VincularCPF";
 import NotFoundPage from "./pages/NotFound";
 import ErrorSphere from "./components/ErrorSphere";
+import TermsAcceptanceGate, { LegalDocumentPage } from "./components/privacy/LegalDocuments";
+import { LEGAL_VERSION } from "./components/privacy/legalVersion";
 
 import {
   parseTurmasPorUnidade,
@@ -61,6 +63,8 @@ const TELAS_VALIDAS = new Set([
   "professor",
   "calendar",
   "reports",
+  "termos",
+  "privacidade",
 ]);
 
 function telaDoCargo(cargo) {
@@ -94,6 +98,7 @@ export default function App() {
     user,
     loading,
     logout,
+    aceitarTermos,
     perfilIncompleto,
     primeiroAcessoPendente,
   } = useAuth();
@@ -104,6 +109,7 @@ export default function App() {
   });
 
   const [profileOpen, setProfileOpen] = useState(false);
+  const [transitioningRole, setTransitioningRole] = useState(false);
 
   const [calendarContext, setCalendarContext] = useState({
     disciplinaKey: null,
@@ -154,6 +160,12 @@ export default function App() {
       window.removeEventListener("popstate", handlePopState);
     };
   }, []);
+
+  useEffect(() => {
+    if (!transitioningRole || !perfilAtivo || telaDoCargo(perfilAtivo) !== screen) return undefined;
+    const timer = window.setTimeout(() => setTransitioningRole(false), 280);
+    return () => window.clearTimeout(timer);
+  }, [transitioningRole, perfilAtivo, screen]);
 
   useEffect(() => {
     const uid = user?.uid || null;
@@ -264,6 +276,7 @@ export default function App() {
   ]);
 
   const handleSelecionarPerfil = (cargo) => {
+    setTransitioningRole(true);
     setPerfilAtivo(cargo);
     navigate(telaDoCargo(cargo));
   };
@@ -286,6 +299,8 @@ export default function App() {
     "calendar",
     "auth",
     "auth-callback",
+    "termos",
+    "privacidade",
   ].includes(screen);
 
   const aguardandoRedirecionamento =
@@ -298,7 +313,7 @@ export default function App() {
     TELAS_COM_MODAL.includes(screen);
 
   // LOADING
-  if (loading || aguardandoRedirecionamento) {
+  if (loading || aguardandoRedirecionamento || transitioningRole) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#f8f9fa]">
         <div className="flex flex-col items-center gap-3">
@@ -309,6 +324,25 @@ export default function App() {
           </span>
         </div>
       </div>
+    );
+  }
+
+  if (
+    user &&
+    !perfilIncompleto &&
+    user.versaoTermosAceitos !== LEGAL_VERSION &&
+    !["termos", "privacidade"].includes(screen)
+  ) {
+    return (
+      <TermsAcceptanceGate
+        onAccept={aceitarTermos}
+        onLogout={async () => {
+          const result = await logout();
+          if (!result?.ok) return result;
+          navigate("login");
+          return result;
+        }}
+      />
     );
   }
 
@@ -416,6 +450,14 @@ export default function App() {
             onLogin={() => navigate("login")}
             onRegister={() => navigate("register")}
           />
+        )}
+
+        {screen === "termos" && (
+          <LegalDocumentPage type="termos" onBack={() => navigate("home")} />
+        )}
+
+        {screen === "privacidade" && (
+          <LegalDocumentPage type="privacidade" onBack={() => navigate("home")} />
         )}
 
         {screen === "professor" && isProfessor() && (

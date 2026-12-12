@@ -67,6 +67,11 @@ export default function Footer({ onLogin, onRegister }) {
                     Suporte
                   </a>
                 </li>
+                <li>
+                  <a href="mailto:faleconosco@pensi.com.br" className="hover:text-white transition-colors">
+                    Privacidade e suporte
+                  </a>
+                </li>
               </ul>
             </div>
           </div>
@@ -81,6 +86,10 @@ export default function Footer({ onLogin, onRegister }) {
             Desenvolvido por <span className="text-gray-300">Silvia</span> · Versão 1.0
           </span>
         </div>
+        <nav aria-label="Informações legais" className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs font-medium text-gray-400 md:justify-end">
+          <a href="/termos" className="hover:text-white transition-colors">Termos de Uso</a>
+          <a href="/privacidade" className="hover:text-white transition-colors">Política de Privacidade</a>
+        </nav>
         
       </div>
     </footer>

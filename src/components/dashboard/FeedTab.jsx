@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { Search, Filter, ChevronDown, Loader2 } from "lucide-react";
-import { collection, query, where, getDocs, getDoc, doc, documentId, limit, startAfter, updateDoc, arrayUnion, arrayRemove, serverTimestamp, writeBatch } from "firebase/firestore";
+import { collection, query, where, getDocs, getDoc, onSnapshot, doc, documentId, limit, startAfter, updateDoc, arrayUnion, arrayRemove, serverTimestamp, writeBatch } from "firebase/firestore";
 import { db } from "../../services/firebase";
 import { useMaterias } from "../../hooks/useMaterias";
 import FeedList from "./feed/FeedList";
@@ -34,11 +34,74 @@ function dataLocalString(data) {
   return `${ano}-${mes}-${dia}`;
 }
 
-export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo, onChat, onFamily, onProfileOpen, onDirects, onReports }) {
+function mapearPostCheck(documento, user, perfis, materiasPorChave) {
+  const data = documento.data();
+  const professorUid = data.professorUid || data.uid || "";
+  const perfil = perfis[professorUid] || (professorUid === user?.uid ? user : null);
+  const dataHora = data.criadoEm?.toDate
+    ? data.criadoEm.toDate()
+    : data.dataHora
+      ? new Date(data.dataHora)
+      : data.dataReal
+        ? new Date(`${data.dataReal}T12:00:00`)
+        : new Date(0);
+  const dataHoraValida = !Number.isNaN(dataHora.getTime());
+
+  return {
+    id: documento.id,
+    tipo: data.tipo || "aula",
+    professor: perfil?.nome || data.professorEmail?.split("@")[0] || "Professor",
+    professorUid,
+    disciplina: materiasPorChave[data.disciplina] || data.disciplina || "Disciplina",
+    turma: data.serie || "",
+    unidade: data.unidade || "Sem unidade",
+    diaSemana: capitalizarDia(data.diaNome),
+    dataReferencia: formatarDataReal(data.dataReal),
+    status: data.status || "",
+    justificativa: data.justificativa || "",
+    decisaoJustificativa: data.decisaoJustificativa || "pendente",
+    observacao: data.observacao || "",
+    curtidoPor: Array.isArray(data.curtidoPor) ? data.curtidoPor : [],
+    dataHoraObj: dataHoraValida ? dataHora : new Date(0),
+    dataRealString: data.dataReal || "",
+    dataHoraFormatada: dataHoraValida ? dataHora.toLocaleDateString("pt-BR") : "",
+  };
+}
+
+function mapearAtividadeVinculo(atividade, user) {
+  const dataHora = new Date(atividade.createdAt || 0);
+  const dataHoraValida = !Number.isNaN(dataHora.getTime());
+  const momento = dataHoraValida ? dataHora : new Date(0);
+  const aprovada = atividade.type !== "affiliation_rejected";
+
+  return {
+    id: `affiliation-${atividade.id}`,
+    sourceId: atividade.id,
+    tipo: atividade.type || "affiliation_approved",
+    professor: user?.nome || user?.displayName || "Você",
+    professorUid: user?.uid || "",
+    disciplina: aprovada ? "Solicitação de vínculo aprovada" : "Solicitação de vínculo recusada",
+    turma: "",
+    unidade: "",
+    diaSemana: "",
+    dataReferencia: dataHoraValida ? momento.toLocaleDateString("pt-BR") : "",
+    dataRealString: dataHoraValida ? dataLocalString(momento) : "",
+    dataHoraObj: momento,
+    dataHoraFormatada: dataHoraValida
+      ? momento.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })
+      : "",
+    actorName: atividade.actorName || "Equipe Pensi",
+    observacao: atividade.message || `Sua solicitação de vínculo foi ${aprovada ? "aprovada" : "recusada"}.`,
+  };
+}
+
+export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo, focusNotification, onNotificationFocused, onChat, onFamily, onProfileOpen, onDirects, onReports }) {
   const { materias, carregandoMaterias } = useMaterias();
   const materiasPorChave = useMemo(() => Object.fromEntries(materias.map((item) => [item.key, item.nome])), [materias]);
   
   const [feedPosts, setFeedPosts] = useState([]);
+  const [atividadesVinculo, setAtividadesVinculo] = useState([]);
+  const [postNotificado, setPostNotificado] = useState(null);
   const [erroAtividade, setErroAtividade] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [perfis, setPerfis] = useState({});
@@ -73,6 +136,83 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
   const isProfessor = perfilAtivo === "professor";
 
   useEffect(() => {
+    if (!user?.uid) {
+      setAtividadesVinculo([]);
+      return undefined;
+    }
+
+    return onSnapshot(
+      doc(db, "users", user.uid),
+      (snapshot) => {
+        const dadosUsuario = snapshot.exists() ? snapshot.data() : {};
+        setFavoritos(dadosUsuario.favoritos || []);
+        setAtividadesVinculo((dadosUsuario.feedActivities || [])
+          .filter((atividade) => atividade?.type === "affiliation_approved" && atividade.id)
+          .map((atividade) => mapearAtividadeVinculo(atividade, user)));
+      },
+      (error) => {
+        console.error("Erro ao carregar perfil do Feed:", error);
+      }
+    );
+  }, [user?.uid, user?.nome, user?.displayName]);
+
+  useEffect(() => {
+    if (!focusNotification?.id || !focusNotification.type?.startsWith("affiliation_")) return;
+    const sourceId = focusNotification.sourceId || focusNotification.id;
+    const atividade = atividadesVinculo.find((item) => item.sourceId === sourceId)
+      || mapearAtividadeVinculo({
+        id: sourceId,
+        type: focusNotification.type,
+        createdAt: focusNotification.createdAt?.toDate?.()?.toISOString?.() || new Date().toISOString(),
+        actorName: focusNotification.actorName,
+        message: focusNotification.message,
+      }, user);
+
+    setPostNotificado(atividade);
+    setFiltroPeriodo("mes");
+    if (atividade.dataHoraObj.getTime()) {
+      setMesFiltro(new Date(atividade.dataHoraObj.getFullYear(), atividade.dataHoraObj.getMonth(), 1));
+    }
+    setFiltroTipoFeed("tudo");
+    setFiltroFavoritos(false);
+    setFiltroUnidade([]);
+    setBusca("");
+  }, [focusNotification?.id, focusNotification?.sourceId, focusNotification?.type, atividadesVinculo, user?.uid, user?.nome, user?.displayName]);
+
+  useEffect(() => {
+    const checkId = focusNotification?.checkId;
+    if (!checkId) return undefined;
+    let ativo = true;
+    setPostNotificado(null);
+
+    getDoc(doc(db, "checks", checkId)).then((snapshot) => {
+      if (!ativo) return;
+      if (!snapshot.exists()) throw new Error("A atividade não existe mais.");
+      const post = mapearPostCheck(snapshot, user, {}, materiasPorChave);
+      setPostNotificado(post);
+      setFiltroPeriodo("mes");
+      const data = post.dataRealString
+        ? new Date(`${post.dataRealString}T12:00:00`)
+        : post.dataHoraObj;
+      if (!Number.isNaN(data.getTime()) && data.getTime()) {
+        setMesFiltro(new Date(data.getFullYear(), data.getMonth(), 1));
+      }
+      setFiltroTipoFeed("tudo");
+      setFiltroFavoritos(false);
+      setFiltroUnidade([]);
+      setBusca("");
+    }).catch((error) => {
+      if (!ativo) return;
+      console.error("Erro ao localizar a atividade da notificação:", error);
+      setErroAtividade("Não foi possível abrir a atividade desta notificação.");
+    });
+
+    return () => {
+      ativo = false;
+    };
+  }, [focusNotification?.checkId, focusNotification?.id, materiasPorChave, user?.uid, user?.nome, user?.displayName]);
+
+  useEffect(() => {
     function handleClickOutside(event) {
       if (filterRef.current && !filterRef.current.contains(event.target)) {
         setIsFilterOpen(false);
@@ -81,15 +221,6 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
-
-  useEffect(() => {
-    if (!user?.uid) return;
-    let cancelado = false;
-    getDoc(doc(db, "users", user.uid)).then((snapshot) => {
-      if (!cancelado) setFavoritos(snapshot.exists() ? snapshot.data().favoritos || [] : []);
-    }).catch((error) => console.error("Erro ao carregar favoritos:", error));
-    return () => { cancelado = true; };
-  }, [user?.uid]);
 
   const alternarFavorito = async (uid) => {
     if (!uid || !user?.uid || uid === user.uid) return;
@@ -315,40 +446,31 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
         const perfisPagina = {};
         if (isProfessor) perfisPagina[user.uid] = { ...user, id: user.uid };
         else if (uids.length) {
-          const gruposUids = agruparUnidades(uids);
-          const perfisSnaps = await Promise.all(gruposUids.map((grupo) =>
-            getDocs(query(collection(db, "users"), where(documentId(), "in", grupo)))
-          ));
-          perfisSnaps.forEach((perfisSnap) => perfisSnap.forEach((perfilDoc) => {
-            const perfil = { id: perfilDoc.id, ...perfilDoc.data() };
-            perfisPagina[perfilDoc.id] = perfil;
-            if (perfil.uid) perfisPagina[perfil.uid] = perfil;
-          }));
+          try {
+            const gruposUids = agruparUnidades(uids);
+            const perfisSnaps = await Promise.all(gruposUids.map((grupo) =>
+              getDocs(query(collection(db, "users"), where(documentId(), "in", grupo)))
+            ));
+            perfisSnaps.forEach((perfisSnap) => perfisSnap.forEach((perfilDoc) => {
+              const perfil = { id: perfilDoc.id, ...perfilDoc.data() };
+              perfisPagina[perfilDoc.id] = perfil;
+              if (perfil.uid) perfisPagina[perfil.uid] = perfil;
+            }));
+          } catch (error) {
+            console.warn("Não foi possível carregar alguns perfis do Feed:", error);
+          }
         }
         if (!ativo) return;
         setPerfis((atuais) => ({ ...atuais, ...perfisPagina }));
 
-        const posts = [];
-        docsValidos.forEach((documento) => {
-          const data = documento.data();
-          if (isProfessor && data.professorUid !== user.uid) return;
-          const unidade = data.unidade || "Sem unidade";
-          if ((isDirecao || isRegional) && !unidadesPermitidasNormalizadas.includes(normalizarTexto(unidade))) return;
-          const dataHora = data.criadoEm?.toDate ? data.criadoEm.toDate() : data.dataHora ? new Date(data.dataHora) : data.dataReal ? new Date(`${data.dataReal}T12:00:00`) : new Date(0);
-          const dataHoraValida = !Number.isNaN(dataHora.getTime());
-          const nomeDisc = materiasPorChave[data.disciplina] || data.disciplina || "Disciplina";
-          const professorUid = data.professorUid || data.uid || "";
-          const perfil = perfisPagina[professorUid] || (isProfessor ? user : null);
-          const nomeProf = perfil?.nome || data.professorEmail?.split("@")[0] || "Professor";
-          posts.push({
-            id: documento.id, tipo: data.tipo || "aula", professor: nomeProf, professorUid, disciplina: nomeDisc, turma: data.serie || "",
-            unidade, diaSemana: capitalizarDia(data.diaNome), dataReferencia: formatarDataReal(data.dataReal),
-            status: data.status || "", justificativa: data.justificativa || "", decisaoJustificativa: data.decisaoJustificativa || "pendente", observacao: data.observacao || "",
-            curtidoPor: Array.isArray(data.curtidoPor) ? data.curtidoPor : [],
-            dataHoraObj: dataHoraValida ? dataHora : new Date(0), dataRealString: data.dataReal || "",
-            dataHoraFormatada: dataHoraValida ? dataHora.toLocaleDateString("pt-BR") : "",
-          });
-        });
+        const posts = docsValidos
+          .filter((documento) => {
+            const data = documento.data();
+            const unidade = data.unidade || "Sem unidade";
+            return (!isProfessor || data.professorUid === user.uid)
+              && (!(isDirecao || isRegional) || unidadesPermitidasNormalizadas.includes(normalizarTexto(unidade)));
+          })
+          .map((documento) => mapearPostCheck(documento, user, perfisPagina, materiasPorChave));
         setFeedPosts((atuais) => {
           const unidos = new Map(atuais.map((post) => [post.id, post]));
           posts.forEach((post) => unidos.set(post.id, post));
@@ -377,14 +499,23 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
     };
   }, [user, perfilAtivo, unidadeFoco, isAdminOrNucleo, isDirecao, isProfessor, isRegional, unidadesPermitidas, unidadesPermitidasNormalizadas, materiasPorChave, carregandoMaterias, filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom]);
 
+  const postsDisponiveis = useMemo(() => {
+    const unicos = new Map();
+    [...feedPosts, ...atividadesVinculo, ...(postNotificado ? [postNotificado] : [])]
+      .forEach((post) => unicos.set(post.id, post));
+    return [...unicos.values()].sort((a, b) =>
+      (b.dataHoraObj?.getTime() || 0) - (a.dataHoraObj?.getTime() || 0)
+    );
+  }, [feedPosts, atividadesVinculo, postNotificado]);
+
   const postsFiltrados = useMemo(() => {
     const base = mesFiltro instanceof Date ? mesFiltro : obterDataAtual();
     const inicioMesFiltro = new Date(base.getFullYear(), base.getMonth(), 1);
     const fimMesFiltro = new Date(base.getFullYear(), base.getMonth() + 1, 0);
-    const inicioMesString = inicioMesFiltro.toISOString().split("T")[0];
-    const fimMesString = fimMesFiltro.toISOString().split("T")[0];
+    const inicioMesString = dataLocalString(inicioMesFiltro);
+    const fimMesString = dataLocalString(fimMesFiltro);
 
-    return feedPosts.filter((post) => {
+    return postsDisponiveis.filter((post) => {
       if (filtroFavoritos && !favoritos.includes(post.professorUid)) return false;
       if (filtroTipoFeed === "aula" && post.tipo !== "aula") return false;
       if (filtroTipoFeed === "justificativa" && post.tipo !== "justificativa") return false;
@@ -409,9 +540,24 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
       }
       return true;
     });
-  }, [feedPosts, filtroTipoFeed, filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom, busca, filtroUnidade, filtroRegional, filtroFavoritos, favoritos]);
+  }, [postsDisponiveis, filtroTipoFeed, filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom, busca, filtroUnidade, filtroRegional, filtroFavoritos, favoritos]);
 
   const postsPaginados = postsFiltrados;
+
+  useEffect(() => {
+    if (!focusNotification) return undefined;
+    const postId = focusNotification.checkId
+      || (focusNotification.type?.startsWith("affiliation_") ? `affiliation-${focusNotification.sourceId || focusNotification.id}` : "");
+    if (!postId || !postsPaginados.some((post) => post.id === postId)) return undefined;
+
+    const frame = requestAnimationFrame(() => {
+      const elemento = document.getElementById(`feed-post-${postId}`);
+      if (!elemento) return;
+      elemento.scrollIntoView({ behavior: "smooth", block: "center" });
+      onNotificationFocused?.();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusNotification, postsPaginados, onNotificationFocused]);
 
   useEffect(() => {
     const elemento = sentinelaRef.current;

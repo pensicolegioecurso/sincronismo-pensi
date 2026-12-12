@@ -114,6 +114,17 @@ export async function revisarSolicitacaoVinculo(solicitacaoId, reviewerUid, apro
         .join(" | ");
       dadosAtualizados.series = series.join(",");
     }
+    const atividadesFeed = Array.isArray(professor.feedActivities) ? professor.feedActivities : [];
+    dadosAtualizados.feedActivities = [
+      ...atividadesFeed.filter((atividade) => atividade?.id !== solicitacaoId),
+      {
+        id: solicitacaoId,
+        type: "affiliation_approved",
+        actorName: reviewerName,
+        message: "Sua solicitação de vínculo foi aprovada.",
+        createdAt: new Date().toISOString(),
+      },
+    ].slice(-100);
 
     transaction.update(professorRef, dadosAtualizados);
     transaction.update(solicitacaoRef, {

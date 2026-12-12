@@ -8,6 +8,7 @@ import { useSegmentos } from "../../../hooks/useSegmentos";
 import { useUnidades } from "../../../hooks/useUnidades";
 import { useBottomSheet } from "../../../hooks/useBottomSheet";
 import { permitirAcaoLocal } from "../../../utils/actionRateLimit";
+import BottomSheetHandle from "../BottomSheetHandle";
 
 const SERIES = ["1º ano", "2º ano", "3º ano", "4º ano", "5º ano", "6º ano", "7º ano", "8º ano", "9º ano", "1ª Série", "2ª Série", "3ª Série"];
 const normalizar = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -75,10 +76,11 @@ export default function SyncModal({ onClose, unidades = [], inline = false, embe
   }
 
   return <div className={`${inline ? "w-full bg-white" : "bottom-sheet-backdrop fixed inset-0 z-[100] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm"} ${closing ? "is-closing" : ""}`} onClick={(event) => { if (!inline && event.target === event.currentTarget) close(); }}>
-    <div className={`${inline ? embedded ? "w-full" : "mx-auto w-full max-w-[1100px]" : "bottom-sheet-panel max-h-[94dvh] w-full max-w-3xl overflow-hidden rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)]"} ${closing ? "is-closing" : ""}`} onClick={(event) => event.stopPropagation()}>
+    <div className={`${inline ? embedded ? "w-full" : "mx-auto w-full max-w-[1100px]" : "bottom-sheet-panel max-h-[94dvh] w-full max-w-xl overflow-hidden rounded-t-[28px] border border-gray-100 bg-white font-sans shadow-[0_-12px_40px_rgba(0,0,0,0.12)]"} ${closing ? "is-closing" : ""}`} onClick={(event) => event.stopPropagation()}>
+      {!inline && <BottomSheetHandle onClose={close} />}
       {!embedded && (
         <header className="flex items-center gap-3 px-5 pb-4 pt-5 sm:px-7">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-pensi-yellow"><BookOpen size={21} /></div>
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gray-100 text-gray-800"><BookOpen size={21} /></div>
           <div className="min-w-0 flex-1"><h2 className="text-lg font-black">Novo sincronismo</h2><p className="text-xs text-gray-500">Cadastre uma ementa e escolha onde ela ficará disponível.</p></div>
           <button type="button" onClick={close} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100" aria-label="Fechar">Fechar</button>
         </header>

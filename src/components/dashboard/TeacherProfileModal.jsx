@@ -10,6 +10,7 @@ import { obterDataAtual, obterLimiteDePendencias } from "../../config/dataAtual"
 import { Loader2 } from "lucide-react";
 import { useBottomSheet } from "../../hooks/useBottomSheet";
 import { agruparUnidades, extrairUnidades, unidadeDentroDoEscopo } from "../../utils/unidades";
+import BottomSheetHandle from "./BottomSheetHandle";
 
 import ProfileHeader from "./profile/ProfileHeader";
 import ProfileTabs from "./profile/ProfileTabs";
@@ -284,8 +285,9 @@ return createPortal(
       aria-modal="true"
       aria-label={`Perfil de ${user?.nome || "Professor"}`}
       onClick={(event) => event.stopPropagation()}
-      className={`bottom-sheet-panel flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`}
+      className={`bottom-sheet-panel flex max-h-[94dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white font-sans shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`}
     >
+      <BottomSheetHandle onClose={close} />
       <ProfileHeader user={user} onClose={close} onDirectMessage={onDirectMessage} onAddShortcut={onAddShortcut} />
 
       <div className="border-b border-gray-100 bg-white p-4">

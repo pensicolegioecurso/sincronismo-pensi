@@ -1,10 +1,11 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { X, Search, Filter, ChevronDown } from "lucide-react";
+import { Clock3, X, Search, Filter, ChevronDown } from "lucide-react";
 import { collection, deleteDoc, doc, documentId, getDoc, getDocs, limit, onSnapshot, orderBy, query, startAfter, updateDoc, where } from "firebase/firestore";
 
 import { auth, db } from "../../services/firebase";
 import { getCachedData, saveCachedData } from "../../services/cache/cacheService";
+import { subscribeCachedQuery } from "../../services/cache/cacheSync";
 import { useTurmas } from "../../hooks/useTurmas";
 import { useUnidades } from "../../hooks/useUnidades";
 import { useCalendario } from "../../hooks/useCalendario";
@@ -23,6 +24,7 @@ import { useChatModal } from "../../features/chat/hooks/useChatModal";
 import { informarUsuario } from "../ConfirmSheetProvider";
 import { useBottomSheet } from "../../hooks/useBottomSheet";
 import { useAuth } from "../../hooks/useAuth";
+import BottomSheetHandle from "./BottomSheetHandle";
 
 const USUARIOS_POR_PAGINA = 20;
 
@@ -435,7 +437,7 @@ export default function AdminUsers({
   };
 
   useEffect(() => {
-    if (!lembreteAberto || !currentUser?.uid) return undefined;
+    if (!isAdminOrNucleo || !lembreteAberto || !currentUser?.uid) return undefined;
     let cancelado = false;
     let recebeuSnapshot = false;
     setCarregandoPendentesEmail(true);
@@ -468,7 +470,7 @@ export default function AdminUsers({
       }
     });
     return () => { cancelado = true; stop(); };
-  }, [lembreteAberto, currentUser?.uid, perfilAtivo]);
+  }, [lembreteAberto, currentUser?.uid, perfilAtivo, isAdminOrNucleo]);
 
   useEffect(() => {
     if (!lembreteAberto || usuariosLembrete === null || checksLembrete === null || carregandoCalendarios) return;
@@ -528,16 +530,14 @@ export default function AdminUsers({
       su: "Lembrete de check de aulas pendentes",
       body: mensagemLembrete.trim(),
     });
-    const urlGmail = `https://mail.google.com/mail/?${parametros.toString()}`;
+    const urlGmail = `https://mail.google.com/mail/u/0/?${parametros.toString()}`;
     const janela = window.open(urlGmail, "_blank");
     if (!janela) {
-      setResultadoLembrete("O navegador bloqueou a nova guia; abrindo o Gmail nesta aba.");
-      window.location.assign(urlGmail);
+      setResultadoLembrete("O navegador bloqueou a nova guia do Gmail. Permita pop-ups para abrir o rascunho.");
+      return;
     }
-    else {
-      janela.opener = null;
-      setResultadoLembrete(`Rascunho aberto no Gmail para ${destinatarios.length} professor(es).${semEmail ? ` ${semEmail} selecionado(s) sem e-mail cadastrado foram ignorados.` : ""} Revise e clique em Enviar no Gmail.`);
-    }
+    janela.opener = null;
+    setResultadoLembrete(`Rascunho aberto no Gmail para ${destinatarios.length} professor(es).${semEmail ? ` ${semEmail} selecionado(s) sem e-mail cadastrado foram ignorados.` : ""} Revise e clique em Enviar no Gmail.`);
   }
   
   const unidadesUnicas = useMemo(() => {
@@ -704,11 +704,12 @@ export default function AdminUsers({
         )}
 
         {/* Modal de Lembrete */}
-        {lembreteAberto && typeof document !== "undefined" && createPortal(
+        {lembreteAberto && isAdminOrNucleo && typeof document !== "undefined" && createPortal(
           <div className={`bottom-sheet-backdrop fixed inset-0 z-[2147483000] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${lembreteFechando ? "is-closing" : ""}`} onMouseDown={(event) => { if (event.target === event.currentTarget) fecharLembrete(); }}>
-            <section role="dialog" aria-modal="true" aria-labelledby="lembrete-check-title" className={`bottom-sheet-panel flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${lembreteFechando ? "is-closing" : ""}`}>
+            <section role="dialog" aria-modal="true" aria-labelledby="lembrete-check-title" className={`bottom-sheet-panel flex max-h-[94dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white font-sans shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${lembreteFechando ? "is-closing" : ""}`}>
+              <BottomSheetHandle onClose={fecharLembrete} />
               <header className="flex items-start justify-between gap-4 border-b border-gray-100 px-5 py-4 sm:px-7">
-                <div><p className="text-xs font-semibold uppercase tracking-wider text-gray-400">Lembretes</p><h2 id="lembrete-check-title" className="mt-1 text-xl font-semibold tracking-tight text-gray-950">Preparar lembrete de check</h2><p className="mt-1 text-sm text-gray-500">Escolha quem tem pendências e revise a mensagem antes de abrir o Gmail.</p></div>
+                <div className="flex items-start gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-800"><Clock3 size={19} /></span><div><p className="text-xs font-semibold uppercase tracking-wider text-gray-400">Lembretes</p><h2 id="lembrete-check-title" className="mt-1 text-xl font-semibold tracking-tight text-gray-950">Preparar lembrete de check</h2><p className="mt-1 text-sm text-gray-500">Escolha quem tem pendências e revise a mensagem antes de abrir o Gmail.</p></div></div>
                 <button type="button" onClick={fecharLembrete} aria-label="Fechar" className="rounded-xl p-2 text-gray-500 transition hover:bg-gray-100"><X size={19}/></button>
               </header>
               <div className="space-y-4 overflow-y-auto p-5 pb-[max(24px,env(safe-area-inset-bottom))] sm:p-7">
@@ -791,7 +792,7 @@ export default function AdminUsers({
         />
       )}
 
-      {perfilProfessor && <TeacherProfileModal user={perfilProfessor} onClose={() => setPerfilProfessor(null)} />}
+      {perfilProfessor && <TeacherProfileModal user={perfilProfessor} perfilAtivo={perfilAtivo} unidadesEscopo={unidadesEscopo} onClose={() => setPerfilProfessor(null)} />}
 
       {isCadastroOpen && (
         <CadastrarUsuario

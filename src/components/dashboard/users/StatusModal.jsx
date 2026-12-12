@@ -132,7 +132,7 @@ export default function StatusModal({
       title="Acessos e permissões"
       subtitle={user.nome}
       icon={Users}
-      maxWidth="max-w-3xl"
+      maxWidth="max-w-xl"
       onClose={closeSheet}
       footer={
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -155,32 +155,37 @@ export default function StatusModal({
         </div>
       }
     >
-      <div className="space-y-5">
+      <div className="space-y-5 py-5">
         {/* Cargos */}
-        <div className="flex flex-wrap gap-1.5">
-          {cargosUsuario.map((cargo) => (
-            <span
-              key={cargo}
-              className="rounded-full bg-gray-100 px-3 py-1 text-[10px] font-bold uppercase text-gray-600"
-            >
-              {cargo}
-            </span>
-          ))}
-        </div>
+        <section className="rounded-2xl border border-gray-200 bg-gray-50/70 p-4 sm:p-5">
+          <h3 className="mb-3 text-sm font-semibold text-gray-900">Cargos do usuário</h3>
+          <div className="flex flex-wrap gap-2">
+            {cargosUsuario.map((cargo) => (
+              <span
+                key={cargo}
+                className="rounded-full bg-white px-3 py-1.5 text-xs font-medium capitalize text-gray-700 ring-1 ring-gray-200"
+              >
+                {cargo}
+              </span>
+            ))}
+          </div>
+        </section>
 
         {/* Resumo */}
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {[
             { label: "Unidades", value: `${totalUnidadesAtivas}/${unidadesVisiveis.length}`, icon: Building2 },
             { label: "Turmas", value: totalTurmas, icon: GraduationCap },
             { label: "Modelo", value: turmasHerdadas ? "Herdado" : "Individual", icon: LockKeyhole },
           ].map(({ label, value, icon: Icon }) => (
-            <div key={label} className="rounded-2xl border border-gray-100 bg-gray-50/60 p-3 sm:p-4">
-              <div className="flex items-center gap-1.5 text-gray-400">
-                <Icon size={13} />
-                <span className="text-[10px] font-black uppercase">{label}</span>
+            <div key={label} className="flex min-w-0 items-center gap-3 rounded-2xl border border-gray-200 bg-white p-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-700">
+                <Icon size={17} />
+              </span>
+              <div className="min-w-0">
+                <span className="block truncate text-xs font-medium text-gray-500">{label}</span>
+                <p className="mt-0.5 truncate text-base font-semibold text-gray-900">{value}</p>
               </div>
-              <p className="mt-1 text-lg font-black text-gray-900 sm:text-xl">{value}</p>
             </div>
           ))}
         </div>
@@ -189,8 +194,8 @@ export default function StatusModal({
           <div className="flex items-start gap-3 rounded-2xl border border-sky-100 bg-sky-50 p-4">
             <LockKeyhole size={17} className="mt-0.5 shrink-0 text-sky-700" />
             <div>
-              <h3 className="text-xs font-black uppercase text-sky-900">Acesso automático às turmas</h3>
-              <p className="mt-1 text-xs leading-relaxed text-sky-900/80">
+              <h3 className="text-sm font-semibold text-sky-900">Acesso automático às turmas</h3>
+              <p className="mt-1 text-sm leading-relaxed text-sky-900/80">
                 Este usuário recebe automaticamente todas as turmas das unidades vinculadas ao seu
                 perfil. O gerenciamento individual de turmas não está disponível para este cargo.
               </p>

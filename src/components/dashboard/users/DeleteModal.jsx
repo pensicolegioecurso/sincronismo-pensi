@@ -11,7 +11,7 @@ export default function DeleteModal({ user, processando, onClose, onConfirm }) {
       title="Excluir usuário?"
       subtitle="Esta ação é permanente"
       icon={AlertCircle}
-      maxWidth="max-w-sm"
+      maxWidth="max-w-xl"
       onClose={closeSheet}
       footer={
         <div className="flex gap-2">

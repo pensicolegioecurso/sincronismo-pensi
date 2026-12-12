@@ -36,7 +36,7 @@ export default function CadastrarUsuario({ onClose, onSuccess, perfilAtivo, unid
       title="Cadastrar usuário"
       subtitle="Novo acesso ao sistema Pensi"
       icon={UserPlus}
-      maxWidth="max-w-2xl"
+      maxWidth="max-w-xl"
       onClose={closeSheet}
       inline={inline}
       embedded={embedded}

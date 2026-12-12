@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Bell, CheckCheck } from "lucide-react";
-import { collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp, updateDoc } from "firebase/firestore";
+import { Bell, CheckCheck, Trash2 } from "lucide-react";
+import { collection, doc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, updateDoc, writeBatch } from "firebase/firestore";
 import { db } from "../../services/firebase";
+import { confirmarAcao } from "../ConfirmSheetProvider";
 
 function dataNotificacao(timestamp) {
   const data = timestamp?.toDate?.() || (timestamp ? new Date(timestamp) : null);
@@ -14,6 +15,7 @@ export default function NotificationsBell({ user, open, onClose, onOpenNotificat
   const [estadoNotificacoes, setEstadoNotificacoes] = useState({ uid: null, items: [] });
   const [erro, setErro] = useState("");
   const [notificacaoEmAtualizacao, setNotificacaoEmAtualizacao] = useState("");
+  const [limpandoTodas, setLimpandoTodas] = useState(false);
   const processandoRef = useRef(false);
 
   useEffect(() => {
@@ -61,6 +63,33 @@ export default function NotificationsBell({ user, open, onClose, onOpenNotificat
     }
   };
 
+  const limparNotificacoes = async () => {
+    if (limpandoTodas) return;
+    const confirmado = await confirmarAcao({
+      title: "Limpar notificações?",
+      message: "Todas as notificações serão removidas. Esta ação não pode ser desfeita.",
+      danger: true,
+      confirmLabel: "Limpar todas",
+    });
+    if (!confirmado) return;
+
+    setLimpandoTodas(true);
+    setErro("");
+    try {
+      const snapshot = await getDocs(collection(db, "users", user.uid, "notifications"));
+      for (let inicio = 0; inicio < snapshot.docs.length; inicio += 450) {
+        const batch = writeBatch(db);
+        snapshot.docs.slice(inicio, inicio + 450).forEach((item) => batch.delete(item.ref));
+        await batch.commit();
+      }
+    } catch (error) {
+      console.error("Erro ao limpar notificações:", error);
+      setErro("Não foi possível limpar todas as notificações.");
+    } finally {
+      setLimpandoTodas(false);
+    }
+  };
+
   if (!user?.uid || !open) return null;
 
   return (
@@ -70,6 +99,17 @@ export default function NotificationsBell({ user, open, onClose, onOpenNotificat
           <h2 className="text-2xl font-bold tracking-tight text-gray-900">Notificações</h2>
           <p className="mt-1 text-sm text-gray-500">{naoLidas} não lidas</p>
         </div>
+        {notificacoes.length > 0 && (
+          <button
+            type="button"
+            onClick={limparNotificacoes}
+            disabled={limpandoTodas || Boolean(notificacaoEmAtualizacao)}
+            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Trash2 size={15} />
+            {limpandoTodas ? "Limpando..." : "Limpar todas"}
+          </button>
+        )}
       </header>
       {erro && <p role="alert" className="shrink-0 px-5 py-3 text-xs font-semibold text-rose-700">{erro}</p>}
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -80,7 +120,7 @@ export default function NotificationsBell({ user, open, onClose, onOpenNotificat
             type="button"
             key={item.id}
             onClick={() => abrirNotificacao(item)}
-            disabled={Boolean(notificacaoEmAtualizacao)}
+            disabled={Boolean(notificacaoEmAtualizacao) || limpandoTodas}
             className={`flex w-full items-start gap-3 border-b border-gray-50 px-5 py-4 text-left transition hover:bg-gray-50 disabled:opacity-60 ${item.readAt ? "" : "bg-amber-50/60"}`}
           >
             <span className={`mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${item.readAt ? "bg-gray-100 text-gray-500" : "bg-pensi-yellow text-gray-900"}`}>

@@ -14,6 +14,7 @@ import { clearAllCache, clearUserCache, getCacheSummary } from "../services/cach
 import TurnstileChallenge from "./auth/TurnstileChallenge";
 import { validarTurnstile } from "../services/turnstile";
 import TeacherAffiliationRequestModal from "./dashboard/TeacherAffiliationRequestModal";
+import BottomSheetHandle from "./dashboard/BottomSheetHandle";
 
 export default function ProfileModal({ open, onClose, inline = false }) {
   const { closing, close: closeSheet } = useBottomSheet(onClose, 280, open && !inline);
@@ -223,9 +224,10 @@ export default function ProfileModal({ open, onClose, inline = false }) {
         role={inline ? "region" : "dialog"}
         aria-modal={inline ? undefined : "true"}
         aria-label={`Perfil de ${user.nome || user.email || "usuário"}`}
-        className={inline ? "h-[740px] w-full overflow-y-auto p-5" : `bottom-sheet-panel flex max-h-[94dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`}
+        className={inline ? "h-[740px] w-full overflow-y-auto p-5" : `bottom-sheet-panel flex max-h-[94dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white font-sans shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`}
         onClick={(event) => { if (!inline) event.stopPropagation(); }}
       >
+        {!inline && <BottomSheetHandle onClose={close} />}
         <header className={inline ? "mb-8 border-b border-gray-200 pb-6" : "flex shrink-0 items-center gap-4 border-b border-gray-100 px-5 py-5 sm:px-8"}>
           {inline ? (
             <>

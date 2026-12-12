@@ -29,6 +29,7 @@ import { normalizarCPF, validarCPF, vincularCPFNoServidor } from "../../services
 import { stopCachedSubscriptions } from "../../services/cache/cacheSync";
 import { invalidarCachePorPrefixo, limparFeedVencido } from "../../services/cache/cacheService";
 import { validarTurnstile } from "../../services/turnstile";
+import { LEGAL_VERSION } from "../../components/privacy/legalVersion";
 
 export const AuthContext = createContext(null);
 const MAX_TENTATIVAS_LOGIN = 3;
@@ -172,8 +173,12 @@ export function AuthProvider({ children }) {
     series,
     turmas,
     tokenTurnstile,
+    termosAceitos,
   }) => {
     try {
+      if (!termosAceitos) {
+        return { ok: false, message: "É necessário aceitar os Termos de Uso e a Política de Privacidade." };
+      }
       await validarTurnstile(tokenTurnstile);
       const cred = await createUserWithEmailAndPassword(auth, email, senha);
       const firebaseUser = cred.user;
@@ -195,6 +200,8 @@ export function AuthProvider({ children }) {
         cpfVinculado: false,
         perfilIncompleto: false,
         primeiroAcessoConcluido: true,
+        termosAceitosEm: serverTimestamp(),
+        versaoTermosAceitos: LEGAL_VERSION,
         criadoEm: serverTimestamp(),
       };
 
@@ -204,6 +211,7 @@ export function AuthProvider({ children }) {
         ...userData,
         uid: firebaseUser.uid,
         email,
+        versaoTermosAceitos: LEGAL_VERSION,
       });
 
       return { ok: true, user: firebaseUser, uid: firebaseUser.uid };
@@ -247,6 +255,10 @@ export function AuthProvider({ children }) {
         origem: "cadastro-proprio",
         perfilIncompleto: false,
         primeiroAcessoConcluido: true,
+        ...(dados.termosAceitos ? {
+          termosAceitosEm: serverTimestamp(),
+          versaoTermosAceitos: LEGAL_VERSION,
+        } : {}),
         ...(!existenteSnap.exists() ? { cpfVinculado: false } : {}),
       };
 
@@ -265,6 +277,26 @@ export function AuthProvider({ children }) {
         ok: false,
         message: "Não foi possível salvar os dados.",
       };
+    }
+  }, []);
+
+  const aceitarTermos = useCallback(async () => {
+    const firebaseUser = auth.currentUser;
+    if (!firebaseUser) return { ok: false, message: "Faça login novamente para registrar sua aceitação." };
+    try {
+      await updateDoc(doc(db, "users", firebaseUser.uid), {
+        termosAceitosEm: serverTimestamp(),
+        versaoTermosAceitos: LEGAL_VERSION,
+      });
+      setUser((prev) => prev ? {
+        ...prev,
+        termosAceitosEm: new Date().toISOString(),
+        versaoTermosAceitos: LEGAL_VERSION,
+      } : prev);
+      return { ok: true };
+    } catch (error) {
+      console.error("Erro ao registrar aceitação dos termos:", error);
+      return { ok: false, message: "Não foi possível registrar sua aceitação. Tente novamente." };
     }
   }, []);
 
@@ -516,6 +548,7 @@ export function AuthProvider({ children }) {
     logout,
     redefine,
     concluirPrimeiroAcesso,
+    aceitarTermos,
     primeiroAcessoPendente,
     cpfPendente,
     isAuthenticated: !!user,

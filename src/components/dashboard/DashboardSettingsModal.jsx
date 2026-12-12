@@ -1,146 +1,86 @@
-import { useEffect, useState } from "react";
-import { collection, doc, getDocs, updateDoc } from "firebase/firestore";
-import { Check, Settings, Search, UserRound, CalendarDays, Video, CalendarX, CreditCard, Layers3, Palette, Bell, Gift, Download, Sparkles, Building2, GraduationCap } from "lucide-react";
+import { useState } from "react";
+import { collection, doc, getDoc, getDocs, query, updateDoc, where } from "firebase/firestore";
+import { Check, ChevronRight, Download, LayoutGrid, PanelLeft, UserRound } from "lucide-react";
 import { db } from "../../services/firebase";
-import { DISCIPLINAS_POR_ANO } from "../../utils/disciplinas";
-import { chaveTurma, parseTurmasPorUnidade, segmentoAbrangeTurma } from "../../utils/turmas";
+import BottomSheetShell from "./BottomSheetShell";
 
-function obterDisciplinas(perfil) {
-  const disciplinas = Array.isArray(perfil?.disciplinas)
-    ? perfil.disciplinas
-    : String(perfil?.disciplinas || "").split(",");
-
-  return disciplinas.map((valor) => {
-    const key = String(valor || "").trim();
-    if (!key) return null;
-    for (const [ano, catalogo] of Object.entries(DISCIPLINAS_POR_ANO)) {
-      if (catalogo[key]) return { key, ano, nome: catalogo[key].nome };
-    }
-    return null;
-  }).filter(Boolean);
+function normalizarDados(value) {
+  if (value?.toDate instanceof Function) return value.toDate().toISOString();
+  if (value instanceof Date) return value.toISOString();
+  if (Array.isArray(value)) return value.map(normalizarDados);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, normalizarDados(item)]));
+  }
+  return value;
 }
 
-function normalizarBusca(valor) {
-  return String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLocaleLowerCase("pt-BR");
+function documentosComoDados(snapshot) {
+  return snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
 }
 
-function criarAtalhosDePerfil(perfil, sincronismos) {
-  if (!perfil?.id) return [];
-  const disciplinas = obterDisciplinas(perfil);
-  if (!disciplinas.length) return [];
-  const turmasPorUnidade = parseTurmasPorUnidade(perfil.turmas || "");
-  const unidadesInativas = new Set(perfil.unidadesInativas || []);
-  const turmasInativas = new Set(perfil.turmasInativas || []);
-  const atalhos = [];
-  Object.entries(turmasPorUnidade).forEach(([unidade, turmas]) => {
-    if (unidadesInativas.has(unidade)) return;
-    const unidadeNormalizada = normalizarBusca(unidade);
-    const turmasAtivas = turmas.filter((turma) => !turmasInativas.has(chaveTurma(unidade, turma)));
-    sincronismos.filter((sync) => {
-      if (sync.ativo === false || !disciplinas.some((item) => item.key === sync.materia)) return false;
-      const permitida = sync.todasUnidades !== false || (sync.unidades || []).some((item) => normalizarBusca(item) === unidadeNormalizada);
-      const excluida = (sync.unidadesExcluidas || []).some((item) => normalizarBusca(item) === unidadeNormalizada);
-      return permitida && !excluida;
-    }).forEach((sync) => {
-      const materia = disciplinas.find((item) => item.key === sync.materia);
-      const nomeMateria = sync.materiaNome || materia.nome;
-      const ano = String(sync.ano || materia.ano);
-      const nomeSync = sync.nome || `${nomeMateria} · ${ano}`;
-      const base = { key: sync.materia, ano, unidade, professorId: perfil.id, professorNome: perfil.nome || "Professor", materiaNome: nomeMateria, sincronismoId: sync.id, sincronismoNome: nomeSync };
-      atalhos.push(
-        { ...base, id: `${perfil.id}:unidade:${unidade}:${sync.id}`, tipo: "unidade", label: `${unidade} · ${nomeMateria} · ${ano}`, menuLabel: `${perfil.nome || "Professor"} · ${unidade} · ${nomeMateria} · ${ano}`, subtitulo: nomeSync, turma: "" },
-        { ...base, id: `${perfil.id}:materia:${unidade}:${sync.id}`, tipo: "materia", label: `${nomeMateria} · ${ano}`, menuLabel: `${perfil.nome || "Professor"} · ${nomeMateria} · ${ano} · ${unidade}`, subtitulo: `${unidade} · ${nomeSync}`, turma: "" },
-        { ...base, id: `${perfil.id}:sincronismo:${unidade}:${sync.id}`, tipo: "sincronismo", label: nomeSync, menuLabel: `${perfil.nome || "Professor"} · ${nomeSync} · ${unidade}`, subtitulo: `${unidade} · ${nomeMateria} · ${ano}`, turma: "" }
-      );
-      const segmentos = Array.isArray(sync.segmentos) ? sync.segmentos : [];
-      turmasAtivas.forEach((turma) => {
-        if (!segmentos.some((segmento) => segmentoAbrangeTurma(segmento, turma))) return;
-        const turmaId = `${unidade}:${turma}:${sync.id}`;
-        atalhos.push(
-          { ...base, id: `${perfil.id}:turma:${turmaId}`, tipo: "turma", label: turma, menuLabel: `${perfil.nome || "Professor"} · ${turma} · ${unidade}`, subtitulo: `${nomeMateria} · ${ano} · ${nomeSync}`, turma },
-          { ...base, id: `${perfil.id}:sincronismo:${turmaId}`, tipo: "sincronismo", label: nomeSync, menuLabel: `${perfil.nome || "Professor"} · ${nomeSync} · ${turma}`, subtitulo: `${turma} · ${unidade} · ${nomeMateria} · ${ano}`, turma }
-        );
-      });
-    });
-  });
-  return atalhos;
+function OpcaoConfiguracao({ icon: Icon, title, description, onClick, trailing }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="group flex min-h-[88px] w-full items-center gap-4 border-b border-gray-200 py-5 text-left transition hover:border-gray-400"
+    >
+      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#e7e8eb] text-gray-800">
+        <Icon size={21} strokeWidth={2} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-base font-semibold text-gray-950">{title}</span>
+        <span className="mt-1 block text-sm leading-relaxed text-gray-500">{description}</span>
+      </span>
+      {trailing || <ChevronRight size={20} className="shrink-0 text-gray-400 transition group-hover:translate-x-0.5 group-hover:text-gray-800" />}
+    </button>
+  );
 }
 
-function AtalhoCheckbox({ atalho, selecionado, onChange }) {
-  return <label className={`flex cursor-pointer items-start gap-3 border-b border-gray-100 px-2 py-3 transition-colors hover:bg-gray-50 ${selecionado ? "bg-gray-50" : ""}`}>
-    <input type="checkbox" checked={selecionado} onChange={onChange} className="mt-1 h-4 w-4 shrink-0 accent-black" />
-    <span className="min-w-0 flex-1"><span className="block text-sm font-medium text-gray-900">{atalho.label}</span>{atalho.subtitulo && <span className="mt-0.5 block text-xs text-gray-500">{atalho.subtitulo}</span>}</span>
-    <span className="shrink-0 pt-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-400">{atalho.tipo}</span>
-  </label>;
-}
-export default function DashboardSettingsModal({ user, navItems, roleKey = "professor", multipleRoles = false, onClose, onSave }) {
+export default function DashboardSettingsModal({
+  user,
+  navItems = [],
+  roleKey = "professor",
+  multipleRoles = false,
+  onClose,
+  onSave,
+  onOpenProfile,
+}) {
   const preferenciasDoPerfil = user?.navbarItensPorCargo?.[roleKey];
   const preferenciasLegadas = multipleRoles ? null : user?.navbarItens;
-  const [itensNav, setItensNav] = useState(preferenciasDoPerfil || preferenciasLegadas || navItems.map((item) => item.key));
+  const itensSalvosInicial = preferenciasDoPerfil || preferenciasLegadas || navItems.map((item) => item.key);
+  const [itensNavSalvos, setItensNavSalvos] = useState(itensSalvosInicial);
+  const [itensNav, setItensNav] = useState(itensSalvosInicial);
+  const [atalhosSalvos, setAtalhosSalvos] = useState(user?.atalhosInicio || []);
   const [atalhos, setAtalhos] = useState(user?.atalhosInicio || []);
-  const [atalhosPessoa, setAtalhosPessoa] = useState(user?.atalhosPessoa || []);
-  const [atalhosEntidade, setAtalhosEntidade] = useState(user?.atalhosEntidade || []);
+  const [atalhosPessoa] = useState(user?.atalhosPessoa || []);
+  const [atalhosEntidade] = useState(user?.atalhosEntidade || []);
+  const [folhaAtiva, setFolhaAtiva] = useState("");
   const [saving, setSaving] = useState(false);
   const [erro, setErro] = useState("");
-  const [busca, setBusca] = useState("");
+  const [exportandoDados, setExportandoDados] = useState(false);
+  const [erroExportacao, setErroExportacao] = useState("");
+  const [exportacaoConcluida, setExportacaoConcluida] = useState(false);
   const cargos = [...(user?.cargos || []), user?.cargo].filter(Boolean).map((cargo) => String(cargo).toLowerCase());
   const isManager = cargos.some((cargo) => ["admin", "administrador", "nucleo", "regional", "diretor", "direcao", "coordenador"].includes(cargo));
-  const [sincronismos, setSincronismos] = useState([]);
-  const [carregandoSincronismos, setCarregandoSincronismos] = useState(true);
-  const [erroSincronismos, setErroSincronismos] = useState("");
-  useEffect(() => {
-    let ativo = true;
-    getDocs(collection(db, "sincronismos")).then((snapshot) => {
-      if (ativo) setSincronismos(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
-    }).catch((error) => {
-      console.error("Erro ao carregar sincronismos para os atalhos:", error);
-      if (ativo) setErroSincronismos("Não foi possível carregar os sincronismos disponíveis.");
-    }).finally(() => { if (ativo) setCarregandoSincronismos(false); });
-    return () => { ativo = false; };
-  }, []);
-  const perfisParaAtalhos = roleKey === "professor"
-    ? [{ ...user, id: user?.uid }]
-    : ["admin", "administrador", "nucleo", "regional", "diretor", "direcao", "coordenador"].includes(roleKey) ? atalhosPessoa : [];
-  const opcoesGeradas = perfisParaAtalhos.flatMap((perfil) => criarAtalhosDePerfil(perfil, sincronismos));
-  const idsGerados = new Set(opcoesGeradas.map((atalho) => atalho.id));
-  const opcoesLegadas = atalhosEntidade.filter((atalho) => !idsGerados.has(atalho.id));
-  const perfisComOpcoes = perfisParaAtalhos.map((perfil) => ({ perfil, opcoes: opcoesGeradas.filter((atalho) => atalho.professorId === perfil.id) }));
-  const alternar = (list, setter, id) => setter((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
-  function alternarPerfil(pessoa) {
-    if (atalhosPessoa.some((item) => item.id === pessoa.id)) {
-      setAtalhosPessoa((items) => items.filter((item) => item.id !== pessoa.id));
-      setAtalhosEntidade((items) => items.filter((item) => item.professorId !== pessoa.id && !item.id.startsWith(`${pessoa.id}:`)));
-    } else setAtalhosPessoa((items) => [...items, pessoa]);
+
+  function fecharFolha() {
+    setItensNav(itensNavSalvos);
+    setAtalhos(atalhosSalvos);
+    setErro("");
+    setFolhaAtiva("");
   }
-  function alternarAtalhoEntidade(atalho) {
-    setAtalhosEntidade((items) => items.some((item) => item.id === atalho.id) ? items.filter((item) => item.id !== atalho.id) : [...items, atalho]);
-  }
-  const acoesInicio = [
-    { id: "feed", label: "Abrir o feed" },
-    { id: "directs", label: "Meus directs" },
-    { id: "profile", label: "Meu perfil" },
-    ...(isManager ? [{ id: "relatorio-excel", label: "Baixar relatório Excel" }, { id: "relatorio-pdf", label: "Gerar relatório PDF" }] : []),
-  ];
-  const configuracoesCards = [
-    { title: "Perfil", description: "Gerencie os detalhes do seu perfil ou exclua sua conta", icon: UserRound },
-    { title: "Geral", description: "Gerencie idioma, fuso horário e outras preferências", icon: Settings },
-    { title: "Calendários", description: "Conecte e gerencie seus calendários acadêmicos", icon: CalendarDays },
-    { title: "Conferência", description: "Configure aplicativos de videoconferência", icon: Video },
-    { title: "Ausente", description: "Defina datas de ausência e redirecione agendamentos", icon: CalendarX },
-    { title: "Faturamento", description: "Visualize e gerencie sua assinatura e faturamento", icon: CreditCard },
-    { title: "Planos", description: "Compare planos e faça upgrade da sua assinatura", icon: Layers3 },
-    { title: "Aparência", description: "Personalize o tema e a identidade visual da página", icon: Palette },
-    { title: "Notificações", description: "Gerencie como você recebe notificações", icon: Bell },
-    { title: "Indicação", description: "Ganhe benefícios indicando outras pessoas", icon: Gift },
-    { title: "Importar", description: "Traga seus dados de outras ferramentas", icon: Download },
-    { title: "Recursos", description: "Participe de funcionalidades novas e experimentais", icon: Sparkles },
-  ].filter((item) => `${item.title} ${item.description}`.toLocaleLowerCase("pt-BR").includes(busca.toLocaleLowerCase("pt-BR").trim()));
 
+  async function salvarPreferencias() {
+    if (!user?.uid) {
+      setErro("Não foi possível identificar sua conta.");
+      return;
+    }
+    if (folhaAtiva === "menu" && !itensNav.length) {
+      setErro("Mantenha pelo menos uma opção no menu lateral.");
+      return;
+    }
 
-
-  async function salvar() {
-    if (!user?.uid) return setErro("N\u00e3o foi poss\u00edvel identificar sua conta.");
-    if (!itensNav.length) return setErro("Mantenha pelo menos uma op\u00e7\u00e3o no menu lateral.");
     setSaving(true);
     setErro("");
     try {
@@ -148,123 +88,209 @@ export default function DashboardSettingsModal({ user, navItems, roleKey = "prof
         ...(user.navbarItensPorCargo || {}),
         [roleKey]: itensNav,
       };
-      await updateDoc(doc(db, "users", user.uid), { navbarItensPorCargo, atalhosInicio: atalhos, atalhosPessoa, atalhosEntidade });
-      onSave({ navbarItens: itensNav, navbarItensPorCargo, atalhosInicio: atalhos, atalhosPessoa, atalhosEntidade });
-      onClose?.();
+      await updateDoc(doc(db, "users", user.uid), {
+        navbarItensPorCargo,
+        atalhosInicio: atalhos,
+        atalhosPessoa,
+        atalhosEntidade,
+      });
+      setItensNavSalvos(itensNav);
+      setAtalhosSalvos(atalhos);
+      onSave?.({
+        navbarItens: itensNav,
+        navbarItensPorCargo,
+        atalhosInicio: atalhos,
+        atalhosPessoa,
+        atalhosEntidade,
+      });
+      setFolhaAtiva("");
     } catch (error) {
-      console.error("Erro ao salvar atalhos:", error);
-      setErro("N\u00e3o foi poss\u00edvel salvar suas configura\u00e7\u00f5es.");
+      console.error("Erro ao salvar configurações:", error);
+      setErro("Não foi possível salvar suas configurações.");
     } finally {
       setSaving(false);
     }
   }
 
-  return (
-      <section aria-label="Configurar atalhos" className="flex min-h-[740px] w-full flex-col p-5">
-        <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-2xl font-bold tracking-tight text-gray-950">Configurações</h2>
-            <p className="mt-1 text-sm text-gray-500">Personalize sua conta e o conteúdo do painel.</p>
-          </div>
-          <label className="relative w-full sm:w-[320px]">
-            <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input value={busca} onChange={(event) => setBusca(event.target.value)} placeholder="Procurar" className="w-full rounded-xl border border-gray-200 py-2.5 pl-11 pr-4 text-sm outline-none transition focus:border-gray-400" />
-          </label>
-        </header>
+  async function baixarDadosDaConta() {
+    if (!user?.uid) {
+      setErroExportacao("Não foi possível identificar sua conta.");
+      return;
+    }
+    setExportandoDados(true);
+    setErroExportacao("");
+    setExportacaoConcluida(false);
+    try {
+      const [perfilSnapshot, notificacoesSnapshot, registrosSnapshot, solicitacoesSnapshot, contatoSnapshot, conversasSnapshot] = await Promise.all([
+        getDoc(doc(db, "users", user.uid)),
+        getDocs(collection(db, "users", user.uid, "notifications")),
+        getDocs(query(collection(db, "checks"), where("professorUid", "==", user.uid))),
+        getDocs(query(collection(db, "solicitacoes_vinculo_professor"), where("professorUid", "==", user.uid))),
+        getDoc(doc(db, "direct_contacts", user.uid)),
+        getDocs(query(collection(db, "direct_chats"), where("participants", "array-contains", user.uid))),
+      ]);
+      if (!perfilSnapshot.exists()) throw new Error("Os dados do perfil não foram encontrados.");
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
-        {configuracoesCards.length > 0 && (
-          <div className="mb-8 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-            {configuracoesCards.map((item) => {
-              const Icon = item.icon;
-              return (
-                <button key={item.title} type="button" className="flex min-h-[92px] items-start gap-3 rounded-2xl p-2 text-left transition hover:bg-gray-50">
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-800"><Icon size={20} /></span>
-                  <span className="min-w-0 pt-0.5">
-                    <span className="block text-base font-semibold text-gray-950">{item.title}</span>
-                    <span className="mt-1 block text-sm leading-relaxed text-gray-500">{item.description}</span>
-                  </span>
-                </button>
-              );
-            })}
+      const conversasDiretas = await Promise.all(conversasSnapshot.docs.map(async (conversa) => {
+        const mensagensSnapshot = await getDocs(collection(db, "direct_chats", conversa.id, "messages"));
+        return {
+          id: conversa.id,
+          participantes: conversa.data().participants || [],
+          mensagens: documentosComoDados(mensagensSnapshot),
+        };
+      }));
+      const dadosPerfil = Object.fromEntries(
+        Object.entries(perfilSnapshot.data()).filter(([key]) => !["senha", "password"].includes(key.toLowerCase()))
+      );
+      const arquivo = {
+        exportadoEm: new Date().toISOString(),
+        dadosDaConta: normalizarDados({
+          perfil: {
+            ...dadosPerfil,
+            uid: perfilSnapshot.id,
+            email: user.email || dadosPerfil.email || "",
+          },
+          notificacoes: documentosComoDados(notificacoesSnapshot),
+          registrosPedagogicos: documentosComoDados(registrosSnapshot),
+          solicitacoesDeVinculo: documentosComoDados(solicitacoesSnapshot),
+          contatoDaConta: contatoSnapshot.exists() ? { id: contatoSnapshot.id, ...contatoSnapshot.data() } : null,
+          conversasDiretas,
+        }),
+      };
+      const url = URL.createObjectURL(new Blob([JSON.stringify(arquivo, null, 2)], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "meus-dados.json";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setExportacaoConcluida(true);
+    } catch (error) {
+      console.error("Erro ao exportar os dados da conta:", error);
+      setErroExportacao(error.message || "Não foi possível baixar os dados da conta.");
+    } finally {
+      setExportandoDados(false);
+    }
+  }
+
+  const itensSelecionadosNoMenu = navItems.filter((item) => itensNav.includes(item.key)).map((item) => item.title);
+  const quantidadeAtalhos = atalhos.length;
+  const acoesInicio = [
+    { id: "feed", label: "Abrir o feed" },
+    { id: "directs", label: "Meus directs" },
+    { id: "profile", label: "Meu perfil" },
+    ...(isManager ? [{ id: "relatorio-excel", label: "Baixar relatório Excel" }, { id: "relatorio-pdf", label: "Gerar relatório PDF" }] : []),
+  ];
+
+  return (
+    <section aria-label="Configurações" className="mx-auto flex min-h-[70dvh] w-full max-w-3xl flex-col px-5 py-7  ">
+      <header className="mb-6">
+        <h2 className="text-2xl font-bold tracking-tight text-[#111]">Configurações</h2>
+        <p className="mt-1 text-sm text-gray-500">Gerencie seu perfil, os menus e os dados da sua conta.</p>
+      </header>
+
+      <div className="flex-1">
+        <OpcaoConfiguracao
+          icon={UserRound}
+          title="Perfil"
+          description="Consulte e atualize as informações do seu perfil."
+          onClick={onOpenProfile}
+        />
+        <OpcaoConfiguracao
+          icon={PanelLeft}
+          title="Menu lateral"
+          description={itensSelecionadosNoMenu.length ? itensSelecionadosNoMenu.join(" · ") : "Escolha o que aparece no menu."}
+          onClick={() => { setErro(""); setFolhaAtiva("menu"); }}
+        />
+        <OpcaoConfiguracao
+          icon={LayoutGrid}
+          title="Atalhos na tela Início"
+          description={`${quantidadeAtalhos} ${quantidadeAtalhos === 1 ? "atalho selecionado" : "atalhos selecionados"}`}
+          onClick={() => { setErro(""); setFolhaAtiva("atalhos"); }}
+        />
+        <div className="border-b border-gray-200 py-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-4">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#e7e8eb] text-gray-800"><Download size={21} /></span>
+              <span>
+                <span className="block text-base font-semibold text-[#111]">Baixar meus dados</span>
+                <span className="mt-1 block text-sm leading-relaxed text-gray-500">Baixe um arquivo com os dados associados à sua conta.</span>
+              </span>
+            </div>
+            <button type="button" onClick={baixarDadosDaConta} disabled={exportandoDados} className="min-h-11 shrink-0 rounded-full bg-gray-950 px-5 text-sm font-semibold text-white transition hover:bg-gray-800 disabled:cursor-wait disabled:opacity-50">
+              {exportandoDados ? "Preparando..." : "Baixar JSON"}
+            </button>
           </div>
-        )}
-        <div className="space-y-6">
+          {erroExportacao && <p role="alert" className="mt-3 text-sm font-semibold text-rose-700">{erroExportacao}</p>}
+          {exportacaoConcluida && <p role="status" className="mt-3 text-sm font-semibold text-emerald-700">Arquivo dos dados associados à sua conta baixado.</p>}
+        </div>
+      </div>
+
+      {erro && !folhaAtiva && <p role="alert" className="mt-4 text-sm font-semibold text-rose-700">{erro}</p>}
+
+
+      {folhaAtiva === "menu" && (
+        <BottomSheetShell
+          title="Menu lateral"
+          description="Escolha quais opções devem aparecer no menu."
+          icon={PanelLeft}
+          onClose={fecharFolha}
+          footer={(
+            <div>
+              {erro && <p role="alert" className="mb-3 text-sm font-semibold text-rose-700">{erro}</p>}
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={fecharFolha} disabled={saving} className="min-h-11 rounded-full border border-gray-200 px-5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50">Cancelar</button>
+                <button type="button" onClick={salvarPreferencias} disabled={saving} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-gray-950 px-5 text-sm font-semibold text-white hover:bg-gray-800 disabled:opacity-50">
+                  <Check size={16} /> {saving ? "Salvando..." : "Salvar"}
+                </button>
+              </div>
+            </div>
+          )}
+        >
           <fieldset>
-            <legend className="mb-2 text-xs font-black uppercase tracking-wide text-gray-500">Menu lateral</legend>
-            <div className="grid grid-cols-2 gap-2">
+            <legend className="sr-only">Opções do menu lateral</legend>
+            <div className="divide-y divide-gray-100">
               {navItems.map(({ key, title }) => (
-                <label key={key} className={`flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-bold ${itensNav.includes(key) ? "border-amber-300 bg-amber-50" : "border-gray-200"}`}>
-                  <input type="checkbox" checked={itensNav.includes(key)} onChange={() => alternar(itensNav, setItensNav, key)} className="accent-black" />
+                <label key={key} className="flex cursor-pointer items-center gap-3 py-4 text-sm font-medium text-gray-700">
+                  <input type="checkbox" checked={itensNav.includes(key)} onChange={() => setItensNav((current) => current.includes(key) ? current.filter((item) => item !== key) : [...current, key])} className="h-4 w-4 accent-black" />
                   {title}
                 </label>
               ))}
             </div>
           </fieldset>
-          {perfisComOpcoes.length > 0 && (
-            <fieldset>
-              <legend className="mb-2 text-sm font-semibold text-gray-800">{roleKey === "professor" ? "Acessos rápidos do seu perfil" : "Professores e acessos rápidos"}</legend>
-              <p className="mb-4 text-sm text-gray-500">Escolha o perfil do professor, uma unidade, turma, matéria ou sincronismo para adicionar ao menu do celular.</p>
-              {erroSincronismos && <p role="alert" className="mb-3 text-sm font-medium text-rose-700">{erroSincronismos}</p>}
-              {carregandoSincronismos && <p className="mb-3 text-sm text-gray-500">Carregando sincronismos disponíveis...</p>}
-              <div className="space-y-6">
-                {perfisComOpcoes.map(({ perfil, opcoes }) => {
-                  const unidades = [...new Set(opcoes.map((atalho) => atalho.unidade).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
-                  return <section key={perfil.id} className="border-b border-gray-200 pb-5 last:border-0">
-                    {roleKey !== "professor" ? (
-                      <label className="flex cursor-pointer items-start gap-3 py-2">
-                        <input type="checkbox" checked={atalhosPessoa.some((item) => item.id === perfil.id)} onChange={() => alternarPerfil(perfil)} className="mt-1 h-4 w-4 accent-black" />
-                        <span><span className="block text-sm font-semibold text-gray-900">{perfil.nome || perfil.email || "Professor"}</span><span className="mt-0.5 block text-xs text-gray-500">Acesso rápido ao perfil do professor</span></span>
-                      </label>
-                    ) : <h3 className="py-2 text-sm font-semibold text-gray-900">{perfil.nome || "Meu perfil de professor"}</h3>}
-                    {unidades.length > 0 ? (
-                      <div className="ml-2 space-y-4 border-l border-gray-200 pl-4 sm:ml-7 sm:pl-5">
-                        {unidades.map((unidade) => {
-                          const opcoesUnidade = opcoes.filter((atalho) => atalho.unidade === unidade && !atalho.turma);
-                          const turmasDaUnidade = [...new Set(opcoes.filter((atalho) => atalho.unidade === unidade && atalho.turma).map((atalho) => atalho.turma))].sort((a, b) => a.localeCompare(b, "pt-BR"));
-                          return <section key={`${perfil.id}-${unidade}`}>
-                            <h4 className="flex items-center gap-2 py-2 text-sm font-semibold text-gray-800"><Building2 size={16} className="text-gray-500" />{unidade}</h4>
-                            {opcoesUnidade.length > 0 && <div className="ml-2 border-l border-gray-100 pl-3">{opcoesUnidade.map((atalho) => <AtalhoCheckbox key={atalho.id} atalho={atalho} selecionado={atalhosEntidade.some((item) => item.id === atalho.id)} onChange={() => alternarAtalhoEntidade(atalho)} />)}</div>}
-                            {turmasDaUnidade.map((turma) => {
-                              const opcoesTurma = opcoes.filter((atalho) => atalho.unidade === unidade && atalho.turma === turma);
-                              return <details key={`${perfil.id}-${unidade}-${turma}`} className="ml-2 border-b border-gray-100 last:border-0">
-                                <summary className="flex cursor-pointer list-none items-center gap-2 py-3 text-sm font-medium text-gray-800"><GraduationCap size={16} className="text-gray-500" />Turma: {turma}</summary>
-                                <div className="ml-4 border-l border-gray-100 pl-3">{opcoesTurma.map((atalho) => <AtalhoCheckbox key={atalho.id} atalho={atalho} selecionado={atalhosEntidade.some((item) => item.id === atalho.id)} onChange={() => alternarAtalhoEntidade(atalho)} />)}</div>
-                              </details>;
-                            })}
-                          </section>;
-                        })}
-                      </div>
-                    ) : !carregandoSincronismos && !erroSincronismos && <p className="ml-7 py-2 text-sm text-gray-500">Nenhum sincronismo ativo corresponde aos vínculos deste perfil.</p>}
-                  </section>;
-                })}
+        </BottomSheetShell>
+      )}
+
+      {folhaAtiva === "atalhos" && (
+        <BottomSheetShell
+          title="Atalhos na tela Início"
+          description="Marque os atalhos que deseja deixar disponíveis na tela inicial."
+          icon={LayoutGrid}
+          onClose={fecharFolha}
+          footer={(
+            <div>
+              {erro && <p role="alert" className="mb-3 text-sm font-semibold text-rose-700">{erro}</p>}
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={fecharFolha} disabled={saving} className="min-h-11 rounded-full border border-gray-200 px-5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50">Cancelar</button>
+                <button type="button" onClick={salvarPreferencias} disabled={saving} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-gray-950 px-5 text-sm font-semibold text-white hover:bg-gray-800 disabled:opacity-50">
+                  <Check size={16} /> {saving ? "Salvando..." : "Salvar"}
+                </button>
               </div>
-            </fieldset>
+            </div>
           )}
-          {opcoesLegadas.length > 0 && (
-            <fieldset>
-              <legend className="mb-2 text-sm font-semibold text-gray-800">Outros atalhos salvos</legend>
-              <div className="divide-y divide-gray-100">{opcoesLegadas.map((atalho) => <AtalhoCheckbox key={atalho.id} atalho={atalho} selecionado onChange={() => alternarAtalhoEntidade(atalho)} />)}</div>
-            </fieldset>
-          )}
+        >
           <fieldset>
-            <legend className="mb-2 text-xs font-black uppercase tracking-wide text-gray-500">Atalhos na tela In\u00edcio</legend>
-            <div className="space-y-2">
+            <legend className="sr-only">Atalhos disponíveis na tela Início</legend>
+            <div className="divide-y divide-gray-100">
               {acoesInicio.map(({ id, label }) => (
-                <label key={id} className={`flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-bold ${atalhos.includes(id) ? "border-amber-300 bg-amber-50" : "border-gray-200"}`}>
-                  <input type="checkbox" checked={atalhos.includes(id)} onChange={() => alternar(atalhos, setAtalhos, id)} className="accent-black" />
+                <label key={id} className="flex cursor-pointer items-center gap-3 py-4 text-sm font-medium text-gray-700">
+                  <input type="checkbox" checked={atalhos.includes(id)} onChange={() => setAtalhos((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])} className="h-4 w-4 accent-black" />
                   {label}
                 </label>
               ))}
             </div>
           </fieldset>
-        </div>
-        {erro && <p role="alert" className="mt-4 text-xs font-semibold text-rose-600">{erro}</p>}
-        </div>
-        <footer className="flex shrink-0 justify-end gap-2 border-t border-gray-100 px-5 py-4 sm:px-7">
-          <button type="button" onClick={onClose} className="rounded-xl px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-100">Cancelar</button>
-          <button type="button" onClick={salvar} disabled={saving} className="flex items-center gap-2 rounded-full bg-black px-5 py-2 text-sm font-bold text-white disabled:opacity-50">{saving ? "Salvando..." : <><Check size={16} /> Salvar</>}</button>
-        </footer>
-      </section>
+        </BottomSheetShell>
+      )}
+    </section>
   );
 }

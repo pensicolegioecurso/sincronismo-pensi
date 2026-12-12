@@ -19,6 +19,7 @@ import { useSegmentos } from "../../hooks/useSegmentos";
 import { permitirAcaoLocal } from "../../utils/actionRateLimit";
 import { useMaterias } from "../../hooks/useMaterias";
 import { confirmarAcao } from "../ConfirmSheetProvider";
+import { useOptionalThirdPartyContentConsent } from "../privacy/optionalThirdPartyContent";
 
 import CadastrarUsuario from "./users/CadastrarUsuario";
 import SyncModal from "./config/SyncModal";
@@ -26,7 +27,7 @@ import MateriasModal from "./config/MateriasModal";
 import BottomSheetShell from "./BottomSheetShell";
 import { removerSincronismo } from "../../services/sincronismos";
 import { removerMateria } from "../../services/materias";
-import { obterMaisOpcoes } from "./maisOptions";
+import { MAIS_MENU_OPTIONS, obterMaisOpcoes } from "./maisOptions";
 
 const TURNOS = ["M", "T"];
 
@@ -223,6 +224,7 @@ function AcaoRelacionada({ acao, onClick }) {
 export default function MaisModal({
   onClose, onNavigate, onScreenChange, perfilAtivo: _perfilDoPai, unidadesEscopo, onUsuarioCadastrado, inline = false, initialTela = null, initialMode = "adicionar",
 }) {
+  const allowExternalImages = useOptionalThirdPartyContentConsent();
   const { todas: turmas = [] } = useTurmas();
   const { todasUnidades = [], criarUnidade, excluirUnidade } = useUnidades();
   const { segmentos, criarSegmento, excluirSegmento } = useSegmentos();
@@ -821,7 +823,6 @@ export default function MaisModal({
   const usuariosRemover = usuarios.filter(usuarioNoEscopo).filter((u) => filtra(u.nome, u.email)).sort((a, b) => String(a.nome || "").localeCompare(String(b.nome || ""), "pt-BR"));
   const unidadesRemover = unidadesPermitidas.filter((u) => filtra(u));
 
-  const acaoVoltar = () => { if (calSel && (tela === "excecao" || tela === "r-excecao")) return setCalSelId(null); if (regSel) return setRegSel(null); return voltar(); };
   const abrirEditor = (titulo, campos, salvar) => { setValoresEditor(Object.fromEntries(campos.map((campo) => [campo.id, campo.value ?? ""]))); setEditor({ titulo, campos, salvar }); };
   const salvarEditor = async () => {
     if (!editor || salvando) return;
@@ -846,6 +847,9 @@ export default function MaisModal({
   const opcoesParaVoce = usarCarrosselDestaques
     ? servicosMenu.filter((item) => !IDS_DESTAQUES_ADMIN_NUCLEO.includes(item.id))
     : servicosMenu;
+  const iconeDaTela = MAIS_MENU_OPTIONS.find((item) => item.id === tela)?.icon
+    || MAIS_MENU_OPTIONS.find((item) => item.id === tela?.replace(/^r-/, ""))?.icon
+    || Layers;
 
   if (tela) {
     const telaEspecial = ["sincronismo", "materia", "usuario"].includes(tela);
@@ -854,10 +858,11 @@ export default function MaisModal({
       <BottomSheetShell
         title={TITULOS[tela]}
         description={DESCRICOES[tela]}
+        icon={iconeDaTela}
         onClose={onClose}
-        onBack={acaoVoltar}
+        onCloseButton={voltar}
         headerAction={acaoRelacionada && <AcaoRelacionada acao={acaoRelacionada} onClick={abrirTelaRelacionada} />}
-        maxWidth="max-w-3xl"
+        maxWidth="max-w-xl"
       >
         <div className="space-y-6">
           {sucesso && <div className="mb-6 flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700"><CheckCircle2 size={16} /> {sucesso}</div>}
@@ -1105,7 +1110,7 @@ export default function MaisModal({
                     onClick={() => ir(a.id)}
                     className="relative h-[140px] w-[200px] shrink-0 snap-start overflow-hidden rounded-2xl border border-black/10 text-left"
                   >
-                    <img src={imagemOpcao(a)} alt="" className="absolute inset-0 h-full w-full object-cover" />
+                    {allowExternalImages && <img src={imagemOpcao(a)} alt="" className="absolute inset-0 h-full w-full object-cover" />}
                     <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
                     <div className="absolute bottom-2 left-2 right-2 overflow-hidden rounded-xl border border-white/20 bg-black/40 px-3 py-2 text-white backdrop-blur-xl">
                       <span className="flex items-center gap-2">
@@ -1150,7 +1155,7 @@ export default function MaisModal({
                     className="flex min-h-[250px] w-[200px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white"
                   >
                     <div className="relative h-[100px] shrink-0 overflow-hidden">
-                      <img src={imagemOpcao(a)} alt="" className="h-full w-full object-cover" />
+                      {allowExternalImages && <img src={imagemOpcao(a)} alt="" className="h-full w-full object-cover" />}
                       <div className="absolute inset-0 bg-gradient-to-t from-black/35 to-transparent" />
                       <div className="absolute bottom-2 left-2 flex h-9 w-9 items-center justify-center rounded-xl border border-white/40 bg-white/90 text-gray-800 backdrop-blur">
                         <Icon size={18} strokeWidth={1.5} />

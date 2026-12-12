@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { AuthProvider } from "./features/auth/AuthContext";
 import ConfirmSheetProvider from "./components/ConfirmSheetProvider";
+import CookieConsent from "./components/privacy/CookieConsent";
 import "./index.css";
 import "./styles/chat-theme.css";   
 
@@ -11,7 +12,10 @@ root.render(
   <React.StrictMode>
     <AuthProvider>
       <ConfirmSheetProvider>
-        <App />
+        <>
+          <App />
+          <CookieConsent />
+        </>
       </ConfirmSheetProvider>
     </AuthProvider>
   </React.StrictMode>

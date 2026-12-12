@@ -73,6 +73,7 @@ export default function DashboardPage({ onNavigate, perfilAtivo }) {
   const [maisInicial, setMaisInicial] = useState(null);
   const [solicitacoesPendentes, setSolicitacoesPendentes] = useState(0);
   const [notificacoesNaoLidas, setNotificacoesNaoLidas] = useState(0);
+  const [notificacaoParaFeed, setNotificacaoParaFeed] = useState(null);
 
   const [activeTab, setActiveTab] = useState(isTeacher ? "inicio" : "dashboard");
   const [teacherProfile, setTeacherProfile] = useState(null);
@@ -95,6 +96,9 @@ export default function DashboardPage({ onNavigate, perfilAtivo }) {
   }, []);
   const atualizarContagemNotificacoes = useCallback((quantidade) => {
     setNotificacoesNaoLidas(quantidade);
+  }, []);
+  const limparNotificacaoParaFeed = useCallback(() => {
+    setNotificacaoParaFeed(null);
   }, []);
 
   const abrirDirects = (contacto = null) => {
@@ -228,7 +232,8 @@ export default function DashboardPage({ onNavigate, perfilAtivo }) {
     setViewAtiva("mais");
   };
   const abrirNotificacao = (notificacao) => {
-    if (["comment", "like", "justification"].includes(notificacao.type)) {
+    if (notificacao.checkId || notificacao.type?.startsWith("affiliation_")) {
+      setNotificacaoParaFeed(notificacao);
       selecionarAba("feed");
     } else {
       setViewAtiva("dashboard");
@@ -283,6 +288,7 @@ export default function DashboardPage({ onNavigate, perfilAtivo }) {
             <div className={`mx-auto w-full max-w-[1200px] px-4 py-8 sm:px-8 ${viewAtiva === "solicitacoes" || viewAtiva === "notificacoes" ? "" : "hidden"}`}>
               <AffiliationRequestsControl
                 user={user}
+                canReview={isAdmin || isNucleo}
                 inline
                 open={viewAtiva === "solicitacoes"}
                 onClose={() => setViewAtiva("dashboard")}
@@ -318,6 +324,7 @@ export default function DashboardPage({ onNavigate, perfilAtivo }) {
                   multipleRoles={[...(Array.isArray(user?.cargos) ? user.cargos : []), user?.cargo].filter(Boolean).map((cargo) => String(cargo).toLowerCase()).filter((cargo, index, cargos) => cargos.indexOf(cargo) === index).length > 1}
                   onClose={() => setViewAtiva("dashboard")}
                   onSave={salvarConfiguracoes}
+                  onOpenProfile={() => setViewAtiva("perfil")}
                 />
               </div>
             ) : viewAtiva === "agente" ? (
@@ -406,6 +413,8 @@ export default function DashboardPage({ onNavigate, perfilAtivo }) {
                     perfilAtivo={perfilAtivo}
                     unidadeFoco={unidadeFoco}
                     unidadesEscopo={unidadesEscopo}
+                    focusNotification={notificacaoParaFeed}
+                    onNotificationFocused={limparNotificacaoParaFeed}
                     onProfileOpen={(profile) => profile?.id ? setTeacherProfile(profile) : abrirMeuPerfil()}
                     onDirects={() => abrirDirects()}
                     onReports={isManager ? abrirRelatorios : undefined}

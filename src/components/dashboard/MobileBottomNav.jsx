@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { BarChart3, Bell, BookOpen, Bot, Building2, CalendarDays, FileSpreadsheet, FileText, GraduationCap, Home, LayoutGrid, Menu, MessageSquare, MessagesSquare, Plus, Settings, UserRound, Users } from "lucide-react";
+import BottomSheetHandle from "./BottomSheetHandle";
 
 export default function MobileBottomNav({
   onOpenMore,
@@ -89,9 +90,9 @@ export default function MobileBottomNav({
           />
           
           {/* Conteúdo do Modal */}
-          <div className="absolute bottom-0 left-0 right-0 max-h-[85dvh] overflow-y-auto rounded-t-[24px] bg-white p-6 pb-[max(48px,env(safe-area-inset-bottom))] animate-slide-up shadow-2xl">
-            {/* Tracinho */}
-            <div className="mx-auto mb-6 h-1.5 w-12 rounded-full bg-gray-200" />
+          <div className="absolute bottom-0 left-1/2 max-h-[85dvh] w-full max-w-xl -translate-x-1/2 overflow-y-auto rounded-t-[24px] bg-white px-6 pb-[max(48px,env(safe-area-inset-bottom))] font-sans animate-slide-up shadow-2xl">
+            <BottomSheetHandle onClose={() => setIsSheetOpen(false)} />
+            <div className="mb-6" />
 
             <div className="flex flex-col gap-1">
               {items.slice(2).map((item) => {

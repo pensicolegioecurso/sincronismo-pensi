@@ -13,7 +13,7 @@ export default function ImportClassesModal({
   buttonClass,
 }) {
   return (
-    <Modal titulo="Importar turmas por planilha" tamanho="max-w-2xl" onClose={onClose}>
+    <Modal titulo="Importar turmas por planilha" tamanho="max-w-xl" onClose={onClose}>
       <div className="space-y-4 p-5">
         <div className="rounded-xl border-2 border-yellow-500 bg-yellow-50 p-4">
           <p className="mb-2 flex items-center gap-2 text-xs font-black uppercase text-yellow-900">

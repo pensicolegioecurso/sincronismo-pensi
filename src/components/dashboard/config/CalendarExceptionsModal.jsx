@@ -48,10 +48,10 @@ export default function CalendarExceptionsModal({
   return (
     <Modal
       titulo={`Exceções · ${calendario.nome}`}
-      tamanho="max-w-3xl"
+      tamanho="max-w-xl"
       onClose={onClose}
     >
-      <div className="grid grid-cols-1 gap-4 p-5 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4  md:grid-cols-2">
         {podeAdicionarNestaUnidade && (
           <form
             onSubmit={adicionarExcecao}

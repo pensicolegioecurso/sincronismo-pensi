@@ -19,7 +19,7 @@
   --color-pensi-orange-600: #EA580C;
 
   /* Fonte */
-  --font-sans: "Archivo", "Arial", "Helvetica", sans-serif;
+  --font-sans: "Arial", "Helvetica", sans-serif;
 }
 
 @layer base {

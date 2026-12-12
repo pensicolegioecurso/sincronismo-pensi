@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { BottomSheetCloseContext, useBottomSheet } from "../../../hooks/useBottomSheet";
+import BottomSheetHandle from "../BottomSheetHandle";
 
 /**
  * Casca padrão de TODOS os modais.
@@ -14,7 +15,7 @@ export default function ModalShell({
   subtitle,
   icon: Icon,
   onClose,
-  maxWidth = "max-w-lg",
+  maxWidth = "max-w-xl",
   role = "dialog",
   footer,
   children,
@@ -43,7 +44,7 @@ export default function ModalShell({
               <X size={18} />
             </button>
             <div className="flex items-center gap-3 pr-12">
-              {Icon && <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gray-50 text-gray-800"><Icon size={20} strokeWidth={2} /></div>}
+              {Icon && <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gray-100 text-gray-800"><Icon size={20} strokeWidth={2} /></div>}
               <div className="min-w-0">
                 <h2 className="text-lg font-semibold leading-tight tracking-tight text-gray-900">{title}</h2>
                 {subtitle && <p className="mt-0.5 truncate text-xs font-medium text-gray-500">{subtitle}</p>}
@@ -68,8 +69,9 @@ export default function ModalShell({
         role={role}
         aria-modal="true"
         aria-label={title}
-        className={`bottom-sheet-panel relative flex max-h-[94dvh] w-full ${maxWidth} flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`}
+        className={`bottom-sheet-panel relative flex max-h-[94dvh] w-full ${maxWidth} flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white font-sans shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`}
       >
+        <BottomSheetHandle onClose={close} />
         <button
           type="button"
           onClick={close}
@@ -82,7 +84,7 @@ export default function ModalShell({
         <header className="shrink-0 border-b border-gray-100 px-6 pb-4 pt-6 sm:px-8">
           <div className="flex items-center gap-3">
             {Icon && (
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gray-50 text-gray-800">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gray-100 text-gray-800">
                 <Icon size={20} strokeWidth={2} />
               </div>
             )}

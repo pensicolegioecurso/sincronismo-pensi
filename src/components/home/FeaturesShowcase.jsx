@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useOptionalThirdPartyContentConsent } from "../privacy/optionalThirdPartyContent";
 import { 
   Home, Link as LinkIcon, Calendar as CalendarIcon, Clock, Users, LayoutGrid, 
   Route, Zap, BarChart2, HelpCircle, Download, Filter, 
@@ -9,6 +10,7 @@ import {
 
 export default function FeaturesShowcase() {
   const [activeTab, setActiveTab] = useState("dashboard");
+  const allowExternalImages = useOptionalThirdPartyContentConsent();
 
   const tabs = [
     { id: "calendar", label: "Calendário" },
@@ -72,11 +74,13 @@ export default function FeaturesShowcase() {
             
             {/* Imagem do Escritório */}
             <div className="absolute inset-0 z-0">
-              <img 
-                src="https://images.unsplash.com/photo-1497215728101-856f4ea42174?q=80&w=2000&auto=format&fit=crop" 
-                alt="Office Background" 
-                className="w-full h-full object-cover opacity-60 grayscale mix-blend-multiply"
-              />
+              {allowExternalImages && (
+                <img
+                  src="https://images.unsplash.com/photo-1497215728101-856f4ea42174?q=80&w=2000&auto=format&fit=crop"
+                  alt=""
+                  className="w-full h-full object-cover opacity-60 grayscale mix-blend-multiply"
+                />
+              )}
               <div className="absolute inset-0 bg-white/30 backdrop-blur-[1px]" />
             </div>
 
