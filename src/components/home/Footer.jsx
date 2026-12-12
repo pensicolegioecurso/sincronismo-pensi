@@ -39,11 +39,7 @@ export default function Footer({ onLogin, onRegister }) {
                     Aplicativo
                   </a>
                 </li>
-                <li>
-                  <a href="#" className="hover:text-white transition-colors">
-                    Preços
-                  </a>
-                </li>
+                
               </ul>
             </div>
 

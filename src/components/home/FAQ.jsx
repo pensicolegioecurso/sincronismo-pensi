@@ -81,16 +81,7 @@ export default function FAQ({ onLogin }) {
             );
           })}
 
-          {/* Input de "Pergunte o que quiser" (Estilo Cal.com) */}
-          <div className="mt-2 bg-gray-100 rounded-[20px] px-6 py-4 flex items-center justify-between cursor-text hover:bg-gray-200/50 transition-colors">
-            <div className="flex items-center gap-3 text-gray-500 font-bold text-[15px] md:text-[16px]">
-              <Sparkles size={18} className="text-gray-400" />
-              Pergunte o que quiser
-            </div>
-            <div className="shrink-0 w-8 h-8 rounded-full bg-white flex items-center justify-center shadow-sm">
-              <ArrowRight size={18} className="text-gray-600" strokeWidth={2.5} />
-            </div>
-          </div>
+         
 
         </div>
       </div>

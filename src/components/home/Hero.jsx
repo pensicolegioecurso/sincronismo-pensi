@@ -50,16 +50,16 @@ export default function Hero({ onLogin, onRegister }) {
         
         {/* Título Gigante */}
         <h1 className="text-[clamp(2.5rem,5vw,4.5rem)] font-bold leading-[1.15] tracking-tight text-[#111111] mb-6">
-          Onde a{" "}
+          Por uma{" "}
           <span className="inline-flex items-center justify-center bg-gray-200 text-gray-800 rounded-2xl px-4 py-1 align-middle -translate-y-2 mx-1 shadow-sm">
             <BookOpen size={32} strokeWidth={2} />
           </span>{" "}
-          gestão <br className="hidden md:block" />
-          encontra{" "}
+          escola <br className="hidden md:block" />
+          cada vez {" "}
           <span className="inline-flex items-center justify-center bg-gray-200 text-gray-800 rounded-2xl px-4 py-1 align-middle -translate-y-2 mx-1 shadow-sm">
             <Users size={32} strokeWidth={2} />
           </span>{" "}
-          tempo{" "}
+          mais{" "}
           
           {/* Card do Relógio Animado (GMT-3) */}
           <span className="inline-flex items-center gap-2.5 bg-gray-100 rounded-2xl p-1.5 pl-2 pr-4 align-middle -translate-y-2 mx-1 shadow-sm border border-gray-200">
@@ -68,12 +68,12 @@ export default function Hero({ onLogin, onRegister }) {
           </span>
           
           <br className="hidden md:block" /> 
-          para se sincronizar.
+          sincronizada.
         </h1>
 
         {/* Subtítulo */}
         <p className="text-gray-500 text-[15px] md:text-base max-w-[500px] mb-10 leading-relaxed">
-          Criando tempo para milhares de professores todos os dias. Deixe a burocracia conosco.
+          Suas aulas em um só lugar! Entre na sua conta clicando em um dos botões abaixo.
         </p>
 
         {/* Botões lado a lado */}
