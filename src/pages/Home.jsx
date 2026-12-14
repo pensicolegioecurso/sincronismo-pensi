@@ -16,9 +16,7 @@ export default function Home({ onLogin, onRegister }) {
         <HowItWorks />
       </Reveal>
 
-      <Reveal delay={100}>
-        <FeaturesShowcase />
-      </Reveal>
+     
 
       <Reveal delay={100}>
         <AppDownload />
