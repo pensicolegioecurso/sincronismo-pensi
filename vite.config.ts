@@ -3,6 +3,7 @@ import type { Plugin, ViteDevServer } from 'vite'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { VitePWA } from 'vite-plugin-pwa'
 import { enforceTurnstileRateLimit, validateTurnstileToken } from './server/turnstileValidation.js'
 import { handleLinkCpf, handleVerifyCpf } from './server/cpfValidation.js'
 import { handleLoginAttempt } from './server/loginAttempt.js'
@@ -119,6 +120,39 @@ export default defineConfig(({ mode }) => {
       securityDevApis(env),
       react(),
       tailwindcss(),
+      VitePWA({
+        registerType: 'autoUpdate',
+        injectRegister: 'auto',
+        includeAssets: ['pwa-icon-192.png', 'pwa-icon-512.png'],
+        manifest: {
+          name: 'Sincronismo Pensi',
+          short_name: 'Sincronismo',
+          description: 'Planejamento pedagógico sincronizado.',
+          lang: 'pt-BR',
+          start_url: '/login',
+          scope: '/',
+          display: 'standalone',
+          background_color: '#F9FAFB',
+          theme_color: '#111111',
+          icons: [
+            {
+              src: '/pwa-icon-192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any maskable',
+            },
+            {
+              src: '/pwa-icon-512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any maskable',
+            },
+          ],
+        },
+        workbox: {
+          navigateFallbackDenylist: [/^\/api\//],
+        },
+      }),
     ],
   }
 })

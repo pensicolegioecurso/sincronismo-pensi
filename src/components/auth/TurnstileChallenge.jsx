@@ -8,11 +8,22 @@ function carregarTurnstile() {
   scriptPromise = new Promise((resolve, reject) => {
     const existente = document.querySelector('script[data-turnstile-script="true"]');
     const script = existente || document.createElement("script");
-    const falha = () => { scriptPromise = null; reject(new Error("Não foi possível carregar a verificação Cloudflare.")); };
+    let timeoutId;
+    const falha = () => {
+      window.clearTimeout(timeoutId);
+      scriptPromise = null;
+      reject(new Error("Não foi possível carregar a verificação Cloudflare."));
+    };
+    timeoutId = window.setTimeout(falha, 12000);
     script.addEventListener("error", falha, { once: true });
     script.addEventListener("load", () => {
-      if (window.turnstile) resolve(window.turnstile);
-      else falha();
+      window.clearTimeout(timeoutId);
+      if (window.turnstile) {
+        scriptPromise = Promise.resolve(window.turnstile);
+        resolve(window.turnstile);
+      } else {
+        falha();
+      }
     }, { once: true });
     if (!existente) {
       script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";

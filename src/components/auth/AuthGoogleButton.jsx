@@ -15,16 +15,9 @@ export default function AuthGoogleButton({
         border border-[#111111]
         rounded-2xl px-5 py-4 mb-5
         text-[14px] font-bold
-        shadow-[4px_4px_0_#111111]
-        hover:translate-x-[2px]
-        hover:translate-y-[2px]
-        hover:shadow-[2px_2px_0_#111111]
-        active:translate-x-[4px]
-        active:translate-y-[4px]
-        active:shadow-none
+        hover:bg-gray-50
         transition-all duration-150
         disabled:opacity-60 disabled:cursor-not-allowed
-        disabled:translate-x-0 disabled:translate-y-0
       "
     >
       {loading ? (

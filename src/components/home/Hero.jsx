@@ -1,7 +1,9 @@
 import { useState, useEffect } from "react";
-import { Mail, GraduationCap, Users, Briefcase, BookOpen } from "lucide-react";
+import { Mail, Users, BookOpen } from "lucide-react";
+import salta from "../../assets/home/salta.png";
+import agendaedu from "../../assets/home/agendaedu.png";
+import atlas from "../../assets/home/atlas.png";
 
-// Componente do Relógio Analógico Animado
 const AnalogClock = () => {
   const [time, setTime] = useState(new Date());
 
@@ -33,7 +35,12 @@ const AnalogClock = () => {
   );
 };
 
-export default function Hero({ onLogin, onRegister }) {
+export default function Hero({
+  onLogin,
+  onGoogleLogin,
+  onRegister,
+  imageLinks = {},
+}) {
   const GoogleIcon = () => (
     <svg className="w-5 h-5" viewBox="0 0 24 24">
       <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/>
@@ -44,9 +51,9 @@ export default function Hero({ onLogin, onRegister }) {
   );
 
   return (
-    <div className="min-h-screen bg-[#F9FAFB] pt-[120px] pb-16 font-sans flex flex-col items-center overflow-hidden">
+    <div className="min-h-0 bg-[#F9FAFB] pt-[120px] pb-16 font-sans flex flex-col items-center overflow-hidden md:min-h-screen">
       
-      <section className="w-full max-w-[900px] mx-auto flex flex-col items-center justify-center pt-12 pb-24 text-center px-4">
+      <section className="w-full max-w-[900px] mx-auto flex flex-col items-center justify-center pt-12 pb-16 text-center px-4 md:pb-24">
         
         {/* Título Gigante */}
         <h1 className="text-[clamp(2.5rem,5vw,4.5rem)] font-bold leading-[1.15] tracking-tight text-[#111111] mb-6">
@@ -79,7 +86,7 @@ export default function Hero({ onLogin, onRegister }) {
         {/* Botões lado a lado */}
         <div className="flex flex-col sm:flex-row gap-3 w-full justify-center max-w-[500px] mb-6">
           <button 
-            onClick={onLogin} 
+            onClick={onGoogleLogin}
             className="flex flex-1 items-center justify-center gap-3 bg-[#111] text-white px-6 py-3.5 rounded-xl font-semibold text-[15px] hover:bg-black transition-colors shadow-sm"
           >
             <GoogleIcon />
@@ -108,15 +115,43 @@ export default function Hero({ onLogin, onRegister }) {
 
         {/* 3 Ícones de Acesso Rápido (Sem cards, soltos) */}
         <div className="flex items-center justify-center gap-6">
-          <button className="p-2 text-gray-400 hover:text-[#111] transition-colors" title="Professores">
-            <BookOpen size={24} strokeWidth={2} />
-          </button>
-          <button className="p-2 text-gray-400 hover:text-[#111] transition-colors" title="Orientadores">
-            <GraduationCap size={24} strokeWidth={2} />
-          </button>
-          <button className="p-2 text-gray-400 hover:text-[#111] transition-colors" title="Diretores">
-            <Briefcase size={24} strokeWidth={2} />
-          </button>
+          {[
+            { id: "salta", src: salta, alt: "Salta", maxWidth: "88px", title: "Professores" },
+            { id: "atlas", src: atlas, alt: "Atlas", maxWidth: "77px", title: "Diretores" },
+            { id: "agendaedu", src: agendaedu, alt: "Agenda Edu", maxWidth: "95px", title: "Orientadores" },
+          ].map((image) => {
+            const href = imageLinks[image.id];
+            const content = (
+              <img
+                src={image.src}
+                alt={image.alt}
+                className="h-8 w-auto object-contain"
+                style={{ maxWidth: image.maxWidth }}
+              />
+            );
+
+            return href ? (
+              <a
+                key={image.id}
+                href={href}
+                target={href.startsWith("http") ? "_blank" : undefined}
+                rel={href.startsWith("http") ? "noopener noreferrer" : undefined}
+                className="p-2 text-gray-400 hover:text-[#111] transition-colors"
+                title={image.title}
+                aria-label={image.title}
+              >
+                {content}
+              </a>
+            ) : (
+              <span
+                key={image.id}
+                className="p-2 text-gray-400"
+                title={image.title}
+              >
+                {content}
+              </span>
+            );
+          })}
         </div>
         
       </section>

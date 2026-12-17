@@ -36,10 +36,10 @@ export default function ScrollToTop() {
       title="Voltar ao topo"
       tabIndex={visivel ? 0 : -1}
       className={`
-        fixed bottom-6 right-6
-        sm:bottom-8 sm:right-8
+        fixed bottom-5 right-5
+        sm:bottom-6 sm:right-6
         z-50
-        w-15 h-15
+        w-12 h-12
         flex items-center justify-center
         bg-pensi-yellow
         text-[#171717]

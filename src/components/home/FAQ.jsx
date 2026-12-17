@@ -17,9 +17,9 @@ export default function FAQ({ onLogin }) {
       <div className="w-full max-w-[1100px] mx-auto flex flex-col lg:flex-row gap-16 lg:gap-24 items-start">
         
         {/* Lado Esquerdo: Título e Botões */}
-        <div className="w-full lg:w-5/12 flex flex-col items-start text-left lg:sticky lg:top-32">
+        <div className="w-full lg:w-5/12 flex flex-col items-center text-center sm:items-start sm:text-left lg:sticky lg:top-32">
           
-          <h2 className="text-[clamp(2.5rem,4vw,3.5rem)] font-bold leading-[1.05] tracking-tight text-[#111] mb-6">
+          <h2 className="text-[2.2rem] font-bold leading-[1.05] tracking-tight text-[#111] mb-6 sm:text-[clamp(2.2rem,4.5vw,3.8rem)]">
             Perguntas <br />
             frequentes.
           </h2>

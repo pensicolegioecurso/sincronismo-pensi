@@ -15,11 +15,11 @@ export default function RedefineSidePanel({ enviado }) {
 
       {/* Título Inclinado */}
       <div className="flex flex-col items-start mb-8">
-        <h1 className="text-[40px] sm:text-[48px] font-black tracking-[-0.04em] leading-[0.9] text-[#111111] uppercase transform -rotate-2">
+        <h1 className="text-[40px] sm:text-[48px] font-black tracking-[-0.04em] leading-[0.9] text-[#111111] uppercase">
           {enviado ? "E-mail" : "Redefinir"}
         </h1>
-        <h1 className="text-[40px] sm:text-[48px] font-black tracking-[-0.04em] leading-[0.9] uppercase transform rotate-2 mt-2 ml-2">
-          <span className="bg-pensi-yellow px-3 py-1 inline-block text-[#111111]">
+        <h1 className="mt-2 text-[40px] sm:text-[48px] font-black tracking-[-0.04em] leading-[0.9] text-[#111111] uppercase">
+          <span className="inline-block text-[#111111]">
             {enviado ? "enviado." : "senha."}
           </span>
         </h1>

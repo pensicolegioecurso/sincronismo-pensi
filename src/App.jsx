@@ -20,6 +20,16 @@ import NotFoundPage from "./pages/NotFound";
 import ErrorSphere from "./components/ErrorSphere";
 import TermsAcceptanceGate, { LegalDocumentPage } from "./components/privacy/LegalDocuments";
 import { LEGAL_VERSION } from "./components/privacy/legalVersion";
+import { validarTurnstile } from "./services/turnstile";
+import {
+  GoogleAuthProvider,
+  browserLocalPersistence,
+  setPersistence,
+  signInWithPopup,
+  signOut,
+} from "firebase/auth";
+import { doc, getDoc } from "firebase/firestore";
+import { auth, db } from "./services/firebase";
 
 import {
   parseTurmasPorUnidade,
@@ -55,6 +65,8 @@ const TELAS_COM_MODAL = [
   "auth-callback",
 ];
 
+const TELAS_POS_LOGIN = ["home", ...TELAS_COM_MODAL];
+
 const TELAS_VALIDAS = new Set([
   "home",
   ...TELAS_COM_MODAL,
@@ -66,6 +78,15 @@ const TELAS_VALIDAS = new Set([
   "termos",
   "privacidade",
 ]);
+
+const HERO_IMAGE_LINKS = {
+  salta: "https://id.gruposaltaedu.com/",
+  atlas: "https://atlasedu.com.br/",
+  agendaedu: "https://agendaedu.com/",
+};
+
+const DOMINIO_PERMITIDO = import.meta.env.VITE_DOMINIO_PERMITIDO || "@pensi.com.br";
+
 
 function telaDoCargo(cargo) {
   if (CARGOS_ADMIN.includes(cargo)) return "admin";
@@ -110,6 +131,39 @@ export default function App() {
 
   const [profileOpen, setProfileOpen] = useState(false);
   const [transitioningRole, setTransitioningRole] = useState(false);
+
+  const handleHomeGoogleLogin = useCallback(async (turnstileToken) => {
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      const popupPromise = signInWithPopup(auth, provider);
+      const persistencePromise = setPersistence(auth, browserLocalPersistence);
+      const result = await popupPromise;
+      await validarTurnstile(turnstileToken);
+      await persistencePromise;
+      const firebaseUser = result.user;
+      if (!firebaseUser.email?.toLowerCase().endsWith(DOMINIO_PERMITIDO.toLowerCase())) {
+        await signOut(auth);
+        return { ok: false, message: `Use um e-mail ${DOMINIO_PERMITIDO} para entrar.` };
+      }
+      const perfilSnap = await getDoc(doc(db, "users", firebaseUser.uid));
+      if (perfilSnap.exists() && (perfilSnap.data().acessoBloqueado === true || perfilSnap.data().loginBloqueado === true)) {
+        await signOut(auth);
+        return { ok: false, message: "Conta bloqueada. Solicite desbloqueio ao Admin ou ao Núcleo." };
+      }
+      return { ok: true };
+    } catch (error) {
+      console.error("Erro no login Google da home:", error);
+      if (String(error?.code || "").startsWith("turnstile/")) {
+        await signOut(auth);
+        return { ok: false, message: error.message };
+      }
+      if (error?.code === "auth/popup-closed-by-user") {
+        return { ok: false, message: "Login cancelado. Tente novamente." };
+      }
+      return { ok: false, message: "Não foi possível entrar com o Google. Tente novamente." };
+    }
+  }, []);
 
   const [calendarContext, setCalendarContext] = useState({
     disciplinaKey: null,
@@ -258,7 +312,7 @@ export default function App() {
     }
 
     if (!perfilAtivo) return;
-    if (!TELAS_COM_MODAL.includes(screen)) return;
+    if (!TELAS_POS_LOGIN.includes(screen)) return;
 
     navigate(telaDoCargo(perfilAtivo));
   }, [
@@ -310,7 +364,7 @@ export default function App() {
     !professorBloqueado &&
     !precisaEscolherCargo &&
     cargosValidos.length > 0 &&
-    TELAS_COM_MODAL.includes(screen);
+    TELAS_POS_LOGIN.includes(screen);
 
   // LOADING
   if (loading || aguardandoRedirecionamento || transitioningRole) {
@@ -427,7 +481,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f8f9fa]">
-      {precisaEscolherCargo && screen !== "home" && (
+      {precisaEscolherCargo && (
         <SeletorCargo
           cargos={cargosValidos}
           onSelect={handleSelecionarPerfil}
@@ -441,6 +495,8 @@ export default function App() {
           onReports={() => navigate("reports")}
           onAdmin={() => navigate("admin")}
           onProfile={() => setProfileOpen(true)}
+          onLogin={() => navigate("login")}
+          onRegister={() => navigate("register")}
         />
       )}
 
@@ -448,7 +504,9 @@ export default function App() {
         {screen === "home" && (
           <Home
             onLogin={() => navigate("login")}
+            onGoogleLogin={handleHomeGoogleLogin}
             onRegister={() => navigate("register")}
+            heroImageLinks={HERO_IMAGE_LINKS}
           />
         )}
 

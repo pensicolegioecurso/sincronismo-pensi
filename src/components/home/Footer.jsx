@@ -9,13 +9,13 @@ export default function Footer({ onLogin, onRegister }) {
     <footer className="w-full bg-[#0a0a0a] font-sans">
       <div className="max-w-[1000px] mx-auto px-4 sm:px-6 py-16 md:py-24">
         
-        <div className="flex flex-col md:flex-row justify-between items-start gap-12 md:gap-24 mb-20">
+        <div className="flex flex-col items-start text-left gap-12 md:flex-row md:justify-between md:items-start md:gap-24 mb-20">
           {/* Lado Esquerdo: Logo e Descrição */}
           <div className="max-w-[320px]">
             <img
               src={logoPensi}
               alt="Logo Pensi"
-              className="h-8 w-auto object-contain mb-6 brightness-0 invert"
+              className="h-10 w-auto object-contain mb-6"
             />
             <p className="text-gray-400 text-sm leading-relaxed">
               Feito com dedicação para quem busca a sincronia perfeita. Simplifique a gestão pedagógica e concentre-se no que realmente importa: transformar a educação.
@@ -23,7 +23,7 @@ export default function Footer({ onLogin, onRegister }) {
           </div>
 
           {/* Lado Direito: Colunas de Links */}
-          <div className="flex gap-16 md:gap-24 text-sm">
+          <div className="flex justify-center gap-12 text-sm sm:gap-16 md:justify-start md:gap-24">
             <div>
               <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-5">
                 Produto
@@ -74,7 +74,7 @@ export default function Footer({ onLogin, onRegister }) {
         </div>
 
         {/* Rodapé Inferior */}
-        <div className="border-t border-white/10 pt-8 flex flex-col md:flex-row justify-between items-center gap-4 text-xs text-gray-500 font-medium">
+        <div className="border-t border-white/10 pt-8 flex flex-col items-center text-center gap-4 text-xs text-gray-500 font-medium md:flex-row md:justify-between md:text-left">
           <span>
             © {currentYear} Sincronismo Pensi. Todos os direitos reservados.
           </span>
@@ -83,8 +83,8 @@ export default function Footer({ onLogin, onRegister }) {
           </span>
         </div>
         <nav aria-label="Informações legais" className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs font-medium text-gray-400 md:justify-end">
-          <a href="/termos" className="hover:text-white transition-colors">Termos de Uso</a>
-          <a href="/privacidade" className="hover:text-white transition-colors">Política de Privacidade</a>
+          <a href="/termos" target="_blank" rel="noreferrer" className="hover:text-white transition-colors">Termos de Uso</a>
+          <a href="/privacidade" target="_blank" rel="noreferrer" className="hover:text-white transition-colors">Política de Privacidade</a>
         </nav>
         
       </div>

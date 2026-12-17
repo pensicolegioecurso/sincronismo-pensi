@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useAuth } from "../hooks/useAuth";
 import {
-  signInWithPopup,
   GoogleAuthProvider,
+  signInWithPopup,
   signOut,
   fetchSignInMethodsForEmail,
   signInWithEmailAndPassword,
@@ -24,6 +24,7 @@ import LoginFormField from "../components/auth/AuthFormField";
 import LoginGoogleButton from "../components/auth/AuthGoogleButton";
 import LoginDivider from "../components/auth/AuthDivider";
 import TurnstileChallenge from "../components/auth/TurnstileChallenge";
+import AuthLegalLinks from "../components/auth/AuthLegalLinks";
 import { validarTurnstile } from "../services/turnstile";
 
 const DOMINIO_PERMITIDO = import.meta.env.VITE_DOMINIO_PERMITIDO || "@pensi.com.br";
@@ -33,8 +34,16 @@ function emailPertenceAoDominio(email) {
   return email.toLowerCase().endsWith(DOMINIO_PERMITIDO.toLowerCase());
 }
 
+function estaNoModoPwa() {
+  const previewPwa = new URLSearchParams(window.location.search).get("pwa") === "1";
+  return previewPwa
+    || window.matchMedia("(display-mode: standalone)").matches
+    || window.navigator.standalone === true;
+}
+
 export default function Login({ onNavigate }) {
   const { login } = useAuth();
+  const pwaMode = estaNoModoPwa();
 
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
@@ -81,12 +90,11 @@ export default function Login({ onNavigate }) {
     setErro("");
     setVinculoPendente(null);
     setGoogleLoading(true);
-    const provider = new GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: "select_account" });
-
     try {
       await validarTurnstile(turnstileToken);
       await setPersistence(auth, manterConectado ? browserLocalPersistence : browserSessionPersistence);
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
       const result = await signInWithPopup(auth, provider);
       const firebaseUser = result.user;
       if (!emailPertenceAoDominio(firebaseUser.email)) {
@@ -221,14 +229,36 @@ export default function Login({ onNavigate }) {
   );
 
   return (
-    <main className="relative isolate min-h-screen flex items-center justify-center bg-[#F1F2F4] px-4 sm:px-6 py-12">
-      <LoginBackButton onClick={() => onNavigate("home")} />
+    <main className={`relative isolate min-h-screen flex items-center justify-center ${pwaMode ? "bg-white px-0 py-0" : "bg-white px-4 py-8 sm:bg-[#F1F2F4] sm:px-6 sm:py-12"}`}>
+      {!pwaMode && <LoginBackButton onClick={() => onNavigate("home")} />}
 
-      <LoginCard>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-center mt-4">
+      <LoginCard pwaMode={pwaMode}>
+        <div className={`grid ${pwaMode ? "grid-cols-1" : "grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-center mt-4"}`}>
           
           {/* Coluna do Formulário com Divisória */}
-          <div className="order-2 lg:order-1 flex flex-col justify-center w-full max-w-md mx-auto lg:max-w-none lg:border-r border-gray-100 lg:pr-12">
+          <div className={`${pwaMode ? "order-1 w-full px-5 pb-8" : "order-2 lg:order-1 flex flex-col justify-center w-full max-w-md mx-auto lg:max-w-none lg:border-r border-gray-100 lg:pr-12"}`}>
+            {pwaMode && (
+              <header className="-mx-5 px-5 pt-[max(32px,env(safe-area-inset-top))]">
+                <div className="mb-6 flex justify-center">
+                  <img src="/image.png" alt="" className="h-8 w-8 object-contain" />
+                </div>
+                <div className="grid grid-cols-2 border-b border-gray-200">
+                  <button
+                    type="button"
+                    className="border-b-2 border-[#111111] pb-3 text-sm font-bold text-[#111111]"
+                  >
+                    Entrar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate("register")}
+                    className="border-b-2 border-transparent pb-3 text-sm font-semibold text-gray-400"
+                  >
+                    Criar conta
+                  </button>
+                </div>
+              </header>
+            )}
             <LoginError>{erro}</LoginError>
 
             {vinculoPendente ? (
@@ -267,6 +297,14 @@ export default function Login({ onNavigate }) {
               </div>
             ) : (
               <>
+                {pwaMode && (
+                  <>
+                    <div className="mt-5">
+                      <LoginGoogleButton onClick={handleGoogleLogin} loading={googleLoading} />
+                    </div>
+                    <LoginDivider label="ou" />
+                  </>
+                )}
                 <form onSubmit={handleSubmit} className="space-y-4">
                   <LoginFormField
                     id="login-email" label="E-mail institucional" type="email" value={email}
@@ -275,9 +313,11 @@ export default function Login({ onNavigate }) {
                   <div>
                     <div className="flex items-center justify-between gap-3 mb-1.5">
                       <label htmlFor="login-senha" className="text-[12px] font-bold text-[#111111]">Senha</label>
-                      <button type="button" onClick={() => onNavigate("redefine")} className="text-[11px] font-medium text-gray-500 hover:text-[#111111] transition-colors">
-                        Esqueceu?
-                      </button>
+                      {!pwaMode && (
+                        <button type="button" onClick={() => onNavigate("redefine")} className="text-[11px] font-medium text-gray-500 hover:text-[#111111] transition-colors">
+                          Esqueceu?
+                        </button>
+                      )}
                     </div>
                     <LoginFormField
                       id="login-senha" type={mostrarSenha ? "text" : "password"} value={senha}
@@ -289,22 +329,41 @@ export default function Login({ onNavigate }) {
                       }
                     />
                   </div>
+                  {pwaMode && <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />}
                   <button type="submit" disabled={loading} className="w-full flex items-center justify-center gap-2 bg-[#111111] text-white rounded-2xl px-5 py-4 mt-2 text-[14px] font-bold hover:bg-black transition-colors disabled:opacity-60">
                     {loading ? <><span className="w-4 h-4 border-[2px] border-white border-t-transparent rounded-full animate-spin" /> Entrando...</> : <>Acessar <ArrowRight className="w-4 h-4" strokeWidth={2.5} /></>}
                   </button>
                 </form>
                 {manterConectadoControl}
-                <LoginDivider label="ou" />
-                <LoginGoogleButton onClick={handleGoogleLogin} loading={googleLoading} />
-                <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
-                <div className="mt-6 text-center pt-5 border-t border-gray-100">
-                  <p className="text-[13px] font-medium text-gray-500">
-                    Ainda não tem acesso?{" "}
-                    <button type="button" onClick={() => onNavigate("register")} className="font-bold text-[#111111] hover:text-pensi-yellow transition-colors">
-                      Criar conta
+                {!pwaMode && (
+                  <>
+                    <LoginDivider label="ou" />
+                    <LoginGoogleButton onClick={handleGoogleLogin} loading={googleLoading} />
+                  </>
+                )}
+                {!pwaMode && <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />}
+                {pwaMode && (
+                  <p className="mt-5 text-center text-[13px] font-medium text-gray-500">
+                    Esqueceu a senha?{" "}
+                    <button
+                      type="button"
+                      onClick={() => onNavigate("redefine")}
+                      className="font-bold text-[#111111] hover:text-pensi-yellow"
+                    >
+                      Recuperar senha
                     </button>
                   </p>
-                </div>
+                )}
+                {!pwaMode && (
+                  <div className="mt-6 text-center pt-5 border-t border-gray-100">
+                    <p className="text-[13px] font-medium text-gray-500">
+                      Ainda não tem acesso?{" "}
+                      <button type="button" onClick={() => onNavigate("register")} className="font-bold text-[#111111] hover:text-pensi-yellow transition-colors">
+                        Criar conta
+                      </button>
+                    </p>
+                  </div>
+                )}
               </>
             )}
             {vinculoPendente && (
@@ -313,10 +372,11 @@ export default function Login({ onNavigate }) {
                 <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
               </>
             )}
+            <AuthLegalLinks />
           </div>
 
           {/* Coluna do Side Panel */}
-          <div className="order-1 lg:order-2 flex items-center justify-center lg:justify-start w-full">
+          <div className={`${pwaMode ? "hidden" : "order-1 lg:order-2 flex items-center justify-center lg:justify-start w-full"}`}>
             <LoginSidePanel
               icon={LogIn}
               title="Acesse sua"

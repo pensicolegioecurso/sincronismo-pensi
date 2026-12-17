@@ -19,7 +19,7 @@ import {
   registrarFalhaLocal,
 } from "../utils/actionRateLimit";
 
-import { signInWithPopup, GoogleAuthProvider, signOut } from "firebase/auth";
+import { signOut } from "firebase/auth";
 import { auth, db } from "../services/firebase";
 import { doc, getDoc } from "firebase/firestore";
 
@@ -40,12 +40,25 @@ import RegisterSelectionGroup from "../components/register/RegisterSelectionGrou
 import RegisterCountBadge from "../components/register/RegisterCountBadge";
 import RegisterGoogleBanner from "../components/register/RegisterGoogleBanner";
 import TurnstileChallenge from "../components/auth/TurnstileChallenge";
+import AuthLegalLinks from "../components/auth/AuthLegalLinks";
 import { validarTurnstile } from "../services/turnstile";
+import {
+  iniciarGoogleRedirect,
+  obterResultadoGoogleRedirect,
+} from "../services/googleRedirect";
 import { TermsConsentCheckbox } from "../components/privacy/LegalDocuments";
 import { LEGAL_VERSION } from "../components/privacy/legalVersion";
 
 const DOMINIO_PERMITIDO = import.meta.env.VITE_DOMINIO_PERMITIDO || "@pensi.com.br";
+const GOOGLE_REGISTRATION_PENDING_KEY = "sincronismo-google-registration-pending";
 const RATE_LIMIT_KEY = "register-cpf-check";
+
+function estaNoModoPwa() {
+  const previewPwa = new URLSearchParams(window.location.search).get("pwa") === "1";
+  return previewPwa
+    || window.matchMedia("(display-mode: standalone)").matches
+    || window.navigator.standalone === true;
+}
 
 function traduzirErro(error, padrao) {
   if (error?.code === "permission-denied") {
@@ -55,6 +68,7 @@ function traduzirErro(error, padrao) {
 }
 
 export default function Register({ onNavigate }) {
+  const pwaMode = estaNoModoPwa();
   const { register, atualizarPerfil, vincularCPF, aceitarTermos, user } = useAuth();
   const { materias } = useMaterias();
   const { getSeriesPorUnidades, getTurmasPorUnidadesESeries } = useTurmas({ somenteAtivas: true });
@@ -89,6 +103,63 @@ export default function Register({ onNavigate }) {
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const renovarTurnstile = () => { setTurnstileToken(""); setTurnstileResetKey((key) => key + 1); };
+
+  useEffect(() => {
+    let active = true;
+    obterResultadoGoogleRedirect().then(async (redirect) => {
+      if (!active || !redirect || redirect.source !== "register") return;
+      if (redirect.error) {
+        setErro("Não foi possível entrar com o Google. Tente novamente.");
+        return;
+      }
+
+      let pending = null;
+      try {
+        pending = JSON.parse(window.sessionStorage.getItem(GOOGLE_REGISTRATION_PENDING_KEY) || "null");
+      } catch {
+        pending = null;
+      }
+      window.sessionStorage.removeItem(GOOGLE_REGISTRATION_PENDING_KEY);
+
+      if (!pending) {
+        setErro("Não foi possível recuperar os dados do cadastro. Tente novamente.");
+        return;
+      }
+
+      setCpf(pending.cpf || "");
+      setCpfTicket(pending.cpfTicket || null);
+      setTermosAceitos(true);
+
+      const gUser = redirect.result.user;
+      if (!gUser.email || !gUser.email.toLowerCase().endsWith(DOMINIO_PERMITIDO.toLowerCase())) {
+        await signOut(auth);
+        setErro(`Acesso negado. Use um e-mail ${DOMINIO_PERMITIDO}.`);
+        return;
+      }
+
+      const perfilExistente = await getDoc(doc(db, "users", gUser.uid));
+      if (perfilExistente.exists() && perfilExistente.data().perfilIncompleto !== true && perfilExistente.data().cpfVinculado === true) {
+        if (perfilExistente.data().versaoTermosAceitos !== LEGAL_VERSION) {
+          const resultadoAceite = await aceitarTermos();
+          if (!resultadoAceite?.ok) throw new Error(resultadoAceite?.message || "Não foi possível registrar sua aceitação.");
+        }
+        onNavigate("home");
+        return;
+      }
+
+      setGoogleUser(gUser);
+      setNome(gUser.displayName || "");
+      setEmail(gUser.email || "");
+      setBaseStep(2);
+    }).catch((error) => {
+      if (!active) return;
+      setErro(traduzirErro(error, "Não foi possível entrar com Google."));
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [aceitarTermos, onNavigate]);
 
   const cpfVerificado = Boolean(
     cpfTicket?.verificationTicket &&
@@ -453,27 +524,11 @@ export default function Register({ onNavigate }) {
     setGoogleLoading(true);
     try {
       await validarTurnstile(turnstileToken);
-      const provider = new GoogleAuthProvider();
-      const result = await signInWithPopup(auth, provider);
-      const gUser = result.user;
-      if (!gUser.email || !gUser.email.toLowerCase().endsWith(DOMINIO_PERMITIDO.toLowerCase())) {
-        await signOut(auth);
-        setErro(`Acesso negado. Use um e-mail ${DOMINIO_PERMITIDO}.`);
-        return;
-      }
-      const perfilExistente = await getDoc(doc(db, "users", gUser.uid));
-      if (perfilExistente.exists() && perfilExistente.data().perfilIncompleto !== true && perfilExistente.data().cpfVinculado === true) {
-        if (perfilExistente.data().versaoTermosAceitos !== LEGAL_VERSION) {
-          const resultadoAceite = await aceitarTermos();
-          if (!resultadoAceite?.ok) throw new Error(resultadoAceite?.message || "Não foi possível registrar sua aceitação.");
-        }
-        onNavigate("home");
-        return;
-      }
-      setGoogleUser(gUser);
-      setNome(gUser.displayName || "");
-      setEmail(gUser.email || "");
-      setBaseStep(2);
+      window.sessionStorage.setItem(GOOGLE_REGISTRATION_PENDING_KEY, JSON.stringify({
+        cpf,
+        cpfTicket,
+      }));
+      await iniciarGoogleRedirect("register");
     } catch (error) {
       console.error("Erro no login com Google:", error);
       if (String(error.code || "").startsWith("turnstile/")) {
@@ -505,32 +560,32 @@ export default function Register({ onNavigate }) {
   const precisaTurnstileVisivel = baseStep === 0 || baseStep === 1 || (baseStep === 4 && subStep === "turma" && parIdx === pares.length - 1);
 
   return (
-    <main className="relative min-h-screen flex items-center justify-center bg-[#F1F2F4] px-4 sm:px-6 py-12">
-      <AuthBackButton
+    <main className={`relative min-h-screen flex items-center justify-center ${pwaMode ? "bg-white px-0 py-0" : "bg-white px-4 py-8 sm:bg-[#F1F2F4] sm:px-6 sm:py-12"}`}>
+      {!pwaMode && <AuthBackButton
         onClick={voltar}
         label={currentStepNumber === 1 ? "Voltar" : "Voltar Etapa"}
-      />
+      />}
 
-      <AuthCard>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-start mt-4">
+      <AuthCard pwaMode={pwaMode}>
+        <div className={`grid ${pwaMode ? "grid-cols-1" : "grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-start mt-4"}`}>
 
           {/* Painel Lateral Esquerdo (Estilo Home) */}
-          <div className="flex flex-col items-start text-left h-full pt-2 order-2 lg:order-1">
+          <div className={`${pwaMode ? "hidden" : "flex flex-col items-center text-center h-full pt-2 order-1 lg:items-start lg:text-left lg:order-1"}`}>
             {/* Ícone Solto e Grande */}
-            <div className="mb-6">
-              <EtapaIcone className="w-12 h-12 sm:w-14 sm:h-14 text-[#111111]" strokeWidth={2.5} />
+            <div className="mb-4 sm:mb-6">
+              <EtapaIcone className="w-8 h-8 sm:w-10 sm:h-10 lg:w-14 lg:h-14 text-[#111111]" strokeWidth={2.5} />
             </div>
 
-            <div className="flex flex-col items-start mb-8">
-              <h1 className="text-[40px] sm:text-[48px] font-black tracking-[-0.04em] leading-[0.9] text-[#111111] uppercase transform -rotate-2">
+            <div className="flex flex-col items-center lg:items-start mb-4 sm:mb-6 lg:mb-8">
+              <h1 className="text-[40px] sm:text-[48px] font-black tracking-[-0.04em] leading-[0.9] text-[#111111] uppercase">
                 Crie sua
               </h1>
-              <h1 className="text-[40px] sm:text-[48px] font-black tracking-[-0.04em] leading-[0.9] uppercase transform rotate-2 mt-2 ml-2">
-                <span className="bg-pensi-yellow px-3 py-1 inline-block text-[#111111]">conta.</span>
+              <h1 className="mt-2 text-[40px] sm:text-[48px] font-black tracking-[-0.04em] leading-[0.9] text-[#111111] uppercase">
+                conta.
               </h1>
             </div>
 
-            <p className="text-[15px] sm:text-[16px] font-medium leading-relaxed text-gray-500 max-w-[320px] mb-8">
+            <p className="text-[13px] sm:text-[15px] lg:text-[16px] font-medium leading-relaxed text-gray-500 max-w-[320px] mb-6 lg:mb-8">
               {baseStep === 0
                 ? "Primeiro, confirme seu CPF pré-cadastrado pela administração para liberar seu acesso."
                 : "Leva menos de 2 minutos. Informe seus dados, escolha suas disciplinas e turmas, e comece a usar."}
@@ -544,10 +599,27 @@ export default function Register({ onNavigate }) {
           </div>
 
           {/* Coluna do Formulário com Divisória */}
-          <div className="order-1 lg:order-2 w-full max-w-md mx-auto lg:max-w-none lg:border-l border-gray-100 lg:pl-12">
-            <AuthError>{erro}</AuthError>
+          <div className={`${pwaMode ? "order-1 w-full px-5 pb-8" : "order-2 lg:order-2 w-full max-w-md mx-auto lg:max-w-none lg:border-l border-gray-100 lg:pl-12"}`}>
+            {pwaMode && (
+              <header className="-mx-5 px-5 pt-[max(32px,env(safe-area-inset-top))]">
+                <div className="mb-6 flex justify-center">
+                  <img src="/image.png" alt="" className="h-8 w-8 object-contain" />
+                </div>
+                <div className="grid grid-cols-2 border-b border-gray-200">
+                  <button type="button" onClick={() => onNavigate("login")} className="border-b-2 border-transparent pb-3 text-sm font-semibold text-gray-400">
+                    Entrar
+                  </button>
+                  <button type="button" className="border-b-2 border-[#111111] pb-3 text-sm font-bold text-[#111111]">
+                    Criar conta
+                  </button>
+                </div>
+              </header>
+            )}
+            <div className={pwaMode ? "mt-7" : ""}>
+              <AuthError>{erro}</AuthError>
+            </div>
 
-            {precisaTurnstileVisivel && (
+            {precisaTurnstileVisivel && !pwaMode && (
               <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
             )}
 
@@ -588,7 +660,7 @@ export default function Register({ onNavigate }) {
             <form onSubmit={handleFormSubmit} className="space-y-4">
               {baseStep === 0 && (
                 <div className="space-y-4">
-                  <div className="rounded-2xl border border-pensi-yellow/40 bg-pensi-yellow/10 px-4 py-3">
+                  <div className="rounded-2xl border border-gray-300 bg-gray-100 px-4 py-3">
                     <p className="text-[12px] font-bold text-[#111111]">
                       Etapa obrigatória de segurança
                     </p>
@@ -676,6 +748,10 @@ export default function Register({ onNavigate }) {
                 </div>
               )}
 
+              {pwaMode && precisaTurnstileVisivel && (
+                <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
+              )}
+
               <div className="pt-4 space-y-3">
                 {baseStep === 4 && subStep === "turma" && parIdx === pares.length - 1 ? (
                   <>
@@ -688,7 +764,7 @@ export default function Register({ onNavigate }) {
                   <button
                     type="submit"
                     disabled={loading || (baseStep === 0 && cooldownSegundos > 0)}
-                    className="w-full flex items-center justify-center gap-2 bg-pensi-yellow text-[#111111] rounded-full px-5 py-4 text-[14px] font-bold hover:bg-pensi-yellow-hover transition-colors disabled:opacity-60"
+                    className="w-full flex items-center justify-center gap-2 bg-[#111111] text-white rounded-full px-5 py-4 text-[14px] font-bold hover:bg-black transition-colors disabled:opacity-60"
                   >
                     {loading ? (
                       <>
@@ -716,7 +792,7 @@ export default function Register({ onNavigate }) {
               </div>
             </form>
 
-            {baseStep === 0 && !googleUser && (
+            {baseStep === 0 && !googleUser && !pwaMode && (
               <div className="mt-6 text-center pt-5 border-t border-gray-100">
                 <p className="text-[13px] font-medium text-gray-500">
                   Já tem uma conta?{" "}
@@ -726,6 +802,7 @@ export default function Register({ onNavigate }) {
                 </p>
               </div>
             )}
+            <AuthLegalLinks />
           </div>
         </div>
       </AuthCard>
