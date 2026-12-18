@@ -11,7 +11,7 @@ function formatarTipo(tipo) {
 function StatusBadge({ status }) {
   const map = {
     realizado: { text: "Realizada", color: "bg-emerald-50 text-emerald-700", icon: CheckCircle2 },
-    justificado: { text: "Justificada", color: "bg-sky-50 text-sky-700", icon: AlertCircle },
+    justificado: { text: "Justificada", color: "bg-amber-50 text-amber-700", icon: AlertCircle },
     pendente: { text: "Pendente", color: "bg-rose-50 text-rose-700", icon: Clock },
   };
   const cfg = map[status] || map.pendente;
@@ -41,7 +41,7 @@ export default function OverviewUnitCard({ u, isExpanded, onToggle, onClose }) {
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-bold text-gray-900">{u.nome}</p>
           <p className="mt-0.5 truncate text-[11px] font-medium text-gray-500">
-            Regional: {u.regional || "Sem regional"}
+            Regional: {u.regional || "Não atribuído"}
           </p>
         </div>
         <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gray-50 text-gray-500">
@@ -54,7 +54,7 @@ export default function OverviewUnitCard({ u, isExpanded, onToggle, onClose }) {
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-base font-bold text-gray-900">{u.nome}</h3>
-              <p className="mt-0.5 text-xs text-gray-500">Regional: {u.regional || "Não identificada"}</p>
+              <p className="mt-0.5 text-xs text-gray-500">Regional: {u.regional || "Não atribuído"}</p>
             </div>
             <button onClick={onClose} className="flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold text-gray-500 hover:bg-white hover:text-black transition">
               <X size={14} /> Fechar
@@ -105,10 +105,10 @@ export default function OverviewUnitCard({ u, isExpanded, onToggle, onClose }) {
                       <div className="relative flex flex-col items-center shrink-0">
                         <div className={`z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white border-2 ${
                           item.status === "realizado" ? "border-emerald-200" :
-                          item.status === "justificado" ? "border-sky-200" : "border-rose-200"
+                          item.status === "justificado" ? "border-amber-200" : "border-rose-200"
                         }`}>
                           {item.status === "realizado" ? <CheckCircle2 size={14} className="text-emerald-500" /> :
-                           item.status === "justificado" ? <AlertCircle size={14} className="text-sky-500" /> :
+                           item.status === "justificado" ? <AlertCircle size={14} className="text-amber-500" /> :
                            <Clock size={14} className="text-rose-500" />}
                         </div>
                         {idx !== historicoFiltrado.length - 1 && <div className="absolute top-8 bottom-0 w-px bg-gray-100" />}

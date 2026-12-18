@@ -11,7 +11,8 @@ export default function OverviewUnits({
   return (
     <section className="space-y-4">
       <div className="flex items-center justify-between px-1">
-        <h2 className="text-lg font-bold text-gray-900">
+        <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900">
+          <Building2 size={18} className="text-gray-500" />
           {isDiretor ? "Unidade" : "Unidades"}
         </h2>
         <button 
@@ -59,7 +60,7 @@ export default function OverviewUnits({
                   <div className="min-w-0">
                     <h3 className="truncate text-[15px] font-bold text-gray-900">{unidade.nome}</h3>
                     <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] font-medium text-gray-500">
-                      <MapPin size={12} /> {unidade.regional || "Sem regional"}
+                      <MapPin size={12} /> {unidade.regional || "Não atribuído"}
                     </p>
                   </div>
                 </div>

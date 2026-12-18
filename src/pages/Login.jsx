@@ -104,7 +104,14 @@ export default function Login({ onNavigate }) {
         return;
       }
       const perfilSnap = await getDoc(doc(db, "users", firebaseUser.uid));
-      if (perfilSnap.exists() && (perfilSnap.data().acessoBloqueado === true || perfilSnap.data().loginBloqueado === true)) {
+      const perfil = perfilSnap.exists() ? perfilSnap.data() : null;
+      if (!perfil || perfil.perfilIncompleto === true) {
+        await signOut(auth);
+        setErro("Conta não cadastrada. Cadastre-se para criar seu acesso.");
+        renovarTurnstile();
+        return;
+      }
+      if (perfil.acessoBloqueado === true || perfil.loginBloqueado === true) {
         await signOut(auth);
         setErro("Conta bloqueada. Para acessar novamente, solicite o desbloqueio ao Admin ou ao Núcleo.");
         renovarTurnstile();
@@ -169,7 +176,13 @@ export default function Login({ onNavigate }) {
       await setPersistence(auth, manterConectado ? browserLocalPersistence : browserSessionPersistence);
       const userCred = await signInWithEmailAndPassword(auth, emailVinc, senhaVinculo);
       const perfilSnap = await getDoc(doc(db, "users", userCred.user.uid));
-      if (perfilSnap.exists() && (perfilSnap.data().acessoBloqueado === true || perfilSnap.data().loginBloqueado === true)) {
+      const perfil = perfilSnap.exists() ? perfilSnap.data() : null;
+      if (!perfil || perfil.perfilIncompleto === true) {
+        await signOut(auth);
+        setErro("Conta não cadastrada. Cadastre-se para criar seu acesso.");
+        return;
+      }
+      if (perfil.acessoBloqueado === true || perfil.loginBloqueado === true) {
         await signOut(auth);
         setErro("Conta bloqueada. Para acessar novamente, solicite o desbloqueio ao Admin ou ao Núcleo.");
         return;

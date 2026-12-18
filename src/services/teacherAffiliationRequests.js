@@ -47,6 +47,9 @@ export async function revisarSolicitacaoVinculo(solicitacaoId, reviewerUid, apro
       if (!solicitacaoSnap.exists()) throw new Error("Esta solicitação não existe mais.");
       const solicitacao = solicitacaoSnap.data();
       if (solicitacao.status !== "pending") throw new Error("Esta solicitação já foi analisada.");
+      if (solicitacao.professorUid === reviewerUid) {
+        throw new Error("Você não pode analisar uma solicitação feita por você.");
+      }
       transaction.update(solicitacaoRef, {
         status: "rejected",
         reviewedBy: reviewerUid,
@@ -72,6 +75,9 @@ export async function revisarSolicitacaoVinculo(solicitacaoId, reviewerUid, apro
     if (!solicitacaoSnap.exists()) throw new Error("Esta solicitação não existe mais.");
     const solicitacao = solicitacaoSnap.data();
     if (solicitacao.status !== "pending") throw new Error("Esta solicitação já foi analisada.");
+    if (solicitacao.professorUid === reviewerUid) {
+      throw new Error("Você não pode analisar uma solicitação feita por você.");
+    }
 
     const professorRef = doc(db, "users", solicitacao.professorUid);
     const professorSnap = await transaction.get(professorRef);

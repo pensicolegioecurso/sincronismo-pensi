@@ -307,28 +307,30 @@ export async function handleVerifyCpf({ body, req, env = process.env }) {
       };
     }
 
-    await assertNotFailureLocked(config, {
-      action: "cpf-check-fail-ip-15m",
-      identifier: clientIp,
-      limit: 5,
-    });
-    await assertNotFailureLocked(config, {
-      action: "cpf-check-fail-ip-24h",
-      identifier: clientIp,
-      limit: 15,
-    });
-    await applyFirestoreRateLimit(config, {
-      action: "cpf-check-ip-burst",
-      identifier: clientIp,
-      limit: 5,
-      windowMs: 60 * 1000,
-    });
-    await applyFirestoreRateLimit(config, {
-      action: "cpf-check-ip-window",
-      identifier: clientIp,
-      limit: 15,
-      windowMs: 15 * 60 * 1000,
-    });
+    await Promise.all([
+      assertNotFailureLocked(config, {
+        action: "cpf-check-fail-ip-15m",
+        identifier: clientIp,
+        limit: 5,
+      }),
+      assertNotFailureLocked(config, {
+        action: "cpf-check-fail-ip-24h",
+        identifier: clientIp,
+        limit: 15,
+      }),
+      applyFirestoreRateLimit(config, {
+        action: "cpf-check-ip-burst",
+        identifier: clientIp,
+        limit: 5,
+        windowMs: 60 * 1000,
+      }),
+      applyFirestoreRateLimit(config, {
+        action: "cpf-check-ip-window",
+        identifier: clientIp,
+        limit: 15,
+        windowMs: 15 * 60 * 1000,
+      }),
+    ]);
 
     const cpf = normalizarCPF(body?.cpf);
     if (!validarCPF(cpf)) {
@@ -337,18 +339,20 @@ export async function handleVerifyCpf({ body, req, env = process.env }) {
     }
 
     const cpfHash = hashIdentifier(cpf);
-    await applyFirestoreRateLimit(config, {
-      action: "cpf-check-cpf-15m",
-      identifier: cpfHash,
-      limit: 5,
-      windowMs: 15 * 60 * 1000,
-    });
-    await applyFirestoreRateLimit(config, {
-      action: "cpf-check-cpf-24h",
-      identifier: cpfHash,
-      limit: 10,
-      windowMs: 24 * 60 * 60 * 1000,
-    });
+    await Promise.all([
+      applyFirestoreRateLimit(config, {
+        action: "cpf-check-cpf-15m",
+        identifier: cpfHash,
+        limit: 5,
+        windowMs: 15 * 60 * 1000,
+      }),
+      applyFirestoreRateLimit(config, {
+        action: "cpf-check-cpf-24h",
+        identifier: cpfHash,
+        limit: 10,
+        windowMs: 24 * 60 * 60 * 1000,
+      }),
+    ]);
 
     const ticket = createCpfVerificationTicket({
       cpf,

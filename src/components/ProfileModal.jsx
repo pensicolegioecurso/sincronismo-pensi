@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import {
   X, ChevronLeft, Mail, LogOut, Link2, Unlink, CheckCircle2, AlertCircle, Loader2,
-  Lock, Eye, EyeOff, KeyRound, AtSign, Save,
+  Lock, Eye, EyeOff, KeyRound, AtSign, Save, CreditCard,
 } from "lucide-react";
 import {
   GoogleAuthProvider, linkWithPopup, unlink,
@@ -13,6 +13,7 @@ import { useBottomSheet } from "../hooks/useBottomSheet";
 import { clearAllCache, clearUserCache, getCacheSummary } from "../services/cache/cacheManager";
 import TurnstileChallenge from "./auth/TurnstileChallenge";
 import { validarTurnstile } from "../services/turnstile";
+import { formatarCPF } from "../services/cpfService";
 import TeacherAffiliationRequestModal from "./dashboard/TeacherAffiliationRequestModal";
 import BottomSheetHandle from "./dashboard/BottomSheetHandle";
 
@@ -266,6 +267,17 @@ export default function ProfileModal({ open, onClose, inline = false }) {
             </div>
           )}
           {/* Edição do perfil */}
+          {user.cpf && (
+            <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-white p-4">
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100 text-gray-600">
+                <CreditCard size={17} />
+              </span>
+              <div>
+                <p className="text-xs font-semibold text-gray-500">CPF</p>
+                <p className="text-sm font-semibold text-gray-900">{formatarCPF(user.cpf)}</p>
+              </div>
+            </div>
+          )}
           <form onSubmit={handleSalvarUsername} className="space-y-3 border-b border-gray-200 pb-6">
             <div><h3 className="text-sm font-semibold text-gray-900">Editar perfil</h3><p className="mt-1 text-sm text-gray-500">Personalize como as pessoas encontram você.</p></div>
             <label htmlFor="profile-username" className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-gray-700">

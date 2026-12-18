@@ -20,8 +20,8 @@ function rotuloDia(ms) {
 export default function UsersList({
   users, sentinelaRef, carregandoMais, temMais, erroUsuarios, onRetryLoadMore,
   filtrosAtivos, onLoadMore, carregando, totalFiltrado, totalGeral, ativos, inativos,
-  podeGerenciar, ehDirecao, onOpenStatus, onOpenPermissions, onOpenProfile,
-  onOpenSubjects, onDelete, onUnlock, onUnlockLogin, onToggleAccess,
+  podeGerenciar, podeEditarPerfil, ehDirecao, onOpenStatus, onOpenPermissions, onOpenProfile, onOpenHistory,
+  onOpenSubjects, onDelete, onUnlockLogin, onToggleAccess,
 }) {
   const ehAdminAlvo = (user) => user.cargos?.some((cargo) => ["admin", "administrador"].includes(String(cargo).toLowerCase()));
   
@@ -79,13 +79,14 @@ export default function UsersList({
                     key={user.id}
                     user={user}
                     podeGerenciar={podeGerenciar && !ehAdminAlvo(user)}
+                    podeEditarPerfil={podeEditarPerfil}
                     ehDirecao={ehDirecao}
                     onOpenStatus={ehAdminAlvo(user) ? undefined : () => onOpenStatus(user)}
                     onOpenPermissions={onOpenPermissions ? () => onOpenPermissions(user) : undefined}
+                    onOpenHistory={() => onOpenHistory(user)}
                     onOpenProfile={() => onOpenProfile(user)}
                     onOpenSubjects={onOpenSubjects ? () => onOpenSubjects(user) : undefined}
                     onDelete={() => onDelete(user)}
-                    onUnlock={onUnlock ? () => onUnlock(user) : undefined}
                     onUnlockLogin={onUnlockLogin ? () => onUnlockLogin(user) : undefined}
                     onToggleAccess={onToggleAccess ? () => onToggleAccess(user) : undefined}
                   />

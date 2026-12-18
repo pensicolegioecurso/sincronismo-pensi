@@ -23,7 +23,7 @@ function formatarData(data) {
 const STATUS = [
   { id: "realizado", label: "Concluídas", icon: CheckCircle2, color: "text-emerald-700", active: "bg-emerald-50 border-emerald-200", dot: "bg-emerald-500", ring: "#22c55e" },
   { id: "pendente", label: "Pendentes", icon: Clock3, color: "text-rose-700", active: "bg-rose-50 border-rose-200", dot: "bg-rose-500", ring: "#ef4444" },
-  { id: "justificado", label: "Justificadas", icon: FileCheck2, color: "text-sky-700", active: "bg-sky-50 border-sky-200", dot: "bg-sky-500", ring: "#0ea5e9" },
+  { id: "justificado", label: "Justificadas", icon: FileCheck2, color: "text-amber-700", active: "bg-amber-50 border-amber-200", dot: "bg-amber-500", ring: "#f59e0b" },
 ];
 
 const inputClass = "min-w-0 w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-gray-800 outline-none transition focus:border-black cursor-pointer";
@@ -131,7 +131,7 @@ export default function UnitDetailsModal({ unidade, onClose }) {
       <header className="mb-6 flex shrink-0 items-center justify-between gap-4">
         <div className="min-w-0">
           <h1 className="truncate text-2xl font-bold tracking-tight text-gray-950">{unidade.nome}</h1>
-          <p className="mt-1 text-sm text-gray-500">Regional: {unidade.regional || "Sem regional"}</p>
+          <p className="mt-1 text-sm text-gray-500">Regional: {unidade.regional || "Não atribuído"}</p>
         </div>
         <button type="button" onClick={onClose} className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50" aria-label="Voltar para a Visão Geral">
           <ArrowLeft size={16} /> Voltar
@@ -302,7 +302,7 @@ export default function UnitDetailsModal({ unidade, onClose }) {
                   Unidade
                 </div>
                 <p className="text-sm font-medium text-gray-900">{unidade.nome}</p>
-                <p className="mt-1 text-xs text-gray-400">Regional: {unidade.regional || "Sem regional"}</p>
+                <p className="mt-1 text-xs text-gray-400">Regional: {unidade.regional || "Não atribuído"}</p>
               </div>
               <div className="rounded-2xl border border-gray-100 bg-white p-4">
                 <div className="mb-2 flex items-center gap-2 text-xs font-medium text-gray-500">
@@ -362,7 +362,7 @@ export default function UnitDetailsModal({ unidade, onClose }) {
                             <span className="flex items-center gap-1"><UserRound size={12} />{item.responsavel || "Não identificado"}</span>
                           </div>
                         </div>
-                        <span className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-medium ${item.status === "realizado" ? "bg-emerald-50 text-emerald-700" : item.status === "pendente" ? "bg-rose-50 text-rose-700" : "bg-sky-50 text-sky-700"}`}>
+                        <span className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-medium ${item.status === "realizado" ? "bg-emerald-50 text-emerald-700" : item.status === "pendente" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>
                           <Icon size={11} />{status?.label || item.status}
                         </span>
                       </div>

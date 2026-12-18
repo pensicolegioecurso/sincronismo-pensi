@@ -1,22 +1,32 @@
-import { useState, useCallback, useEffect } from "react";
-import { matchIntent } from "../engine/matcher";
+import { useState, useCallback } from "react";
 import { HANDLERS, fallback } from "../engine/handlers";
+import { getMenuTree } from "../data/menuTree";
 
-const STORAGE_KEY = "chat-sincronismos-history";
+function menuData(node) {
+  return {
+    tipo: "menu",
+    itens: node.options.map((option) => ({
+      key: option.key,
+      label: option.label,
+    })),
+  };
+}
+
+function mensagemInicial(tree) {
+  return {
+    id: crypto.randomUUID(),
+    role: "bot",
+    text: tree.root.title,
+    data: menuData(tree.root),
+    ts: Date.now(),
+  };
+}
 
 export function useChatEngine(ctx) {
-  const [messages, setMessages] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-    } catch {
-      return [];
-    }
-  });
+  const tree = getMenuTree(ctx.user);
+  const [messages, setMessages] = useState(() => [mensagemInicial(tree)]);
   const [typing, setTyping] = useState(false);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-50)));
-  }, [messages]);
+  const [menuAtual, setMenuAtual] = useState("root");
 
   const send = useCallback(
     async (textoBruto) => {
@@ -34,21 +44,42 @@ export function useChatEngine(ctx) {
 
       await new Promise((r) => setTimeout(r, 350 + Math.random() * 450));
 
-      const intent = matchIntent(texto);
       let resposta;
       try {
-        if (intent && HANDLERS[intent.handler]) {
-          resposta = HANDLERS[intent.handler]({
-            texto,
-            ctx,
-            extract: intent.extract,
-          });
+        const comando = texto.toLocaleLowerCase("pt-BR");
+        if (["inicio", "menu", "ola", "olá", "oi", "0"].includes(comando)) {
+          setMenuAtual("root");
+          resposta = { text: tree.root.title, data: menuData(tree.root) };
         } else {
-          resposta = fallback({ texto, ctx });
+          const node = tree[menuAtual] || tree.root;
+          const option = node.options.find((item) => item.key === texto);
+          if (!option) {
+            resposta = {
+              text: "Escolha uma opção pelo número ou digite “início” para voltar.",
+              data: menuData(node),
+            };
+          } else if (option.next) {
+            const nextNode = tree[option.next];
+            setMenuAtual(option.next);
+            resposta = { text: nextNode.title, data: menuData(nextNode) };
+          } else if (option.handler && HANDLERS[option.handler]) {
+            resposta = HANDLERS[option.handler]({ texto: option.label, ctx });
+            resposta.data = {
+              ...resposta.data,
+              menu: menuData(tree.root),
+            };
+            setMenuAtual("root");
+          } else {
+            resposta = {
+              text: option.answer,
+              data: menuData(tree.root),
+            };
+            setMenuAtual("root");
+          }
         }
       } catch (e) {
         console.error("Chat handler error:", e);
-        resposta = { text: "Tive um problema ao consultar os dados 😅." };
+        resposta = fallback({ texto, ctx });
       }
 
       setTyping(false);
@@ -63,13 +94,13 @@ export function useChatEngine(ctx) {
         },
       ]);
     },
-    [ctx]
+    [ctx, menuAtual, tree]
   );
 
   const reset = useCallback(() => {
-    setMessages([]);
-    localStorage.removeItem(STORAGE_KEY);
-  }, []);
+    setMessages([mensagemInicial(tree)]);
+    setMenuAtual("root");
+  }, [tree]);
 
   return { messages, send, typing, reset };
 }

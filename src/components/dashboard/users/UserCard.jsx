@@ -1,6 +1,6 @@
 import {
   GraduationCap, Building2, ClipboardList, Users, Globe, UserRound, BookOpen,
-  SlidersHorizontal, Eye, ShieldCheck, Trash2,
+  SlidersHorizontal, Eye, Pencil, ShieldCheck, Trash2,
 } from "lucide-react";
 import { CARGOS } from "./ui";
 
@@ -24,13 +24,14 @@ const acao =
 export default function UserCard({
   user,
   podeGerenciar,
+  podeEditarPerfil,
   ehDirecao,
   onOpenStatus,
   onOpenPermissions,
   onOpenProfile,
+  onOpenHistory,
   onOpenSubjects,
   onDelete,
-  onUnlock,
   onUnlockLogin,
   onToggleAccess,
 }) {
@@ -87,21 +88,28 @@ export default function UserCard({
           <button type="button" onClick={onOpenStatus} className={acao} title="Acessos"><SlidersHorizontal size={14} /></button>
         )}
 
+        {cargos.includes("professor") && onOpenHistory && (
+          <button type="button" onClick={onOpenHistory} className={acao} title="Histórico do professor"><Eye size={14} /></button>
+        )}
+
         {cargos.includes("professor") && (
           <>
-            {(user.unidadesInativas || []).length > 0 && onUnlock && (
-              <button type="button" onClick={onUnlock} className={`${acao} !w-auto gap-1 px-3 text-xs font-bold text-emerald-700 border-emerald-200`}>Desbloquear</button>
-            )}
             {onOpenSubjects && <button type="button" onClick={onOpenSubjects} className={acao} title="Matérias"><BookOpen size={14}/></button>}
-            <button type="button" onClick={onOpenProfile} className={acao} title="Perfil"><Eye size={14} /></button>
           </>
         )}
 
         {podeGerenciar && (
           <>
             <button type="button" onClick={onOpenPermissions} className={acao} title="Permissões"><ShieldCheck size={14} /></button>
+            {podeEditarPerfil && onOpenProfile && (
+              <button type="button" onClick={onOpenProfile} className={acao} title="Editar perfil"><Pencil size={14} /></button>
+            )}
             <button type="button" onClick={onDelete} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-gray-200 text-gray-400 transition hover:bg-rose-50 hover:text-rose-600 active:scale-95 shadow-sm" title="Excluir"><Trash2 size={14} /></button>
           </>
+        )}
+
+        {!podeGerenciar && podeEditarPerfil && onOpenProfile && (
+          <button type="button" onClick={onOpenProfile} className={acao} title="Editar perfil"><Pencil size={14} /></button>
         )}
       </div>
     </article>

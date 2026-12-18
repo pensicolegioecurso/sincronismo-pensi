@@ -35,7 +35,10 @@ function ListaCard({ titulo, itens, itemIcone, visivel, onAlternar, carregando }
   return (
     <section className="space-y-4">
       <div className="flex items-center justify-between px-1">
-        <h2 className="text-lg font-bold text-gray-900">{titulo}</h2>
+        <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900">
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gray-100 text-gray-600">{itemIcone}</span>
+          {titulo}
+        </h2>
         <button type="button" onClick={onAlternar} className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-bold text-gray-600 shadow-sm hover:bg-gray-50" aria-pressed={visivel} title={visivel ? "Ocultar dados" : "Exibir dados"}>
           <Eye size={14} /> {visivel ? "Ocultar" : "Exibir"}
         </button>
@@ -107,7 +110,7 @@ function ListaCard({ titulo, itens, itemIcone, visivel, onAlternar, carregando }
                       <span className="text-sm font-black text-gray-900">{item.p}</span>
                     </div>
                     <div className="flex items-center justify-between bg-white rounded-xl px-3 py-2 border border-gray-100">
-                      <span className="flex items-center gap-2 text-xs font-bold text-gray-600"><AlertCircle size={14} className="text-sky-500" /> Justificadas</span>
+                      <span className="flex items-center gap-2 text-xs font-bold text-gray-600"><AlertCircle size={14} className="text-amber-500" /> Justificadas</span>
                       <span className="text-sm font-black text-gray-900">{item.j}</span>
                     </div>
                   </div>
@@ -137,7 +140,7 @@ export default function StartStats({
   const percentualConcluidasExato = totalGeral > 0 ? (stats.concluidas / totalGeral) * 100 : 0;
   const percentualPendentesExato = totalGeral > 0 ? (stats.pendentes / totalGeral) * 100 : 0;
   const gradienteResumo = totalGeral > 0
-    ? `conic-gradient(#111827 0% ${percentualConcluidasExato}%, #f59e0b ${percentualConcluidasExato}% ${percentualConcluidasExato + percentualPendentesExato}%, #ef4444 ${percentualConcluidasExato + percentualPendentesExato}% 100%)`
+    ? `conic-gradient(#111827 0% ${percentualConcluidasExato}%, #ef4444 ${percentualConcluidasExato}% ${percentualConcluidasExato + percentualPendentesExato}%, #f59e0b ${percentualConcluidasExato + percentualPendentesExato}% 100%)`
     : "#e5e7eb";
   const valorVisivel = (valor) => !secoesVisiveis.resumo ? "••" : carregando ? "—" : valor;
   return (
@@ -153,38 +156,43 @@ export default function StartStats({
           </div>
         </div>
 
-        <div className="relative flex flex-col items-center gap-5 overflow-hidden rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-          <div
-            role="img"
-            aria-label={`Total ${totalGeral} registros: ${stats.concluidas} concluídas, ${stats.pendentes} pendentes e ${stats.justificadas} justificadas`}
-            className="relative z-10 flex h-40 w-40 items-center justify-center rounded-full p-5"
-            style={{ background: secoesVisiveis.resumo && !carregando ? gradienteResumo : "#e5e7eb" }}
-          >
-            <div className="flex h-full w-full flex-col items-center justify-center rounded-full bg-white text-center">
-              {carregando && secoesVisiveis.resumo ? (
-                <Loader2 className="h-7 w-7 animate-spin text-gray-400" />
-              ) : (
-                <>
-                  <span className="block text-2xl font-bold text-gray-900">{valorVisivel(totalGeral)}</span>
-                  <span className="block text-[10px] text-gray-500">Total de registros</span>
-                  <span className="mt-1 block text-xs font-semibold text-gray-700">{valorVisivel(percentualConcluidas)}{secoesVisiveis.resumo && !carregando ? "%" : ""} conclusão média</span>
-                </>
-              )}
-            </div>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+            <p className="text-5xl font-extrabold tracking-tighter text-gray-900">{valorVisivel(percentualConcluidas)}{secoesVisiveis.resumo && !carregando ? "%" : ""}</p>
+            <p className="mt-2 text-sm font-medium text-gray-500">Média de Conclusão</p>
           </div>
-
-          <div className="relative z-10 grid w-full max-w-md grid-cols-3 gap-2 text-center">
-            {[
-              { label: "Concluídas", value: stats.concluidas, color: "bg-gray-900" },
-              { label: "Pendentes", value: stats.pendentes, color: "bg-amber-500" },
-              { label: "Justificadas", value: stats.justificadas, color: "bg-red-500" },
-            ].map((item) => (
-              <div key={item.label} className="min-w-0">
-                <span className={`mx-auto mb-1 block h-2.5 w-2.5 rounded-full ${item.color}`} />
-                <p className="text-[10px] font-medium text-gray-500">{item.label}</p>
-                <p className="text-sm font-bold tabular-nums text-gray-900">{valorVisivel(item.value)}</p>
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+            <div
+              role="img"
+              aria-label={`Total ${totalGeral} registros: ${stats.concluidas} concluídas, ${stats.pendentes} pendentes e ${stats.justificadas} justificadas`}
+              className="relative flex h-40 w-40 items-center justify-center rounded-full p-5"
+              style={{ background: secoesVisiveis.resumo && !carregando ? gradienteResumo : "#e5e7eb" }}
+            >
+              <div className="flex h-full w-full flex-col items-center justify-center rounded-full bg-white text-center">
+                {carregando && secoesVisiveis.resumo ? (
+                  <Loader2 className="h-7 w-7 animate-spin text-gray-400" />
+                ) : (
+                  <>
+                    <span className="block text-2xl font-bold text-gray-900">{valorVisivel(totalGeral)}</span>
+                    <span className="block text-[10px] text-gray-500">Total de registros</span>
+                    <span className="mt-1 block text-xs font-semibold text-gray-700">{valorVisivel(percentualConcluidas)}{secoesVisiveis.resumo && !carregando ? "%" : ""} concluídos</span>
+                  </>
+                )}
               </div>
-            ))}
+            </div>
+            <div className="mt-5 grid w-full max-w-md grid-cols-3 gap-2 text-center">
+              {[
+                { label: "Concluídas", value: stats.concluidas, color: "bg-gray-900" },
+                { label: "Pendentes", value: stats.pendentes, color: "bg-red-500" },
+                { label: "Justificadas", value: stats.justificadas, color: "bg-amber-500" },
+              ].map((item) => (
+                <div key={item.label} className="min-w-0">
+                  <span className={`mx-auto mb-1 block h-2.5 w-2.5 rounded-full ${item.color}`} />
+                  <p className="text-[10px] font-medium text-gray-500">{item.label}</p>
+                  <p className="text-sm font-bold tabular-nums text-gray-900">{valorVisivel(item.value)}</p>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>

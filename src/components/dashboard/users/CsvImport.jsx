@@ -82,19 +82,34 @@ function interpretarArquivo(texto) {
 
   const possuiCabecalho =
     primeiraLinha.some((c) => c.includes("nome")) && primeiraLinha.some((c) => c.includes("email"));
+  const indice = (textoColuna) => primeiraLinha.findIndex((c) => c.includes(textoColuna));
+  const indiceNome = possuiCabecalho ? indice("nome") : 0;
+  const indiceEmail = possuiCabecalho ? indice("email") : 1;
+  const indiceSenha = possuiCabecalho ? indice("senha") : 2;
+  const indiceCpf = possuiCabecalho ? indice("cpf") : 3;
+  const indiceCargo = possuiCabecalho ? indice("cargo") : 4;
+  const indiceUnidade = possuiCabecalho ? indice("unidade") : 5;
+  const possuiColunaSenha = possuiCabecalho ? indiceSenha >= 0 : true;
 
   const linhasDados = possuiCabecalho ? linhas.slice(1) : linhas;
   const numeroLinhaInicial = possuiCabecalho ? 2 : 1;
 
   linhasDados.forEach((partes, index) => {
     const numeroLinha = numeroLinhaInicial + index;
+    const semColunaSenha = !possuiCabecalho && partes.length === 5;
 
-    if (partes.length < 6) {
-      erros.push(`Linha ${numeroLinha}: informe as 6 colunas (Nome, E-mail, Senha, CPF, Cargo e Unidade).`);
+    const quantidadeMinima = possuiCabecalho ? (possuiColunaSenha ? 6 : 5) : 5;
+    if (partes.length < quantidadeMinima) {
+      erros.push(`Linha ${numeroLinha}: informe ${possuiColunaSenha ? "Nome, E-mail, Senha, CPF, Cargo e Unidade" : "Nome, E-mail, CPF, Cargo e Unidade"}.`);
       return;
     }
 
-    const [nome, emailOriginal, senha, cpfOriginal, cargoOriginal, unidadeOriginal] = partes;
+    const nome = partes[indiceNome];
+    const emailOriginal = partes[indiceEmail];
+    const senha = semColunaSenha ? "" : (possuiColunaSenha ? partes[indiceSenha] : "");
+    const cpfOriginal = partes[semColunaSenha ? 2 : indiceCpf];
+    const cargoOriginal = partes[semColunaSenha ? 3 : indiceCargo];
+    const unidadeOriginal = partes[semColunaSenha ? 4 : indiceUnidade];
 
     const email = emailOriginal.trim().toLowerCase();
     const cpf = cpfOriginal.replace(/\D/g, "");
@@ -105,7 +120,7 @@ function interpretarArquivo(texto) {
 
     if (!nome.trim()) { erros.push(`Linha ${numeroLinha}: nome não informado.`); linhaValida = false; }
     if (!validarEmail(email)) { erros.push(`Linha ${numeroLinha}: e-mail inválido. Use ${DOMINIO_PERMITIDO}.`); linhaValida = false; }
-    if (!senha || senha.length < 6) { erros.push(`Linha ${numeroLinha}: senha deve ter no mínimo 6 caracteres.`); linhaValida = false; }
+    if (cargo !== "professor" && (!senha || senha.length < 6)) { erros.push(`Linha ${numeroLinha}: senha deve ter no mínimo 6 caracteres.`); linhaValida = false; }
     if (!validarCPF(cpf)) { erros.push(`Linha ${numeroLinha}: CPF inválido.`); linhaValida = false; }
     if (!CARGOS_VALIDOS.includes(cargo)) { erros.push(`Linha ${numeroLinha}: cargo inválido. Use: ${CARGOS_VALIDOS.join(", ")}.`); linhaValida = false; }
     if (!unidades.length) { erros.push(`Linha ${numeroLinha}: informe ao menos uma unidade.`); linhaValida = false; }
@@ -204,7 +219,10 @@ export default function CsvImport({ onClose, onSuccess, setErro, perfilAtivo, un
         // Permite aproveitar CPF pré-cadastrado isoladamente
         await verificarCPFDisponivel(usuario.cpf, { permitirPreCadastro: true });
 
-        const uid = await criarUsuarioSecundario(usuario.email, usuario.senha);
+        const senhaUsuario = usuario.cargo === "professor"
+          ? usuario.cpf.slice(0, 6)
+          : usuario.senha;
+        const uid = await criarUsuarioSecundario(usuario.email, senhaUsuario);
 
         const payload = {
           nome: usuario.nome,
@@ -295,7 +313,7 @@ export default function CsvImport({ onClose, onSuccess, setErro, perfilAtivo, un
             <p className="mb-2 text-sm font-medium text-gray-700">A ordem das colunas deve ser:</p>
 
             <ol className="space-y-1.5">
-              {["Nome completo", "E-mail institucional", "Senha inicial", "CPF", "Cargo", "Unidade(s)"].map(
+              {["Nome completo", "E-mail institucional", "Senha inicial (opcional para professor)", "CPF", "Cargo", "Unidade(s)"].map(
                 (coluna, index) => (
                   <li key={coluna} className="flex items-center gap-2 text-sm font-medium text-gray-700">
                     <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white text-[10px] font-black shadow-sm">
@@ -309,6 +327,7 @@ export default function CsvImport({ onClose, onSuccess, setErro, perfilAtivo, un
 
             <div className="mt-3 rounded-xl border border-sky-100 bg-sky-50 p-3">
               <p className="text-sm leading-6 text-sky-900">
+                Para professor, a senha será sempre os 6 primeiros dígitos do CPF. Você também pode omitir a coluna Senha e usar apenas Nome, E-mail, CPF, Cargo e Unidade(s).
                 Para informar mais de uma unidade, separe os nomes com ponto e vírgula (;). Exemplo: Icaraí 1; Flamengo.
               </p>
             </div>

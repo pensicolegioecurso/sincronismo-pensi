@@ -1,7 +1,9 @@
+import { Bot } from "lucide-react";
+
 export function TypingIndicator() {
   return (
     <div className="chat-msg chat-msg-bot">
-      <div className="chat-msg-avatar">✦</div>
+      <Bot className="chat-msg-avatar" size={22} strokeWidth={1.8} />
       <div className="chat-msg-bubble chat-typing">
         <span />
         <span />

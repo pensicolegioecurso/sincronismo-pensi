@@ -183,8 +183,8 @@ export default function OverviewTeacherRanking({ professores = [], unidades = []
 
                     <div className="ml-10 mt-2 flex flex-wrap items-center gap-3 text-[10px] font-medium text-gray-500">
                       <span className="flex items-center gap-1"><CheckCircle2 size={12} className="text-emerald-500" /> {professor.concluidas} ok</span>
-                      <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-amber-400" /> {professor.pendentes} pend</span>
-                      <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-blue-400" /> {professor.justificadas} just</span>
+                      <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-red-400" /> {professor.pendentes} pend</span>
+                      <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-amber-400" /> {professor.justificadas} just</span>
                     </div>
                   </div>
                 );

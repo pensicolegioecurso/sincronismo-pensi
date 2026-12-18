@@ -1,7 +1,7 @@
 import { createSign, createVerify } from "node:crypto";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
-const DATASTORE_SCOPE = "https://www.googleapis.com/auth/datastore";
+const DATASTORE_SCOPE = "https://www.googleapis.com/auth/cloud-platform";
 const CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
 
 let cachedAccessToken = null;
@@ -192,6 +192,7 @@ export async function firestoreGetDocument(config, collection, docId, transactio
   if (response.status === 404) {
     return { exists: false, data: null };
   }
+
   if (!response.ok) {
     const errText = await response.text().catch(() => "");
     throw new Error(`Firestore GET error (${response.status}): ${errText.slice(0, 160)}`);
@@ -203,6 +204,57 @@ export async function firestoreGetDocument(config, collection, docId, transactio
     name: doc.name,
     data: decodeFirestoreFields(doc.fields || {}),
   };
+}
+
+export async function firebaseUpdateAuthEmail(config, uid, email) {
+  const token = await getServiceAccessToken(config);
+  const response = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:update", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      localId: uid,
+      email,
+      returnSecureToken: false,
+    }),
+  });
+  if (!response.ok) {
+    const errText = await response.text().catch(() => "");
+    throw new Error(`Firebase Auth update error (${response.status}): ${errText.slice(0, 160)}`);
+  }
+  return response.json();
+}
+
+export async function firestoreListCollection(config, collectionId) {
+  const token = await getServiceAccessToken(config);
+  const url = `https://firestore.googleapis.com/v1/projects/${config.projectId}/databases/(default)/documents:runQuery`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId }],
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => "");
+    throw new Error(`Firestore runQuery error (${response.status}): ${errText.slice(0, 160)}`);
+  }
+
+  const rows = await response.json();
+  return rows
+    .filter((row) => row.document)
+    .map((row) => ({
+      id: String(row.document.name || "").split("/").pop(),
+      data: decodeFirestoreFields(row.document.fields || {}),
+    }));
 }
 
 export async function firestoreFindUserByEmail(config, email) {
@@ -246,6 +298,43 @@ export async function firestoreFindUserByEmail(config, email) {
     exists: true,
     id: String(doc.name || "").split("/").pop(),
     data: decodeFirestoreFields(doc.fields || {}),
+  };
+}
+
+export async function firestoreFindCpfByUid(config, uid) {
+  const token = await getServiceAccessToken(config);
+  const url = `https://firestore.googleapis.com/v1/projects/${config.projectId}/databases/(default)/documents:runQuery`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: "cpfs" }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: "uid" },
+            op: "EQUAL",
+            value: { stringValue: uid },
+          },
+        },
+        limit: 1,
+      },
+    }),
+  });
+  if (!response.ok) {
+    const errText = await response.text().catch(() => "");
+    throw new Error(`Firestore runQuery error (${response.status}): ${errText.slice(0, 160)}`);
+  }
+  const rows = await response.json();
+  const doc = Array.isArray(rows) ? rows.find((item) => item?.document)?.document : null;
+  if (!doc) return null;
+  const dados = decodeFirestoreFields(doc.fields || {});
+  return {
+    cpf: String(dados.cpf || "").replace(/\D/g, ""),
+    id: String(doc.name || "").split("/").pop(),
   };
 }
 

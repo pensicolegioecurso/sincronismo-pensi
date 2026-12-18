@@ -17,6 +17,7 @@ export default function Home({ onLogin, onGoogleLogin, onRegister, heroImageLink
   const [googleVerificationError, setGoogleVerificationError] = useState("");
   const [googleVerificationLoading, setGoogleVerificationLoading] = useState(false);
   const [googleVerificationResetKey, setGoogleVerificationResetKey] = useState(0);
+  const [pendingGoogle, setPendingGoogle] = useState(null);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -28,8 +29,17 @@ export default function Home({ onLogin, onGoogleLogin, onRegister, heroImageLink
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
-  const openGoogleVerification = () => {
+  const openGoogleVerification = async () => {
     setGoogleVerificationError("");
+    setGoogleVerificationLoading(true);
+    const result = await onGoogleLogin();
+    setGoogleVerificationLoading(false);
+    if (!result?.ok || !result.pendingGoogle) {
+      setGoogleVerificationError(result?.message || "Não foi possível abrir o Google.");
+      setGoogleVerificationOpen(true);
+      return;
+    }
+    setPendingGoogle(result.pendingGoogle);
     setGoogleVerificationOpen(true);
   };
 
@@ -43,7 +53,7 @@ export default function Home({ onLogin, onGoogleLogin, onRegister, heroImageLink
     if (!token) return;
     setGoogleVerificationLoading(true);
     setGoogleVerificationError("");
-    const result = await onGoogleLogin(token);
+    const result = await onGoogleLogin(token, pendingGoogle);
     if (!result?.ok) {
       setGoogleVerificationError(result?.message || "Não foi possível entrar com o Google.");
       setGoogleVerificationResetKey((key) => key + 1);
@@ -52,6 +62,7 @@ export default function Home({ onLogin, onGoogleLogin, onRegister, heroImageLink
     }
     setGoogleVerificationOpen(false);
     setGoogleVerificationLoading(false);
+    setPendingGoogle(null);
   };
 
   return (
@@ -132,12 +143,12 @@ export default function Home({ onLogin, onGoogleLogin, onRegister, heroImageLink
               <div className="flex min-h-[65px] items-center justify-center">
                 <span className="h-6 w-6 animate-spin rounded-full border-2 border-gray-300 border-t-[#111]" />
               </div>
-            ) : (
+            ) : pendingGoogle ? (
               <TurnstileChallenge
                 onToken={handleGoogleVerified}
                 resetKey={googleVerificationResetKey}
               />
-            )}
+            ) : null}
           </div>
         </div>
       )}

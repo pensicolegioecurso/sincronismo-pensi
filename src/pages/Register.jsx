@@ -1,8 +1,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { useAuth } from "../hooks/useAuth";
 import { useMaterias } from "../hooks/useMaterias";
-import { UNIDADES } from "../data/unidades";
-import { useTurmas } from "../hooks/useTurmas";
+import { useDadosCadastroPublicos } from "../hooks/useDadosCadastroPublicos";
 import { validarEmailInstitucional } from "../utils/validators";
 import {
   formatarCPF,
@@ -71,7 +70,12 @@ export default function Register({ onNavigate }) {
   const pwaMode = estaNoModoPwa();
   const { register, atualizarPerfil, vincularCPF, aceitarTermos, user } = useAuth();
   const { materias } = useMaterias();
-  const { getSeriesPorUnidades, getTurmasPorUnidadesESeries } = useTurmas({ somenteAtivas: true });
+  const {
+    unidades: unidadesDisponiveis,
+    carregando: carregandoDadosCadastro,
+    getSeriesPorUnidades,
+    getTurmasPorUnidadesESeries,
+  } = useDadosCadastroPublicos();
 
   // Passo 0 = Validação obrigatória de CPF; 1 = Dados/Google; 2 = Disciplinas; 3 = Unidades; 4 = Séries/Turmas
   const [baseStep, setBaseStep] = useState(0);
@@ -128,7 +132,6 @@ export default function Register({ onNavigate }) {
 
       setCpf(pending.cpf || "");
       setCpfTicket(pending.cpfTicket || null);
-      setTermosAceitos(true);
 
       const gUser = redirect.result.user;
       if (!gUser.email || !gUser.email.toLowerCase().endsWith(DOMINIO_PERMITIDO.toLowerCase())) {
@@ -512,10 +515,6 @@ export default function Register({ onNavigate }) {
 
   const handleGoogleLogin = async () => {
     setErro("");
-    if (!termosAceitos) {
-      setErro("Aceite os Termos de Uso e a Política de Privacidade antes de continuar com o Google.");
-      return;
-    }
     if (!cpfVerificado || Date.now() >= Number(cpfTicket?.expiresAt || 0)) {
       reiniciarValidacaoCPF("Valide seu CPF pré-cadastrado antes de continuar com o Google.");
       return;
@@ -643,7 +642,6 @@ export default function Register({ onNavigate }) {
 
             {baseStep === 1 && !googleUser && (
               <>
-                <TermsConsentCheckbox checked={termosAceitos} onChange={setTermosAceitos} id="register-google-legal-consent" />
                 <AuthGoogleButton
                   onClick={handleGoogleLogin}
                   loading={googleLoading}
@@ -716,7 +714,11 @@ export default function Register({ onNavigate }) {
                     <p className="text-[13px] text-gray-500 font-medium">Marque todas as unidades em que você leciona.</p>
                     <RegisterCountBadge count={unidades.length} singular="selecionada" plural="selecionadas" />
                   </div>
-                  <RegisterSelectionGroup titulo="Unidades" icon={MapPin} items={UNIDADES.map((u) => ({ value: u, label: u }))} selecionados={unidades} onToggle={(item) => toggleItem(setUnidades, item)} altura="max-h-[320px]" />
+                  {carregandoDadosCadastro ? (
+                    <p className="text-sm text-gray-500">Carregando unidades...</p>
+                  ) : (
+                    <RegisterSelectionGroup titulo="Unidades" icon={MapPin} items={unidadesDisponiveis.map((u) => ({ value: u, label: u }))} selecionados={unidades} onToggle={(item) => toggleItem(setUnidades, item)} altura="max-h-[320px]" />
+                  )}
                 </div>
               )}
 

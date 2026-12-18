@@ -26,7 +26,7 @@ export function ChatInput({ onSend, disabled }) {
 
       <textarea
         className="w-full bg-transparent text-[15px] font-medium text-gray-900 outline-none resize-none py-2 placeholder:text-gray-400"
-        placeholder="Pergunte qualquer coisa..."
+        placeholder="Digite o número da opção..."
         value={texto}
         onChange={(e) => setTexto(e.target.value)}
         onKeyDown={(e) => {

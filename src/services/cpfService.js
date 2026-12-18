@@ -4,6 +4,7 @@ import {
   getDoc,
   runTransaction,
   serverTimestamp,
+  deleteField,
 } from "firebase/firestore";
 
 import { db } from "./firebase";
@@ -301,6 +302,64 @@ export async function salvarUsuarioComCPF(
   });
 
   return { ok: true, uid, cpf };
+}
+
+export async function alterarCPFUsuario(uid, novoCPF, cpfAtual) {
+  const cpfNovo = normalizarCPF(novoCPF);
+  const cpfAntigo = normalizarCPF(cpfAtual);
+
+  if (!uid) {
+    throw new Error("UID do usuário não informado.");
+  }
+  if (!validarCPF(cpfNovo)) {
+    throw erroCPF("cpf/invalido", "O novo CPF informado é inválido.");
+  }
+  if (cpfNovo === cpfAntigo) {
+    return { ok: true, uid, cpf: cpfNovo };
+  }
+
+  const referenciaNovo = doc(db, "cpfs", cpfNovo);
+  const referenciaAntigo = cpfAntigo ? doc(db, "cpfs", cpfAntigo) : null;
+  const referenciaUsuario = doc(db, "users", uid);
+
+  await runTransaction(db, async (transaction) => {
+    const [novoSnap, usuarioSnap, antigoSnap] = await Promise.all([
+      transaction.get(referenciaNovo),
+      transaction.get(referenciaUsuario),
+      referenciaAntigo ? transaction.get(referenciaAntigo) : Promise.resolve(null),
+    ]);
+
+    if (!usuarioSnap.exists()) {
+      throw new Error("Perfil do usuário não encontrado.");
+    }
+    if (novoSnap.exists() && novoSnap.data().uid && novoSnap.data().uid !== uid) {
+      throw erroCPF("cpf/ja-vinculado", "Este CPF já pertence a outro usuário.");
+    }
+
+    transaction.update(referenciaUsuario, {
+      cpf: cpfNovo,
+      cpfVinculado: true,
+      atualizadoEm: serverTimestamp(),
+    });
+
+    transaction.set(referenciaNovo, {
+      cpf: cpfNovo,
+      uid,
+      origem: "alterado-admin",
+      criadoEm: novoSnap.exists() ? novoSnap.data().criadoEm || serverTimestamp() : serverTimestamp(),
+      atualizadoEm: serverTimestamp(),
+    }, { merge: true });
+
+    if (referenciaAntigo && antigoSnap?.exists() && antigoSnap.data().uid === uid) {
+      transaction.update(referenciaAntigo, {
+        uid: deleteField(),
+        origem: "cpf-removido-admin",
+        atualizadoEm: serverTimestamp(),
+      });
+    }
+  });
+
+  return { ok: true, uid, cpf: cpfNovo };
 }
 
 // Consulta exclusiva do cadastro público.

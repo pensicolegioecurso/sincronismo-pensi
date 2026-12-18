@@ -25,6 +25,7 @@ import {
   GoogleAuthProvider,
   browserLocalPersistence,
   setPersistence,
+  signInWithCredential,
   signInWithPopup,
   signOut,
 } from "firebase/auth";
@@ -87,6 +88,11 @@ const HERO_IMAGE_LINKS = {
 
 const DOMINIO_PERMITIDO = import.meta.env.VITE_DOMINIO_PERMITIDO || "@pensi.com.br";
 
+function estaNoModoPwa() {
+  return window.matchMedia("(display-mode: standalone)").matches
+    || window.navigator.standalone === true;
+}
+
 
 function telaDoCargo(cargo) {
   if (CARGOS_ADMIN.includes(cargo)) return "admin";
@@ -132,22 +138,38 @@ export default function App() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [transitioningRole, setTransitioningRole] = useState(false);
 
-  const handleHomeGoogleLogin = useCallback(async (turnstileToken) => {
+  const handleHomeGoogleLogin = useCallback(async (turnstileToken, pendingGoogle) => {
     try {
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: "select_account" });
-      const popupPromise = signInWithPopup(auth, provider);
-      const persistencePromise = setPersistence(auth, browserLocalPersistence);
-      const result = await popupPromise;
+      if (!pendingGoogle) {
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: "select_account" });
+        const result = await signInWithPopup(auth, provider);
+        const credential = GoogleAuthProvider.credentialFromResult(result);
+        await setPersistence(auth, browserLocalPersistence);
+        await signOut(auth);
+        return {
+          ok: true,
+          pendingGoogle: {
+            credential,
+            email: result.user.email || "",
+          },
+        };
+      }
+
       await validarTurnstile(turnstileToken);
-      await persistencePromise;
-      const firebaseUser = result.user;
+      const credentialResult = await signInWithCredential(auth, pendingGoogle.credential);
+      const firebaseUser = credentialResult.user;
       if (!firebaseUser.email?.toLowerCase().endsWith(DOMINIO_PERMITIDO.toLowerCase())) {
         await signOut(auth);
         return { ok: false, message: `Use um e-mail ${DOMINIO_PERMITIDO} para entrar.` };
       }
       const perfilSnap = await getDoc(doc(db, "users", firebaseUser.uid));
-      if (perfilSnap.exists() && (perfilSnap.data().acessoBloqueado === true || perfilSnap.data().loginBloqueado === true)) {
+      const perfil = perfilSnap.exists() ? perfilSnap.data() : null;
+      if (!perfil || perfil.perfilIncompleto === true) {
+        await signOut(auth);
+        return { ok: false, message: "Conta não cadastrada. Cadastre-se para criar seu acesso." };
+      }
+      if (perfil.acessoBloqueado === true || perfil.loginBloqueado === true) {
         await signOut(auth);
         return { ok: false, message: "Conta bloqueada. Solicite desbloqueio ao Admin ou ao Núcleo." };
       }
@@ -196,7 +218,11 @@ export default function App() {
 
       const path = target === "home" ? "/" : `/${target}`;
 
-      window.history.pushState({}, "", path);
+      if (target === "login") {
+        window.history.replaceState({}, "", path);
+      } else {
+        window.history.pushState({}, "", path);
+      }
       setScreen(target);
     },
     []
@@ -214,6 +240,19 @@ export default function App() {
       window.removeEventListener("popstate", handlePopState);
     };
   }, []);
+
+  useEffect(() => {
+    if (
+      loading
+      || user
+      || !estaNoModoPwa()
+      || ["login", "register", "redefine", "auth", "auth-callback"].includes(screen)
+    ) {
+      return;
+    }
+
+    navigate("login");
+  }, [loading, user, screen, navigate]);
 
   useEffect(() => {
     if (!transitioningRole || !perfilAtivo || telaDoCargo(perfilAtivo) !== screen) return undefined;
@@ -339,7 +378,7 @@ export default function App() {
     const resultado = await logout();
     if (!resultado?.ok) return resultado;
     setPerfilAtivoState(null);
-    navigate("home");
+    navigate("login");
     return resultado;
   };
 

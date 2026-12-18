@@ -1,12 +1,10 @@
 import { useRef, useEffect } from "react";
-import { ChevronDown, ArrowUpRight, Bot } from "lucide-react";
+import { ArrowUpRight, Bot } from "lucide-react";
 import { ChatMessage } from "./components/ChatMessage";
 import { ChatInput } from "./components/ChatInput";
 import { TypingIndicator } from "./components/TypingIndicator";
-import { SuggestionChips } from "./components/SuggestionChips";
 import { useChatEngine } from "./hooks/useChatEngine";
 import { useChatContext } from "./hooks/useChatContext";
-import { SUGESTOES_INICIAIS } from "./data/sugestoes";
 
 export default function ChatPage({ onClose }) {
   const ctx = useChatContext();
@@ -20,17 +18,14 @@ export default function ChatPage({ onClose }) {
     });
   }, [messages, typing]);
 
-  const isTelaInicial = messages.length === 0;
-
   return (
-    // h-full absoluto para preencher exatamente o card do dashboard
-        <div className="flex flex-col w-full h-[700px] bg-white relative">
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-white" style={{ fontFamily: "inherit" }}>
       
       {/* Header Fixo */}
       <header className="flex items-center justify-between px-6 py-4 shrink-0 border-b border-gray-100">
-        <div className="flex items-center gap-2 text-[15px] font-semibold text-gray-800 hover:bg-gray-50 px-2 py-1 -ml-2 rounded-lg transition-colors cursor-pointer">
-          Nova conversa
-          <ChevronDown size={16} className="text-gray-500" />
+        <div className="flex items-center gap-2 text-[15px] font-semibold text-gray-800">
+          <Bot size={21} strokeWidth={1.8} />
+          <span>Assistente</span>
         </div>
         {onClose && (
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 transition-colors" aria-label="Fechar">
@@ -39,52 +34,26 @@ export default function ChatPage({ onClose }) {
         )}
       </header>
 
-      {/* Área de Mensagens: flex-1 faz ela ocupar TODO o espaço restante, e o overflow-y-auto faz o scroll interno */}
-      <main 
-        className={`flex-1 w-full overflow-y-auto ${isTelaInicial ? "flex flex-col items-center justify-center" : ""}`} 
+      <main
+        className="min-h-0 flex-1 overflow-y-auto"
         ref={scrollRef}
       >
-        {isTelaInicial ? (
-          
-          /* TELA INICIAL */
-          <div className="w-full max-w-[800px] px-4 flex flex-col items-center pb-20">
-            <div className="mb-10 flex h-20 w-20 items-center justify-center rounded-3xl bg-gray-50 border border-gray-100 shadow-sm">
-              <Bot size={40} className="text-[#111]" strokeWidth={1.5} />
-            </div>
-
-            <div className="w-full">
-              <ChatInput onSend={send} disabled={typing} />
-            </div>
-
-            <div className="w-full mt-6 flex justify-center">
-              <SuggestionChips sugestoes={SUGESTOES_INICIAIS} onPick={send} />
-            </div>
-          </div>
-
-        ) : (
-          
-          /* TELA DE CONVERSA */
-          <div className="w-full max-w-[800px] mx-auto py-8 px-4 flex flex-col gap-6">
-            {messages.map((m) => (
-              <ChatMessage key={m.id} msg={m} onSugestao={send} />
-            ))}
-            {typing && <TypingIndicator />}
-          </div>
-
-        )}
+        <div className="mx-auto flex w-full max-w-[800px] flex-col gap-6 px-4 py-8">
+          {messages.map((m) => (
+            <ChatMessage key={m.id} msg={m} onSugestao={send} />
+          ))}
+          {typing && <TypingIndicator />}
+        </div>
       </main>
 
-      {/* Rodapé do Input: shrink-0 garante que ele NUNCA será esmagado e fica no fundo do chat */}
-      {!isTelaInicial && (
-        <div className="shrink-0 bg-white border-t border-gray-100 p-4 flex flex-col items-center">
-          <div className="w-full max-w-[800px]">
-              <button onClick={reset} className="text-xs font-medium text-gray-400 hover:text-gray-600 mb-2 ml-2">
-                Limpar conversa
-              </button>
-              <ChatInput onSend={send} disabled={typing} />
-          </div>
+      <footer className="shrink-0 border-t border-gray-100 bg-white p-4">
+        <div className="mx-auto w-full max-w-[800px]">
+          <button onClick={reset} className="mb-2 ml-2 text-xs font-medium text-gray-400 hover:text-gray-600">
+            Limpar conversa
+          </button>
+          <ChatInput onSend={send} disabled={typing} />
         </div>
-      )}
+      </footer>
     </div>
   );
 }

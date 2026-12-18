@@ -380,11 +380,19 @@ export function AuthProvider({ children }) {
       await setPersistence(auth, manterConectado ? browserLocalPersistence : browserSessionPersistence);
       const credencial = await signInWithEmailAndPassword(auth, emailNormalizado, senha);
       const perfilSnap = await getDoc(doc(db, "users", credencial.user.uid));
-      if (perfilSnap.exists() && (
-        perfilSnap.data().acessoBloqueado === true
-        || perfilSnap.data().loginBloqueado === true
-        || Number(perfilSnap.data().tentativasSenha || 0) >= MAX_TENTATIVAS_LOGIN
-      )) {
+      const perfil = perfilSnap.exists() ? perfilSnap.data() : null;
+      if (!perfil || perfil.perfilIncompleto === true) {
+        await signOut(auth);
+        return {
+          ok: false,
+          message: "Conta não cadastrada. Cadastre-se para criar seu acesso.",
+        };
+      }
+      if (
+        perfil.acessoBloqueado === true
+        || perfil.loginBloqueado === true
+        || Number(perfil.tentativasSenha || 0) >= MAX_TENTATIVAS_LOGIN
+      ) {
         await signOut(auth);
         return { ok: false, bloqueado: true, message: MENSAGEM_CONTA_BLOQUEADA };
       }
@@ -395,6 +403,12 @@ export function AuthProvider({ children }) {
     } catch (err) {
       console.error("Erro no login:", err);
       if (String(err.code || "").startsWith("turnstile/")) return { ok: false, message: err.message };
+      if (err.code === "auth/user-not-found") {
+        return {
+          ok: false,
+          message: "Conta não encontrada. Cadastre-se para criar seu acesso.",
+        };
+      }
       if (["auth/invalid-credential", "auth/invalid-login-credentials", "auth/wrong-password", "auth/user-not-found", "auth/too-many-requests"].includes(err.code)) {
         try {
           const resultado = await chamarLoginAttempt({ action: "fail", email: emailNormalizado });

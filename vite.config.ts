@@ -7,6 +7,7 @@ import { VitePWA } from 'vite-plugin-pwa'
 import { enforceTurnstileRateLimit, validateTurnstileToken } from './server/turnstileValidation.js'
 import { handleLinkCpf, handleVerifyCpf } from './server/cpfValidation.js'
 import { handleLoginAttempt } from './server/loginAttempt.js'
+import updateUserIdentityHandler from './api/update-user-identity.js'
 
 function registerJsonPostRoute(
   server: ViteDevServer,
@@ -100,6 +101,28 @@ function securityDevApis(env: Record<string, string>): Plugin {
       registerJsonPostRoute(server, '/api/login-attempt', ({ req, body }) =>
         handleLoginAttempt({ req, body, env: mergedEnv })
       )
+
+      registerJsonPostRoute(server, '/api/update-user-identity', async ({ req, body }) => {
+        let status = 200
+        let responseBody: Record<string, unknown> = {}
+        const vercelResponse = {
+          status(code: number) {
+            status = code
+            return vercelResponse
+          },
+          json(payload: Record<string, unknown>) {
+            responseBody = payload
+            return vercelResponse
+          },
+        }
+
+        await updateUserIdentityHandler(
+          Object.assign(req, { body }),
+          vercelResponse,
+        )
+
+        return { status, body: responseBody }
+      })
     },
   }
 }

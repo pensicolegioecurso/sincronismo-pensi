@@ -1,20 +1,18 @@
 
 // src/components/dashboard/TeacherProfileModal.jsx
-import { createPortal } from "react-dom";
 import { useState, useEffect, useMemo } from "react";
 import { collection, query, where, getDocs } from "firebase/firestore";
 import { db } from "../../services/firebase";
 import { useCalendario } from "../../hooks/useCalendario";
 import { parseTurmasPorUnidade, chaveTurma } from "../../utils/turmas";
 import { obterDataAtual, obterLimiteDePendencias } from "../../config/dataAtual";
-import { Loader2 } from "lucide-react";
-import { useBottomSheet } from "../../hooks/useBottomSheet";
+import { CalendarDays, Loader2, MessageCircle, Star, UserRound } from "lucide-react";
 import { agruparUnidades, extrairUnidades, unidadeDentroDoEscopo } from "../../utils/unidades";
-import BottomSheetHandle from "./BottomSheetHandle";
-
-import ProfileHeader from "./profile/ProfileHeader";
+import ModalShell from "./users/ModalShell";
 import ProfileTabs from "./profile/ProfileTabs";
 import ProfileCheckList from "./profile/ProfileCheckList";
+import { formatarCPF, normalizarCPF, validarCPF } from "../../services/cpfService";
+import { atualizarIdentidadeUsuario, obterIdentidadeUsuario } from "../../services/userIdentity";
 
 function normalizarTexto(t) {
   return String(t || "")
@@ -47,8 +45,7 @@ function gerarDiasUteis(dataInicio, dataFim) {
   return dias;
 }
 
-export default function TeacherProfileModal({ user, perfilAtivo, unidadesEscopo, onClose, onDirectMessage, onAddShortcut }) {
-  const { closing, close } = useBottomSheet(onClose);
+export default function TeacherProfileModal({ user, perfilAtivo, unidadesEscopo, onClose, onDirectMessage, onAddShortcut, podeAlterarCPF = false, podeEditarIdentidade = false, onCPFChanged, onIdentityChanged, modo = "historico" }) {
   const { isDiaLetivo, calendarios } = useCalendario();
 
   const [abaAtiva, setAbaAtiva] = useState("pendente");
@@ -56,9 +53,46 @@ export default function TeacherProfileModal({ user, perfilAtivo, unidadesEscopo,
   const [pendentesGerados, setPendentesGerados] = useState([]);
   const [carregando, setCarregando] = useState(true);
   const [erroCarregamento, setErroCarregamento] = useState("");
+  const [mesFiltro, setMesFiltro] = useState(() => new Date().toISOString().slice(0, 7));
+  const [cpfAtual, setCpfAtual] = useState(() => formatarCPF(user?.cpf));
+  const [novoCpf, setNovoCpf] = useState(() => formatarCPF(user?.cpf));
+  const [salvandoCpf, setSalvandoCpf] = useState(false);
+  const [erroCpf, setErroCpf] = useState("");
+  const [sucessoCpf, setSucessoCpf] = useState("");
+  const [nomeDraft, setNomeDraft] = useState(user?.nome || "");
+  const [usernameDraft, setUsernameDraft] = useState(user?.username || "");
+  const [emailDraft, setEmailDraft] = useState(user?.email || "");
+  const [salvandoIdentidade, setSalvandoIdentidade] = useState(false);
+  const [erroIdentidade, setErroIdentidade] = useState("");
+  const [sucessoIdentidade, setSucessoIdentidade] = useState("");
   const unidadesPermitidas = useMemo(() => extrairUnidades(unidadesEscopo), [unidadesEscopo]);
   const escopoRestrito = perfilAtivo === "regional"
     || ["diretor", "direcao", "coordenador"].includes(perfilAtivo);
+
+  useEffect(() => {
+    const cpfFormatado = formatarCPF(user?.cpf);
+    setCpfAtual(cpfFormatado);
+    setNovoCpf(cpfFormatado);
+    setNomeDraft(user?.nome || "");
+    setUsernameDraft(user?.username || "");
+    setEmailDraft(user?.email || "");
+  }, [user?.cpf, user?.nome, user?.username, user?.email]);
+
+  useEffect(() => {
+    if (modo !== "editar" || !podeAlterarCPF) return undefined;
+    let ativo = true;
+    obterIdentidadeUsuario(user.id || user.uid)
+      .then((identidade) => {
+        if (!ativo) return;
+        const cpfFormatado = formatarCPF(identidade?.cpf);
+        setCpfAtual(cpfFormatado);
+        setNovoCpf(cpfFormatado);
+      })
+      .catch((error) => {
+        console.warn("Não foi possível carregar o CPF atual:", error);
+      });
+    return () => { ativo = false; };
+  }, [modo, podeAlterarCPF, user?.id, user?.uid]);
 
   const turmasAtivasPorUnidade = useMemo(() => {
     if (!user) return {};
@@ -255,50 +289,169 @@ export default function TeacherProfileModal({ user, perfilAtivo, unidadesEscopo,
     };
   }, [user, perfilAtivo, escopoRestrito, unidadesPermitidas, calendarios, isDiaLetivo, turmasAtivasPorUnidade]);
 
-  const counts = {
-    pendente: pendentesGerados.length,
-    feito: checksReais.filter((c) => c.tipo !== "justificativa" && c.status !== "pendente").length,
-    justificado: checksReais.filter((c) => c.tipo === "justificativa" && c.decisaoJustificativa === "aprovada").length,
-  };
+  const pendentesFiltrados = useMemo(
+    () => pendentesGerados.filter((item) => !mesFiltro || String(item.dataReal || "").startsWith(mesFiltro)),
+    [pendentesGerados, mesFiltro]
+  );
+  const checksFiltrados = useMemo(
+    () => checksReais.filter((item) => !mesFiltro || String(item.dataReal || "").startsWith(mesFiltro)),
+    [checksReais, mesFiltro]
+  );
 
   const listaAtiva =
     abaAtiva === "pendente"
-      ? pendentesGerados
+      ? pendentesFiltrados
       : abaAtiva === "justificado"
-        ? checksReais.filter(
+        ? checksFiltrados.filter(
             (c) =>
               c.tipo === "justificativa" && c.decisaoJustificativa === "aprovada"
           )
-        : checksReais.filter(
+        : checksFiltrados.filter(
             (c) =>
               c.tipo !== "justificativa" && c.status !== "pendente"
           );
 
-  
-return createPortal(
-  <div
-    className={`bottom-sheet-backdrop fixed inset-0 z-[999999] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`}
-    onClick={(event) => { if (event.target === event.currentTarget) close(); }}
-  >
-    <section
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Perfil de ${user?.nome || "Professor"}`}
-      onClick={(event) => event.stopPropagation()}
-      className={`bottom-sheet-panel flex max-h-[94dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white font-sans shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`}
-    >
-      <BottomSheetHandle onClose={close} />
-      <ProfileHeader user={user} onClose={close} onDirectMessage={onDirectMessage} onAddShortcut={onAddShortcut} />
+  const counts = {
+    pendente: pendentesFiltrados.length,
+    feito: checksFiltrados.filter((item) => item.tipo !== "justificativa" && item.status !== "pendente").length,
+    justificado: checksFiltrados.filter((item) => item.tipo === "justificativa" && item.decisaoJustificativa === "aprovada").length,
+  };
 
-      <div className="border-b border-gray-100 bg-white p-4">
-        <ProfileTabs
+  const alterarCPF = async () => {
+    setErroCpf("");
+    setSucessoCpf("");
+    const cpfNormalizado = normalizarCPF(novoCpf);
+    if (!validarCPF(cpfNormalizado)) {
+      setErroCpf("Informe um CPF válido.");
+      return;
+    }
+    setSalvandoCpf(true);
+    try {
+      await atualizarIdentidadeUsuario({
+        uid: user.id || user.uid,
+        cpf: cpfNormalizado,
+      });
+      const cpfFormatado = formatarCPF(cpfNormalizado);
+      setCpfAtual(cpfFormatado);
+      setNovoCpf(cpfFormatado);
+      setSucessoCpf("CPF atualizado.");
+      onCPFChanged?.(user.id || user.uid, cpfNormalizado);
+    } catch (error) {
+      console.error("Erro ao alterar CPF:", error);
+      setErroCpf(error?.message || "Não foi possível alterar o CPF.");
+    } finally {
+      setSalvandoCpf(false);
+    }
+  };
+
+  const salvarIdentidade = async () => {
+    setErroIdentidade("");
+    setSucessoIdentidade("");
+    setSalvandoIdentidade(true);
+    try {
+      await atualizarIdentidadeUsuario({
+        uid: user.id || user.uid,
+        nome: nomeDraft,
+        username: usernameDraft,
+        email: emailDraft,
+      });
+      setSucessoIdentidade("Dados atualizados.");
+      onIdentityChanged?.(user.id || user.uid, {
+        nome: nomeDraft.trim(),
+        username: usernameDraft.trim().replace(/^@+/, "").toLowerCase(),
+        email: emailDraft.trim().toLowerCase(),
+      });
+    } catch (error) {
+      console.error("Erro ao atualizar identidade:", error);
+      setErroIdentidade(error?.message || "Não foi possível atualizar os dados.");
+    } finally {
+      setSalvandoIdentidade(false);
+    }
+  };
+
+  
+  return (
+    <ModalShell
+      title="Perfil do professor"
+      subtitle={user?.nome || "Usuário"}
+      icon={UserRound}
+      maxWidth="max-w-xl"
+      onClose={onClose}
+    >
+      <div className="space-y-4 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-gray-50 p-4">
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-gray-900">{user?.nome || "Usuário"}</p>
+            <p className="truncate text-xs font-medium text-gray-500">{user?.email || "Sem e-mail"}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            {onDirectMessage && <button type="button" onClick={() => onDirectMessage(user)} className="flex items-center gap-2 rounded-xl bg-pensi-yellow px-3 py-2 text-xs font-semibold text-gray-950"><MessageCircle size={15} /> Direct</button>}
+            {onAddShortcut && <button type="button" onClick={() => onAddShortcut(user)} className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-gray-700"><Star size={15} /> Atalho</button>}
+          </div>
+        </div>
+
+        {modo === "editar" && podeAlterarCPF && (
+          <div className="rounded-2xl border border-gray-100 bg-white p-4">
+            <label htmlFor="cpf-perfil-usuario" className="mb-2 block text-xs font-semibold text-gray-700">CPF do usuário</label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                id="cpf-perfil-usuario"
+                value={novoCpf || formatarCPF(user?.cpf)}
+                onChange={(event) => setNovoCpf(formatarCPF(event.target.value))}
+                onFocus={(event) => event.currentTarget.select()}
+                inputMode="numeric"
+                maxLength={14}
+                autoComplete="off"
+                className="min-h-11 min-w-0 flex-1 rounded-xl border border-gray-200 px-3 text-sm font-medium outline-none focus:border-gray-400"
+              />
+              <button type="button" disabled={salvandoCpf || normalizarCPF(novoCpf) === normalizarCPF(cpfAtual)} onClick={alterarCPF} className="min-h-11 rounded-xl bg-gray-900 px-4 text-sm font-semibold text-white disabled:opacity-50">
+                {salvandoCpf ? "Salvando…" : "Alterar CPF"}
+              </button>
+            </div>
+            {erroCpf && <p role="alert" className="mt-2 text-xs font-semibold text-rose-700">{erroCpf}</p>}
+            {sucessoCpf && <p className="mt-2 text-xs font-semibold text-emerald-700">{sucessoCpf}</p>}
+          </div>
+        )}
+
+        {modo === "editar" && podeEditarIdentidade && (
+          <div className="rounded-2xl border border-gray-100 bg-white p-4">
+            <h3 className="mb-3 text-sm font-semibold text-gray-900">Editar identidade</h3>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs font-semibold text-gray-700">
+                Nome
+                <input value={nomeDraft} onChange={(event) => setNomeDraft(event.target.value)} className="mt-1 min-h-11 w-full rounded-xl border border-gray-200 px-3 text-sm font-medium outline-none focus:border-gray-400" />
+              </label>
+              <label className="text-xs font-semibold text-gray-700">
+                @username
+                <input value={usernameDraft} onChange={(event) => setUsernameDraft(event.target.value.replace(/^@+/, ""))} maxLength={20} className="mt-1 min-h-11 w-full rounded-xl border border-gray-200 px-3 text-sm font-medium outline-none focus:border-gray-400" />
+              </label>
+              <label className="text-xs font-semibold text-gray-700 sm:col-span-2">
+                E-mail
+                <input type="email" value={emailDraft} onChange={(event) => setEmailDraft(event.target.value)} className="mt-1 min-h-11 w-full rounded-xl border border-gray-200 px-3 text-sm font-medium outline-none focus:border-gray-400" />
+              </label>
+            </div>
+            <button type="button" disabled={salvandoIdentidade} onClick={salvarIdentidade} className="mt-3 min-h-11 w-full rounded-xl bg-gray-900 px-4 text-sm font-semibold text-white disabled:opacity-50">
+              {salvandoIdentidade ? "Salvando…" : "Salvar dados"}
+            </button>
+            {erroIdentidade && <p role="alert" className="mt-2 text-xs font-semibold text-rose-700">{erroIdentidade}</p>}
+            {sucessoIdentidade && <p className="mt-2 text-xs font-semibold text-emerald-700">{sucessoIdentidade}</p>}
+          </div>
+        )}
+
+        {modo === "historico" && <div className="flex items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-white p-4">
+          <div className="flex items-center gap-2 text-xs font-semibold text-gray-700">
+            <CalendarDays size={15} className="text-gray-500" />
+            Período
+          </div>
+          <input type="month" value={mesFiltro} onChange={(event) => setMesFiltro(event.target.value)} className="rounded-xl border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 outline-none focus:border-gray-400" />
+        </div>}
+
+        {modo === "historico" && <ProfileTabs
           abaAtiva={abaAtiva}
           setAbaAtiva={setAbaAtiva}
           counts={counts}
-        />
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto bg-gray-50/60 p-4 sm:p-5">
+        />}
+        {modo === "historico" && <div className="min-h-0 rounded-2xl bg-gray-50/60 p-4 sm:p-5">
         {erroCarregamento ? (
           <p role="alert" className="rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
             {erroCarregamento}
@@ -317,10 +470,9 @@ return createPortal(
             abaAtiva={abaAtiva}
           />
         )}
+        </div>}
       </div>
-    </section>
-  </div>,
-  document.body
-);
+    </ModalShell>
+  );
 
 }

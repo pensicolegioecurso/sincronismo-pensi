@@ -98,7 +98,7 @@ export default function UsersFilters({
                     className="w-full text-sm font-semibold text-gray-700 p-2.5 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-gray-400 focus:bg-white transition-all appearance-none cursor-pointer"
                   >
                     <option value="todas">Todas as Regionais</option>
-                    {regionaisDisponiveis.map(r => <option key={r.id} value={r.nome}>{r.nome}</option>)}
+                    {regionaisDisponiveis.map(r => <option key={r.id} value={r.id}>{r.nome}</option>)}
                   </select>
                   <ChevronDown size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                 </div>

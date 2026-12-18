@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Clock3, X, Search, Filter, ChevronDown } from "lucide-react";
+import { Clock3, X } from "lucide-react";
 import { collection, deleteDoc, doc, documentId, getDoc, getDocs, limit, onSnapshot, orderBy, query, startAfter, updateDoc, where } from "firebase/firestore";
 
 import { auth, db } from "../../services/firebase";
@@ -13,6 +13,7 @@ import { obterDataAtual, obterLimiteDePendencias, dataLocalString } from "../../
 import { parseTurmasPorUnidade } from "../../utils/turmas";
 
 import UsersList from "./users/UsersList";
+import UsersFilters from "./users/UsersFilters";
 import StatusModal from "./users/StatusModal";
 import PermissionsModal from "./users/PermissionsModal";
 import SubjectsModal from "./users/SubjectsModal";
@@ -152,6 +153,7 @@ export default function AdminUsers({
   const [modalStatus, setModalStatus] = useState(null);
   const [deleteUser, setDeleteUser] = useState(null);
   const [perfilProfessor, setPerfilProfessor] = useState(null);
+  const [perfilProfessorModo, setPerfilProfessorModo] = useState("historico");
   const [lembreteAberto, setLembreteAberto] = useState(false);
   const [professoresPendentesEmail, setProfessoresPendentesEmail] = useState([]);
   const [usuariosLembrete, setUsuariosLembrete] = useState(null);
@@ -176,6 +178,8 @@ export default function AdminUsers({
       id: d.id, nome: data.nome || "Sem nome", email: data.email || "Sem e-mail",
       cargos: Array.isArray(data.cargos) ? data.cargos : data.cargo ? [data.cargo] : ["professor"],
       cargo: data.cargo || "", unidade: data.unidade || "", unidadesComando: data.unidadesComando || [],
+      cpf: data.cpf || "",
+      username: data.username || "",
       unidadesInativas: data.unidadesInativas || [], turmasInativas: data.turmasInativas || [],
       turmas: data.turmas || "", disciplinas: data.disciplinas || [], series: data.series || "",
       status: data.status || "Ativo", loginBloqueado: data.loginBloqueado === true,
@@ -372,6 +376,7 @@ export default function AdminUsers({
   const usersVisiveis = useMemo(() => {
     return usersAtivos.filter((u) => {
       if (currentUser && u.id === currentUser.uid) return false;
+      if (u.cargos.some((cargo) => ["admin", "administrador"].includes(String(cargo).toLowerCase()))) return false;
       if (ehDirecao || ehRegional) {
         if (ehDirecao && !u.cargos.includes("professor")) return false;
         const unidadesDoUser = obterUnidades(u);
@@ -380,16 +385,6 @@ export default function AdminUsers({
       return true;
     });
   }, [usersAtivos, ehRegional, ehDirecao, unidadesEscopo, currentUser]);
-
-  const desbloquearAcesso = async (alvo) => {
-    if (!isAdminOrNucleo && !ehDirecao) return;
-    const inativas = alvo.unidadesInativas || [];
-    const paraManter = ehDirecao ? inativas.filter((unidade) => !(unidadesEscopo || []).some((escopo) => normalizarTexto(escopo) === normalizarTexto(unidade))) : [];
-    try {
-      await updateDoc(doc(db, "users", alvo.id), { unidadesInativas: paraManter });
-      setUsers((atuais) => atuais.map((item) => item.id === alvo.id ? { ...item, unidadesInativas: paraManter } : item));
-    } catch (error) { console.error("Erro ao desbloquear acesso:", error); informarUsuario("Não foi possível desbloquear este acesso. Confira as regras do Firestore.", "Falha ao desbloquear"); }
-  };
 
   const desbloquearLogin = async (alvo) => {
     try {
@@ -666,25 +661,21 @@ export default function AdminUsers({
           </button>
         </div>
 
-        {/* Barra de Busca e Filtros */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-          <div className="flex items-center gap-2 flex-1 max-w-xl">
-            <div className="relative flex-1">
-              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-              <input 
-                type="text" 
-                placeholder="Pesquisar por nome ou e-mail..." 
-                value={busca}
-                onChange={(e) => setBusca(e.target.value)}
-                className="w-full bg-white border border-gray-200 rounded-xl pl-9 pr-3 py-2.5 text-sm outline-none focus:border-gray-400 focus:ring-2 focus:ring-gray-100 transition-all shadow-sm"
-              />
-            </div>
-            
-            <button className="flex items-center gap-2 bg-white border border-gray-200 hover:bg-gray-50 px-4 py-2.5 rounded-xl text-sm font-semibold text-gray-700 transition-colors shadow-sm shrink-0">
-              <Filter size={14} /> Filtros
-            </button>
-          </div>
-        </div>
+        <UsersFilters
+          busca={busca}
+          setBusca={setBusca}
+          filtroCargo={filtroCargo}
+          setFiltroCargo={setFiltroCargo}
+          filtroStatus={filtroStatus}
+          setFiltroStatus={setFiltroStatus}
+          filtroRegional={filtroRegional}
+          setFiltroRegional={setFiltroRegional}
+          filtroUnidade={filtroUnidade}
+          setFiltroUnidade={setFiltroUnidade}
+          regionaisDisponiveis={regionaisDisponiveis}
+          unidadesDisponiveis={unidadesUnicas}
+          cargosDisponiveis={cargosDisponiveis}
+        />
 
         {/* Aviso de Lembrete */}
         {isAdminOrNucleo && (
@@ -743,13 +734,20 @@ export default function AdminUsers({
           ativos={totalAtivos}
           inativos={totalInativos}
           podeGerenciar={podeGerenciar}
+          podeEditarPerfil={isAdminOrNucleo || ehDirecao}
           ehDirecao={ehDirecao}
           onOpenStatus={setModalStatus}
           onOpenPermissions={isAdminOrNucleo ? setModalPermissoes : undefined}
-          onOpenProfile={setPerfilProfessor}
+          onOpenHistory={(usuario) => {
+            setPerfilProfessor(usuario);
+            setPerfilProfessorModo("historico");
+          }}
+          onOpenProfile={(usuario) => {
+            setPerfilProfessor(usuario);
+            setPerfilProfessorModo("editar");
+          }}
           onOpenSubjects={isAdminOrNucleo ? setModalMaterias : undefined}
           onDelete={setDeleteUser}
-          onUnlock={isAdminOrNucleo || ehDirecao ? desbloquearAcesso : undefined}
           onUnlockLogin={isAdminOrNucleo ? desbloquearLogin : undefined}
           onToggleAccess={isAdminOrNucleo ? alterarBloqueioAcesso : undefined}
         />
@@ -792,7 +790,25 @@ export default function AdminUsers({
         />
       )}
 
-      {perfilProfessor && <TeacherProfileModal user={perfilProfessor} perfilAtivo={perfilAtivo} unidadesEscopo={unidadesEscopo} onClose={() => setPerfilProfessor(null)} />}
+      {perfilProfessor && (
+        <TeacherProfileModal
+          user={perfilProfessor}
+          perfilAtivo={perfilAtivo}
+          unidadesEscopo={unidadesEscopo}
+          podeAlterarCPF={["admin", "administrador", "nucleo", "diretor", "direcao", "coordenador"].includes(perfilAtivo)}
+          podeEditarIdentidade={["admin", "administrador", "nucleo", "diretor", "direcao", "coordenador"].includes(perfilAtivo)}
+          modo={perfilProfessorModo}
+          onClose={() => setPerfilProfessor(null)}
+          onCPFChanged={(uid, cpf) => {
+            setUsers((atuais) => atuais.map((item) => item.id === uid ? { ...item, cpf } : item));
+            setPerfilProfessor((atual) => atual ? { ...atual, cpf } : atual);
+          }}
+          onIdentityChanged={(uid, dados) => {
+            setUsers((atuais) => atuais.map((item) => item.id === uid ? { ...item, ...dados } : item));
+            setPerfilProfessor((atual) => atual ? { ...atual, ...dados } : atual);
+          }}
+        />
+      )}
 
       {isCadastroOpen && (
         <CadastrarUsuario

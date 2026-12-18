@@ -4,6 +4,7 @@ import { criarUsuarioSecundario } from "../../../services/criarUsuarioSecundario
 import { useMaterias } from "../../../hooks/useMaterias";
 import { useTurmas } from "../../../hooks/useTurmas";
 import { useUnidades } from "../../../hooks/useUnidades";
+import { useSegmentos } from "../../../hooks/useSegmentos";
 import { Mail, Lock, User, MapPin, CreditCard, CheckCircle2 } from "lucide-react";
 import TurnstileChallenge from "../../auth/TurnstileChallenge";
 import { validarTurnstile } from "../../../services/turnstile";
@@ -50,10 +51,17 @@ function formatarCPF(valor) {
     .replace(/(\d{3})(\d{1,2})$/, "$1-$2");
 }
 
+function normalizarLista(valor) {
+  if (Array.isArray(valor)) return valor.map((item) => String(item).trim()).filter(Boolean);
+  if (typeof valor === "string") return valor.split(",").map((item) => item.trim()).filter(Boolean);
+  return [];
+}
+
 export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEscopo, setErro }) {
   const { materias } = useMaterias();
   const { todasUnidades } = useUnidades();
   const { getSeriesPorUnidades, getTurmasPorUnidadesESeries } = useTurmas({ somenteAtivas: true });
+  const { segmentos } = useSegmentos();
 
   const [step, setStep] = useState(1);
   const [nome, setNome] = useState("");
@@ -97,6 +105,9 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
   const disciplinasLista = useMemo(() => materias.map((item) => [item.key, item.nome]), [materias]);
 
   const precisaDisciplinas = cargos.includes("professor");
+  const senhaEfetiva = precisaDisciplinas
+    ? cpf.replace(/\D/g, "").slice(0, 6)
+    : senha;
   const ehRegional = cargos.includes("regional");
   const ehNucleo = cargos.includes("nucleo");
 
@@ -152,7 +163,7 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
       await verificarCPFDisponivel(cpfNormalizado, { permitirPreCadastro: true });
 
       await validarTurnstile(turnstileToken);
-      const novoUid = await criarUsuarioSecundario(emailNormalizado, senha);
+      const novoUid = await criarUsuarioSecundario(emailNormalizado, senhaEfetiva);
 
       const turmasPorUnidade = {};
       const todasSeries = new Set();
@@ -217,11 +228,11 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
     setErro("");
 
     if (step === 1) {
-      if (!nome.trim() || !email.trim() || !senha || !cpf.trim()) {
+      if (!nome.trim() || !email.trim() || !cpf.trim() || (!precisaDisciplinas && !senha)) {
         return setErro("Preencha todos os campos obrigatórios.");
       }
       if (!validarEmail(email)) return setErro(`Use um e-mail válido com o domínio ${DOMINIO_PERMITIDO}.`);
-      if (senha.length < 6) return setErro("A senha deve ter no mínimo 6 caracteres.");
+      if (!precisaDisciplinas && senha.length < 6) return setErro("A senha deve ter no mínimo 6 caracteres.");
       if (!validarCPF(cpf)) return setErro("O CPF informado é inválido. Confira os números.");
 
       if (ehDiretorOuCoordenadorLogado) {
@@ -238,6 +249,7 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
 
     if (step === 2) {
       if (cargos.length === 0) return setErro("Selecione ao menos um cargo.");
+      if (!precisaDisciplinas && !senha) return setErro("Informe a senha inicial do usuário.");
 
       if (ehNucleo) {
         if (precisaDisciplinas) setStep(4);
@@ -372,11 +384,12 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
               <div className="relative">
                 <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
                 <input
-                  value={senha}
+                  value={senhaEfetiva}
                   onChange={(e) => setSenha(e.target.value)}
                   type="password"
+                  disabled={precisaDisciplinas}
                   className={`${inputClass} pl-10`}
-                  placeholder="Mínimo 6 caracteres"
+                  placeholder={precisaDisciplinas ? "6 primeiros dígitos do CPF" : "Mínimo 6 caracteres"}
                   autoComplete="new-password"
                 />
               </div>
@@ -393,18 +406,36 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
       )}
 
       {step === 2 && (
-        <div className="animate-fade-in grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {cargosPermitidos.map((cargo) => (
-            <label key={cargo.id} className={optionClass(cargos.includes(cargo.id))}>
-              <input
-                type="checkbox"
-                checked={cargos.includes(cargo.id)}
-                onChange={() => toggleItem(setCargos, cargo.id)}
-                className="h-4 w-4 accent-black"
-              />
-              <span className="text-sm font-bold text-gray-900">{cargo.label}</span>
-            </label>
-          ))}
+        <div className="animate-fade-in space-y-4">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {cargosPermitidos.map((cargo) => (
+              <label key={cargo.id} className={optionClass(cargos.includes(cargo.id))}>
+                <input
+                  type="checkbox"
+                  checked={cargos.includes(cargo.id)}
+                  onChange={() => toggleItem(setCargos, cargo.id)}
+                  className="h-4 w-4 accent-black"
+                />
+                <span className="text-sm font-bold text-gray-900">{cargo.label}</span>
+              </label>
+            ))}
+          </div>
+          {!precisaDisciplinas && (
+            <div>
+              <label className={labelClass}>Senha inicial *</label>
+              <div className="relative">
+                <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <input
+                  value={senha}
+                  onChange={(e) => setSenha(e.target.value)}
+                  type="password"
+                  className={`${inputClass} pl-10`}
+                  placeholder="Mínimo 6 caracteres"
+                  autoComplete="new-password"
+                />
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -456,7 +487,16 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
           {pares.map(({ disciplina, unidade }) => {
             const chave = `${disciplina}|${unidade}`;
             const selecao = selecoesPorPar[chave] || { series: [], turmas: [] };
-            const seriesDisponiveis = getSeriesPorUnidades([unidade]);
+            const seriesDisponiveis = [...new Set([
+              ...getSeriesPorUnidades([unidade]),
+              ...segmentos
+                .filter((segmento) => {
+                  const unidadesSegmento = normalizarLista(segmento.unidades);
+                  return !unidadesSegmento.length || unidadesSegmento.includes(unidade);
+                })
+                .map((segmento) => String(segmento.nome || "").trim())
+                .filter(Boolean),
+            ])].sort((a, b) => a.localeCompare(b, "pt-BR"));
             const turmasDisponiveis = getTurmasPorUnidadesESeries([unidade], selecao.series);
 
             return (

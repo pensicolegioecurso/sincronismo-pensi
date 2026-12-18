@@ -89,7 +89,7 @@ export default function AppDownload() {
 
             <div className="h-[calc(100%-40px)] overflow-hidden rounded-b-[40px] bg-[#F8F9FA] px-4 pb-20 pt-3">
               <div className="mb-4">
-                <p className="text-[22px] font-bold tracking-tight text-[#111]">Insights</p>
+                <p className="text-[22px] font-bold tracking-tight text-[#111]">Visão Geral</p>
                 <p className="mt-1 text-[10px] text-gray-500">
                   Visualize o desempenho das suas unidades.
                 </p>
@@ -114,7 +114,7 @@ export default function AppDownload() {
               <div className="py-4">
                 <p className="text-[10px] font-semibold text-gray-500">Total de registros</p>
                 <div className="mt-4 flex items-center gap-5">
-                  <div className="relative flex h-[112px] w-[112px] shrink-0 items-center justify-center rounded-full bg-[conic-gradient(#111_0_86%,#F5C542_86%_94%,#EF4444_94%_100%)]">
+                  <div className="relative flex h-[112px] w-[112px] shrink-0 items-center justify-center rounded-full bg-[conic-gradient(#111_0_86%,#EF4444_86%_94%,#F5C542_94%_100%)]">
                     <div className="flex h-[84px] w-[84px] flex-col items-center justify-center rounded-full bg-[#F8F9FA]">
                       <span className="text-xl font-bold">248</span>
                       <span className="text-[8px] text-gray-500">checks</span>
@@ -126,11 +126,11 @@ export default function AppDownload() {
                       <strong>214</strong>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="flex items-center gap-2 text-gray-500"><span className="h-2 w-2 rounded-full bg-[#F5C542]" />Pendentes</span>
+                      <span className="flex items-center gap-2 text-gray-500"><span className="h-2 w-2 rounded-full bg-red-500" />Pendentes</span>
                       <strong>20</strong>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="flex items-center gap-2 text-gray-500"><span className="h-2 w-2 rounded-full bg-red-500" />Justificadas</span>
+                      <span className="flex items-center gap-2 text-gray-500"><span className="h-2 w-2 rounded-full bg-[#F5C542]" />Justificadas</span>
                       <strong>14</strong>
                     </div>
                   </div>

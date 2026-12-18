@@ -15,10 +15,23 @@ export function useChatContext() {
   const calendario = useMemo(() => [], []);
 
   const turmasAtivas = useMemo(() => obterTurmasAtivas(user), [user]);
+  const cargos = [
+    ...(Array.isArray(user?.cargos) ? user.cargos : []),
+    user?.cargo,
+  ].filter(Boolean).map((cargo) => String(cargo).toLowerCase());
+  const superior = cargos.some((cargo) => ["admin", "administrador", "nucleo", "regional", "diretor", "direcao", "coordenador"].includes(cargo));
+  const professorOnly = cargos.includes("professor") && !superior;
+  const emailUsuario = String(user?.email || "").trim().toLowerCase();
+  const professoresVisiveis = professorOnly
+    ? professores.filter((professor) => String(professor.email || "").trim().toLowerCase() === emailUsuario)
+    : professores;
+  const checksVisiveis = professorOnly
+    ? checks.filter((check) => String(check.professorEmail || "").trim().toLowerCase() === emailUsuario)
+    : checks;
 
   return {
-    professores: professores || [],
-    checks: checks || [],
+    professores: professoresVisiveis || [],
+    checks: checksVisiveis || [],
     unidades: unidadesDb || [],
     segmentos: segmentos || [],
     calendario,

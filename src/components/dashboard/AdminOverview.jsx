@@ -3,7 +3,6 @@ import { collection, query, where } from "firebase/firestore";
 import { db } from "../../services/firebase";
 import { getCachedData } from "../../services/cache/cacheService";
 import { subscribeCachedQuery } from "../../services/cache/cacheSync";
-import { getRegionalDaUnidade } from "../../data/unidades";
 import { extrairSerieTurma, normalizarTurma, parseTurmasPorUnidade } from "../../utils/turmas";
 import { obterTurmasAtivas } from "../../utils/turmasAtivas";
 import { calcularResumoPorTurma } from "../../utils/classDaySummary";
@@ -107,7 +106,7 @@ function obterRegionalDaLista(unidade, regionais) {
       mesmaUnidade(uni, unidade)
     )
   );
-  return regionalEncontrada?.nome || getRegionalDaUnidade(unidade);
+  return regionalEncontrada?.nome || "Não atribuído";
 }
 
 function checkEhJustificado(check) {
@@ -712,7 +711,7 @@ export default function AdminOverview({
   const percentualConcluidasExato = totalGeral > 0 ? (dadosFiltrados.total.concluidas / totalGeral) * 100 : 0;
   const percentualPendentesExato = totalGeral > 0 ? (dadosFiltrados.total.pendentes / totalGeral) * 100 : 0;
   const gradienteRegistros = totalGeral > 0
-    ? `conic-gradient(#111827 0% ${percentualConcluidasExato}%, #f59e0b ${percentualConcluidasExato}% ${percentualConcluidasExato + percentualPendentesExato}%, #ef4444 ${percentualConcluidasExato + percentualPendentesExato}% 100%)`
+    ? `conic-gradient(#111827 0% ${percentualConcluidasExato}%, #ef4444 ${percentualConcluidasExato}% ${percentualConcluidasExato + percentualPendentesExato}%, #f59e0b ${percentualConcluidasExato + percentualPendentesExato}% 100%)`
     : "#e5e7eb";
   
   const abrirUnidadeDoResumo = () => {
@@ -768,7 +767,7 @@ export default function AdminOverview({
         </p>
       )}
       <div className="mb-8">
-        <h1 className="text-2xl font-bold tracking-tight text-[#111] mb-1">Insights</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-[#111] mb-1">Visão Geral</h1>
         <p className="text-gray-500 text-sm">Visualize as métricas e o desempenho das suas unidades.</p>
       </div>
 
@@ -883,12 +882,12 @@ export default function AdminOverview({
                 <p className="text-sm font-bold tabular-nums text-gray-900">{dadosFiltrados.total.concluidas}</p>
               </div>
               <div className="min-w-0">
-                <span className="mx-auto mb-1 block h-2.5 w-2.5 rounded-full bg-amber-500" />
+                <span className="mx-auto mb-1 block h-2.5 w-2.5 rounded-full bg-red-500" />
                 <p className="text-[10px] font-medium text-gray-500">Pendentes</p>
                 <p className="text-sm font-bold tabular-nums text-gray-900">{dadosFiltrados.total.pendentes}</p>
               </div>
               <div className="min-w-0">
-                <span className="mx-auto mb-1 block h-2.5 w-2.5 rounded-full bg-red-500" />
+                <span className="mx-auto mb-1 block h-2.5 w-2.5 rounded-full bg-amber-500" />
                 <p className="text-[10px] font-medium text-gray-500">Justificadas</p>
                 <p className="text-sm font-bold tabular-nums text-gray-900">{dadosFiltrados.total.justificadas}</p>
               </div>

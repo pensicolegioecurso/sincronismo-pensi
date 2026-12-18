@@ -136,7 +136,7 @@ export default function FeaturesShowcase() {
                     <SidebarItem icon={Users} label="Teams" />
                     <SidebarItem icon={LayoutGrid} label="Apps" />
                     <SidebarItem icon={Zap} label="Workflows" />
-                    <SidebarItem icon={BarChart2} label="Insights" active={activeTab === "dashboard"} />
+                    <SidebarItem icon={BarChart2} label="Visão Geral" active={activeTab === "dashboard"} />
                     <SidebarItem icon={MessageSquare} label="Feed" active={activeTab === "feed"} />
                     <SidebarItem icon={Sparkles} label="Assistente" active={activeTab === "assistant"} />
                   </div>
@@ -158,7 +158,7 @@ export default function FeaturesShowcase() {
                   {activeTab === "dashboard" && (
                     <div className="p-6 md:p-8">
                       <div className="mb-6">
-                        <h2 className="text-2xl font-bold text-[#111]">Insights</h2>
+                        <h2 className="text-2xl font-bold text-[#111]">Visão Geral</h2>
                         <p className="text-sm text-gray-500 mt-1">View booking insights across your events</p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 mb-6">
