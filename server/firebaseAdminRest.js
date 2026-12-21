@@ -18,21 +18,29 @@ function base64UrlDecode(input) {
 export function getFirebaseAdminConfig(env = process.env) {
   const jsonRaw = env.FIREBASE_SERVICE_ACCOUNT_JSON || process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
   if (jsonRaw) {
+    let parsed;
     try {
       const text = jsonRaw.trim().startsWith("{")
         ? jsonRaw
         : Buffer.from(jsonRaw.trim(), "base64").toString("utf8");
-      const parsed = JSON.parse(text);
-      if (parsed?.project_id && parsed?.client_email && parsed?.private_key) {
-        return {
-          projectId: String(parsed.project_id).trim(),
-          clientEmail: String(parsed.client_email).trim(),
-          privateKey: String(parsed.private_key).replace(/\\n/g, "\n"),
-        };
-      }
+      parsed = JSON.parse(text);
     } catch {
+      console.error("Firebase Admin config invalid: FIREBASE_SERVICE_ACCOUNT_JSON is not valid JSON or base64.");
       return null;
     }
+
+    const camposAusentes = ["project_id", "client_email", "private_key"]
+      .filter((campo) => !parsed?.[campo]);
+    if (camposAusentes.length > 0) {
+      console.error(`Firebase Admin config invalid: service account JSON is missing fields: ${camposAusentes.join(", ")}.`);
+      return null;
+    }
+
+    return {
+      projectId: String(parsed.project_id).trim(),
+      clientEmail: String(parsed.client_email).trim(),
+      privateKey: String(parsed.private_key).replace(/\\n/g, "\n"),
+    };
   }
 
   const projectId = String(
@@ -48,6 +56,12 @@ export function getFirebaseAdminConfig(env = process.env) {
     .trim();
 
   if (!projectId || !clientEmail || !privateKey) {
+    const variaveisAusentes = [
+      ...(!projectId ? ["FIREBASE_PROJECT_ID or VITE_FIREBASE_PROJECT_ID"] : []),
+      ...(!clientEmail ? ["FIREBASE_CLIENT_EMAIL"] : []),
+      ...(!privateKey ? ["FIREBASE_PRIVATE_KEY"] : []),
+    ];
+    console.error(`Firebase Admin config missing environment variables: ${variaveisAusentes.join(", ")}.`);
     return null;
   }
 
