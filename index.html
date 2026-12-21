@@ -10,9 +10,16 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Sincronismo</title>
+    <style>
+      html, body { min-height: 100%; margin: 0; background: #f8f9fa; }
+      #startup-loading { min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+      #startup-loading::before { content: ""; width: 36px; height: 36px; border: 3px solid #111; border-top-color: #f5c518; border-radius: 50%; animation: startup-spin .8s linear infinite; }
+      @keyframes startup-spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { #startup-loading::before { animation-duration: 2s; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="startup-loading" role="status" aria-label="Carregando"></div></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

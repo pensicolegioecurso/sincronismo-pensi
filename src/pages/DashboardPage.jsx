@@ -64,7 +64,7 @@ function SecaoComVisibilidade({ titulo, visivel, aoAlternar, children }) {
   );
 }
 
-export default function DashboardPage({ onNavigate, perfilAtivo }) {
+export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponiveis = [], onSwitchProfile }) {
   const { user } = useAuth();
   const isTeacher = perfilAtivo === "professor";
 
@@ -274,6 +274,8 @@ export default function DashboardPage({ onNavigate, perfilAtivo }) {
         items={navItemsVisiveis}
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+        perfisDisponiveis={perfisDisponiveis}
+        onSwitchProfile={onSwitchProfile}
       />
 
       <div 

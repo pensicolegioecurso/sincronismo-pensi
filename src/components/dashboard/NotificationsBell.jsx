@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Bell, CheckCheck, Trash2 } from "lucide-react";
+import { Bell, CheckCheck, Loader2, Smartphone, Trash2 } from "lucide-react";
 import { collection, doc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, updateDoc, writeBatch } from "firebase/firestore";
 import { db } from "../../services/firebase";
 import { confirmarAcao } from "../ConfirmSheetProvider";
+import { ativarNotificacoesPush, desativarNotificacoesPush, obterEstadoNotificacoesPush } from "../../services/pushNotifications";
 
 function dataNotificacao(timestamp) {
   const data = timestamp?.toDate?.() || (timestamp ? new Date(timestamp) : null);
@@ -16,7 +17,25 @@ export default function NotificationsBell({ user, open, onClose, onOpenNotificat
   const [erro, setErro] = useState("");
   const [notificacaoEmAtualizacao, setNotificacaoEmAtualizacao] = useState("");
   const [limpandoTodas, setLimpandoTodas] = useState(false);
+  const [pushStatus, setPushStatus] = useState({ supported: false, permission: "loading", enabled: false });
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushError, setPushError] = useState("");
   const processandoRef = useRef(false);
+
+  useEffect(() => {
+    if (!user?.uid) return undefined;
+    let ativo = true;
+    obterEstadoNotificacoesPush(user.uid).then((status) => {
+      if (ativo) setPushStatus(status);
+    }).catch((error) => {
+      console.error("Erro ao consultar notificações push:", error);
+      if (ativo) {
+        setPushStatus({ supported: true, permission: "default", enabled: false });
+        setPushError("Não foi possível consultar a configuração de notificações.");
+      }
+    });
+    return () => { ativo = false; };
+  }, [user?.uid]);
 
   useEffect(() => {
     if (!user?.uid) return undefined;
@@ -90,6 +109,23 @@ export default function NotificationsBell({ user, open, onClose, onOpenNotificat
     }
   };
 
+  const alternarNotificacoesPush = async () => {
+    if (pushBusy) return;
+    setPushBusy(true);
+    setPushError("");
+    try {
+      const status = pushStatus.enabled
+        ? await desativarNotificacoesPush(user.uid)
+        : await ativarNotificacoesPush(user.uid);
+      setPushStatus(status);
+    } catch (error) {
+      console.error("Erro ao configurar notificações push:", error);
+      setPushError(error.message || "Não foi possível configurar as notificações.");
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
   if (!user?.uid || !open) return null;
 
   return (
@@ -111,6 +147,33 @@ export default function NotificationsBell({ user, open, onClose, onOpenNotificat
           </button>
         )}
       </header>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-gray-50 px-4 py-3">
+        <div className="flex items-start gap-3">
+          <Smartphone size={18} className="mt-0.5 shrink-0 text-gray-500" />
+          <div>
+            <p className="text-sm font-semibold text-gray-900">Notificações no celular</p>
+            <p className="mt-0.5 text-xs text-gray-500">
+              {!pushStatus.supported
+                ? "Este navegador não oferece suporte a notificações push."
+                : pushStatus.permission === "denied"
+                  ? "Permissão bloqueada. Altere as permissões do navegador para ativar."
+                  : pushStatus.enabled
+                    ? "Este dispositivo está configurado para receber notificações."
+                    : "Ative para receber avisos mesmo com o app fechado."}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={alternarNotificacoesPush}
+          disabled={!pushStatus.supported || pushStatus.permission === "denied" || pushStatus.permission === "loading" || pushBusy}
+          className="inline-flex min-h-9 items-center gap-2 rounded-xl bg-gray-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {pushBusy && <Loader2 size={14} className="animate-spin" />}
+          {pushBusy ? "Aguarde..." : pushStatus.enabled ? "Desativar" : "Ativar"}
+        </button>
+      </div>
+      {pushError && <p role="alert" className="mb-3 text-xs font-semibold text-rose-700">{pushError}</p>}
       {erro && <p role="alert" className="shrink-0 px-5 py-3 text-xs font-semibold text-rose-700">{erro}</p>}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {notificacoes.length === 0 ? (

@@ -2,7 +2,7 @@ import { useState } from "react";
 import {
   BarChart3, BookOpen, CalendarDays, LayoutGrid,
   MessageSquare, Plus, Settings, UserCircle, Users, UserRound, Bot, Bell, Search,
-  FileText, Home, ChevronRight, ChevronLeft, Menu
+  FileText, Home, ChevronRight, ChevronLeft, Menu, ArrowLeftRight
 } from "lucide-react";
 import { obterMaisOpcoes } from "./maisOptions";
 
@@ -35,6 +35,9 @@ export default function DashboardSidebar({
   items = [],
   isCollapsed,
   onToggleCollapse
+  ,
+  perfisDisponiveis = [],
+  onSwitchProfile
 }) {
   const [maisExpanded, setMaisExpanded] = useState(false);
   const [buscaMenu, setBuscaMenu] = useState("");
@@ -280,6 +283,14 @@ export default function DashboardSidebar({
         
         {/* Configurações */}
         <div className="space-y-0.5">
+          {perfisDisponiveis.length > 1 && onSwitchProfile && (
+            <SidebarItem
+              icon={ArrowLeftRight}
+              label="Trocar perfil"
+              onClick={onSwitchProfile}
+              collapsed={isCollapsed}
+            />
+          )}
           <SidebarItem icon={UserCircle} label="Editar perfil" active={profileOpen} onClick={onProfile} collapsed={isCollapsed} />
           <SidebarItem icon={Settings} label="Configurações" active={activeView === "configuracoes"} onClick={onOpenSettings} collapsed={isCollapsed} />
         </div>

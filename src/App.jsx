@@ -566,6 +566,8 @@ export default function App() {
           <DashboardPage
             onNavigate={navigate}
             perfilAtivo={perfilAtivo}
+            perfisDisponiveis={cargosValidos}
+            onSwitchProfile={() => setPerfilAtivoState(null)}
           />
         )}
 
@@ -600,6 +602,8 @@ export default function App() {
           <DashboardPage
             onNavigate={navigate}
             perfilAtivo={perfilAtivo}
+            perfisDisponiveis={cargosValidos}
+            onSwitchProfile={() => setPerfilAtivoState(null)}
           />
         )}
 
@@ -607,6 +611,8 @@ export default function App() {
           <DashboardPage
             onNavigate={navigate}
             perfilAtivo={perfilAtivo}
+            perfisDisponiveis={cargosValidos}
+            onSwitchProfile={() => setPerfilAtivoState(null)}
           />
         )}
 

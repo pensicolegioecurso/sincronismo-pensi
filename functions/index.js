@@ -2,11 +2,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { initializeApp } from "firebase-admin/app";
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { FieldValue, Timestamp, getFirestore } from "firebase-admin/firestore";
+import { getMessaging } from "firebase-admin/messaging";
 import { SecretManagerServiceClient } from "@google-cloud/secret-manager";
 import { defineSecret, defineString } from "firebase-functions/params";
 import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
-import { onDocumentWritten } from "firebase-functions/v2/firestore";
+import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { google } from "googleapis";
 
 initializeApp();
@@ -112,6 +113,42 @@ export const indexarAlteracoesSolicitacoes = onDocumentWritten(
       event.id,
       !event.data?.after.exists
     );
+  }
+);
+
+export const enviarNotificacaoPush = onDocumentCreated(
+  "users/{userId}/notifications/{notificationId}",
+  async (event) => {
+    const notification = event.data?.data();
+    if (!notification) return;
+
+    const devices = await db
+      .collection("users")
+      .doc(event.params.userId)
+      .collection("notificationDevices")
+      .get();
+    const validDevices = devices.docs.filter((device) => typeof device.data().token === "string" && device.data().token);
+    if (!validDevices.length) return;
+
+    const title = String(notification.title || "Nova atividade").slice(0, 120);
+    const body = String(notification.message || notification.actorName || "Você recebeu uma nova notificação.").slice(0, 500);
+    const messaging = getMessaging();
+
+    for (let offset = 0; offset < validDevices.length; offset += 500) {
+      const batch = validDevices.slice(offset, offset + 500);
+      const response = await messaging.sendEachForMulticast({
+        tokens: batch.map((device) => device.data().token),
+        data: { title, body, url: "/login" },
+        webpush: { headers: { Urgency: "high" } },
+      });
+
+      const staleTokens = batch.filter((_, index) => {
+        const code = response.responses[index]?.error?.code;
+        return code === "messaging/invalid-registration-token"
+          || code === "messaging/registration-token-not-registered";
+      });
+      await Promise.all(staleTokens.map((device) => device.ref.delete()));
+    }
   }
 );
 

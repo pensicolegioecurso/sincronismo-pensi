@@ -144,6 +144,9 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       VitePWA({
+        strategies: 'injectManifest',
+        srcDir: 'src',
+        filename: 'sw.js',
         registerType: 'autoUpdate',
         injectRegister: 'auto',
         includeAssets: ['pwa-icon-192.png', 'pwa-icon-512.png'],
@@ -172,8 +175,9 @@ export default defineConfig(({ mode }) => {
             },
           ],
         },
-        workbox: {
-          navigateFallbackDenylist: [/^\/api\//],
+        injectManifest: {
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,webp}'],
+          globIgnores: ['**/sw.js'],
         },
       }),
     ],
