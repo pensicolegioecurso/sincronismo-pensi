@@ -4,15 +4,25 @@ import {
   Filter,
   LayoutDashboard,
   MessageSquare,
+  MoreVertical,
   Plus,
+  Share2,
+  Smartphone,
   Users,
+  X,
 } from "lucide-react";
 
 export default function AppDownload() {
   const [installPrompt, setInstallPrompt] = useState(null);
+  const [mostrarAjudaInstalacao, setMostrarAjudaInstalacao] = useState(false);
   const [isInstalled, setIsInstalled] = useState(() =>
     window.matchMedia("(display-mode: standalone)").matches
+      || window.navigator.standalone === true
   );
+  const isMobile = /Android|iPhone|iPad|iPod/i.test(window.navigator.userAgent)
+    || (window.navigator.platform === "MacIntel" && window.navigator.maxTouchPoints > 1);
+  const isIOS = /iPhone|iPad|iPod/i.test(window.navigator.userAgent)
+    || (window.navigator.platform === "MacIntel" && window.navigator.maxTouchPoints > 1);
 
   useEffect(() => {
     const handleBeforeInstallPrompt = (event) => {
@@ -22,6 +32,7 @@ export default function AppDownload() {
     const handleAppInstalled = () => {
       setInstallPrompt(null);
       setIsInstalled(true);
+      setMostrarAjudaInstalacao(false);
     };
 
     window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
@@ -34,11 +45,21 @@ export default function AppDownload() {
   }, []);
 
   const handleInstall = async () => {
-    if (!installPrompt) return;
+    if (isInstalled) return;
+    if (!installPrompt) {
+      if (isMobile) setMostrarAjudaInstalacao(true);
+      return;
+    }
 
-    await installPrompt.prompt();
-    await installPrompt.userChoice;
     setInstallPrompt(null);
+    try {
+      await installPrompt.prompt();
+      const { outcome } = await installPrompt.userChoice;
+      if (outcome === "dismissed" && isMobile) setMostrarAjudaInstalacao(true);
+    } catch (error) {
+      console.error("Não foi possível abrir a instalação do aplicativo:", error);
+      if (isMobile) setMostrarAjudaInstalacao(true);
+    }
   };
 
   return (
@@ -63,7 +84,7 @@ export default function AppDownload() {
             <button
               type="button"
               onClick={handleInstall}
-              disabled={!installPrompt || isInstalled}
+              disabled={isInstalled || (!isMobile && !installPrompt)}
               className="flex items-center gap-2 rounded-xl bg-[#111] px-7 py-3.5 text-sm font-medium text-white shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Download size={18} strokeWidth={1.8} />
@@ -71,7 +92,7 @@ export default function AppDownload() {
             </button>
 
             <p className="max-w-[290px] text-xs leading-relaxed text-gray-500">
-              No iPhone, use Compartilhar &gt; Adicionar à Tela de Início.
+              Instale no celular pelo menu do navegador e acesse direto pela tela inicial.
             </p>
           </div>
         </div>
@@ -162,6 +183,63 @@ export default function AppDownload() {
 
         </div>
       </div>
+      {mostrarAjudaInstalacao && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="install-help-title"
+          className="fixed inset-0 z-[100] flex items-end justify-center bg-black/45 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setMostrarAjudaInstalacao(false);
+          }}
+        >
+          <section className="w-full max-w-lg rounded-t-[28px] bg-white px-6 pb-[max(28px,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-3xl sm:p-7">
+            <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-gray-300 sm:hidden" />
+            <header className="mb-5 flex items-start justify-between gap-4">
+              <div>
+                <span className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-gray-100 text-gray-800">
+                  <Smartphone size={20} />
+                </span>
+                <h2 id="install-help-title" className="text-xl font-bold text-gray-950">Instalar aplicativo</h2>
+                <p className="mt-1 text-sm text-gray-500">Adicione o Sincronismo à tela inicial do celular.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMostrarAjudaInstalacao(false)}
+                aria-label="Fechar instruções de instalação"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-600 transition hover:bg-gray-200"
+              >
+                <X size={18} />
+              </button>
+            </header>
+
+            {isIOS ? (
+              <ol className="space-y-3 text-sm text-gray-700">
+                <li className="flex gap-3"><span className="font-bold text-gray-400">1.</span><span className="flex items-center gap-2">Toque em Compartilhar <Share2 size={16} className="text-gray-500" /> no navegador.</span></li>
+                <li className="flex gap-3"><span className="font-bold text-gray-400">2.</span><span>Escolha <strong>Adicionar à Tela de Início</strong>.</span></li>
+                <li className="flex gap-3"><span className="font-bold text-gray-400">3.</span><span>Toque em <strong>Adicionar</strong> para concluir.</span></li>
+              </ol>
+            ) : (
+              <ol className="space-y-3 text-sm text-gray-700">
+                <li className="flex gap-3"><span className="font-bold text-gray-400">1.</span><span className="flex items-center gap-2">Abra o menu do navegador <MoreVertical size={17} className="text-gray-500" />.</span></li>
+                <li className="flex gap-3"><span className="font-bold text-gray-400">2.</span><span>Toque em <strong>Instalar app</strong> ou <strong>Adicionar à tela inicial</strong>.</span></li>
+                <li className="flex gap-3"><span className="font-bold text-gray-400">3.</span><span>Confirme a instalação.</span></li>
+              </ol>
+            )}
+
+            <p className="mt-5 rounded-xl bg-gray-50 px-4 py-3 text-xs leading-relaxed text-gray-500">
+              Se você já instalou e removeu o aplicativo, pode instalá-lo novamente seguindo estes passos.
+            </p>
+            <button
+              type="button"
+              onClick={() => setMostrarAjudaInstalacao(false)}
+              className="mt-5 w-full rounded-xl bg-[#111] py-3 text-sm font-semibold text-white transition hover:bg-gray-800"
+            >
+              Entendi
+            </button>
+          </section>
+        </div>
+      )}
     </section>
   );
 }
