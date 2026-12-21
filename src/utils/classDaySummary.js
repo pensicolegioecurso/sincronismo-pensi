@@ -49,6 +49,7 @@ export function calcularResumoPorTurma({
   limitePendencias,
   pertenceAoPeriodo,
   isDiaLetivo,
+  inicioVinculoTurma,
 }) {
   const total = { concluidas: 0, pendentes: 0, justificadas: 0 };
   const unidades = new Map();
@@ -80,9 +81,11 @@ export function calcularResumoPorTurma({
       const resumoTurma = { unidade, nome: turma, c: 0, p: 0, j: 0 };
       const serie = String(turma || "");
       const unidadeAmbigua = (unidadesPorTurma.get(normalizarTurma(turma))?.size || 0) > 1;
+      const inicioVinculo = inicioVinculoTurma?.(unidade, turma) || "";
 
       (dias || []).forEach((dia) => {
         if (dia < dataCadastro || dia > hoje || dia > limitePendencias) return;
+        if (inicioVinculo && dia < inicioVinculo) return;
         const data = new Date(`${dia}T00:00:00`);
         if (pertenceAoPeriodo && !pertenceAoPeriodo(data)) return;
         if (isDiaLetivo && !isDiaLetivo(data, turma, serie, unidade)) return;

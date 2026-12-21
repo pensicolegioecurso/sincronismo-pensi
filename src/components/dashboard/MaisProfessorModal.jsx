@@ -7,7 +7,8 @@ import { useAuth } from "../../hooks/useAuth";
 import { useMaterias } from "../../hooks/useMaterias";
 import { useTurmasDoProfessor } from "../../hooks/useTurmasDoProfessor";
 import { segmentoAbrangeTurma, normalizarTurma } from "../../utils/turmas";
-import { collection, getDocs } from "firebase/firestore";
+import { professorPodeLecionarMateriaNaTurma } from "../../utils/vinculosTurmaMateria";
+import { collection, doc, getDoc, getDocs } from "firebase/firestore";
 import { db } from "../../services/firebase";
 import { proximaImagemDashboard } from "./dashboardImages";
 
@@ -18,9 +19,27 @@ export default function MaisProfessorModal({ onClose, onNavigate, onScreenChange
   const { materias } = useMaterias();
   const [busca, setBusca] = useState("");
   const [sincronismos, setSincronismos] = useState([]);
+  const [perfilCarregado, setPerfilCarregado] = useState(null);
   const [aba, setAba] = useState(abaInicial);
   const [materiaExpandida, setMateriaExpandida] = useState("");
   const opcoesRef = useRef(null);
+  const professor = useMemo(
+    () => perfilCarregado?.uid === user?.uid ? { ...user, ...perfilCarregado } : user,
+    [perfilCarregado, user]
+  );
+  const professorComVinculosAprovados = useMemo(() => {
+    if (!professor) return null;
+    const materiasDoPerfil = Array.isArray(professor.disciplinas)
+      ? professor.disciplinas
+      : String(professor.disciplinas || "").split(",");
+    const materiasDeTurma = (Array.isArray(professor.vinculosTurmaMateria) ? professor.vinculosTurmaMateria : [])
+      .map((vinculo) => vinculo?.materiaKey);
+    const materiasAprovadas = Object.keys(professor.disciplinasVinculadasEm || {});
+    const disciplinas = [...new Set([...materiasDoPerfil, ...materiasDeTurma, ...materiasAprovadas]
+      .map((materia) => String(materia || "").trim())
+      .filter(Boolean))];
+    return { ...professor, disciplinas };
+  }, [professor]);
 
   useEffect(() => {
     let ativo = true;
@@ -31,15 +50,30 @@ export default function MaisProfessorModal({ onClose, onNavigate, onScreenChange
   }, []);
 
   useEffect(() => {
+    if (!user?.uid) return undefined;
+
+    let ativo = true;
+    getDoc(doc(db, "users", user.uid)).then((snapshot) => {
+      if (!ativo) return;
+      if (!snapshot.exists()) throw new Error("O perfil do professor não existe mais.");
+      setPerfilCarregado({ ...snapshot.data(), uid: user.uid, email: snapshot.data().email || user.email });
+    }).catch((error) => {
+      if (ativo) console.error("Erro ao carregar vínculos atualizados do professor:", error);
+    });
+
+    return () => { ativo = false; };
+  }, [user?.uid, user?.email]);
+
+  useEffect(() => {
     onScreenChange?.();
   }, [aba, onScreenChange]);
 
-  const turmasPorUnidade = useTurmasDoProfessor(user);
+  const turmasPorUnidade = useTurmasDoProfessor(professorComVinculosAprovados);
 
   const disciplinas = useMemo(() => {
-    if (!user) return [];
+    if (!professorComVinculosAprovados) return [];
     const disciplinasDoUsuario = new Set(
-      (Array.isArray(user.disciplinas) ? user.disciplinas : String(user.disciplinas || "").split(","))
+      professorComVinculosAprovados.disciplinas
         .map((item) => String(item).trim())
         .filter(Boolean)
     );
@@ -57,7 +91,8 @@ export default function MaisProfessorModal({ onClose, onNavigate, onScreenChange
         const unidadeExcluida = (sync.unidadesExcluidas || []).some((item) => normalizarUn(item) === unidadeNormalizada);
         if (!unidadePermitida || unidadeExcluida) return;
         const turmasCompativeis = turmas.filter((turma) =>
-          segmentos.some((segmento) =>
+          professorPodeLecionarMateriaNaTurma(professorComVinculosAprovados, sync.materia, unidade, turma.nome)
+          && segmentos.some((segmento) =>
             [turma.serie, turma.nome].filter(Boolean).some((referencia) =>
               segmentoAbrangeTurma(segmento, referencia)
             )
@@ -77,7 +112,7 @@ export default function MaisProfessorModal({ onClose, onNavigate, onScreenChange
     });
 
     return [...cards.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR") || Number(a.ano) - Number(b.ano) || a.unidade.localeCompare(b.unidade, "pt-BR"));
-  }, [user, sincronismos, materias, turmasPorUnidade]);
+  }, [professorComVinculosAprovados, sincronismos, materias, turmasPorUnidade]);
 
   const cardsMateria = useMemo(() => disciplinas.map((d) => ({ ...d, id: `${d.key}-${d.ano}-${d.unidade}`, turma: null, qtdTurmas: d.turmas.length })), [disciplinas]);
   const cardsTurma = useMemo(() => disciplinas.flatMap((d) => d.turmas.map((turma) => ({ ...d, id: `${d.key}-${d.ano}-${d.unidade}-${turma}`, turma, qtdTurmas: null }))), [disciplinas]);

@@ -8,6 +8,7 @@ import { extrairSerieTurma } from "../../utils/turmas";
 import { obterTurmasAtivas } from "../../utils/turmasAtivas";
 import { obterDataAtual, obterLimiteDePendencias } from "../../config/dataAtual";
 import { calcularResumoPorTurma } from "../../utils/classDaySummary";
+import { obterInicioVinculoTurma } from "../../utils/vinculosTurmaMateria";
 
 import StartStats from "./start/StartStats";
 
@@ -181,6 +182,7 @@ export default function StartTab() {
         ),
         isDiaLetivo: (data, turma, _serie, unidade) =>
           isDiaLetivo(data, turma, extrairSerieTurma(turma) || turma, unidade),
+        inicioVinculoTurma: (unidade, turma) => obterInicioVinculoTurma(user, unidade, turma),
       });
 
       if (!cancelado) {

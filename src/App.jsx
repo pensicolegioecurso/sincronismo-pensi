@@ -211,12 +211,13 @@ export default function App() {
             }
             return { error: mensagemErroGoogleRedirect(redirect.error) };
           }
-          if (!redirect.result?.user) {
+          await auth.authStateReady();
+          const firebaseUser = redirect.result?.user || auth.currentUser;
+          if (!firebaseUser) {
             console.error("O Firebase não retornou usuário após o redirecionamento Google.");
             return { error: "Não foi possível concluir o login com o Google. Tente novamente." };
           }
 
-          const firebaseUser = redirect.result.user;
           if (!firebaseUser.email?.toLowerCase().endsWith(DOMINIO_PERMITIDO.toLowerCase())) {
             await signOut(auth);
             return { error: `Acesso negado. Use um e-mail ${DOMINIO_PERMITIDO}.` };

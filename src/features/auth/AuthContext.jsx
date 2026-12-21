@@ -121,7 +121,17 @@ export function AuthProvider({ children }) {
       unsubscribePerfil = onSnapshot(doc(db, "users", firebaseUser.uid), (snap) => {
         if (snap.exists()) {
           const perfil = snap.data();
-          const assinaturaEscopo = (value) => JSON.stringify({ cargos: [...(value?.cargos || []), value?.cargo].filter(Boolean).sort(), unidade: value?.unidade || "", unidadesComando: value?.unidadesComando || [], unidadesInativas: value?.unidadesInativas || [], turmasInativas: value?.turmasInativas || [], turmas: value?.turmas || "" });
+          const assinaturaEscopo = (value) => JSON.stringify({
+            cargos: [...(value?.cargos || []), value?.cargo].filter(Boolean).sort(),
+            unidade: value?.unidade || "",
+            unidadesComando: value?.unidadesComando || [],
+            unidadesInativas: value?.unidadesInativas || [],
+            turmasInativas: value?.turmasInativas || [],
+            turmas: value?.turmas || "",
+            disciplinas: value?.disciplinas || [],
+            disciplinasVinculadasEm: value?.disciplinasVinculadasEm || {},
+            vinculosTurmaMateria: value?.vinculosTurmaMateria || [],
+          });
           if (perfilAnterior && assinaturaEscopo(perfilAnterior) !== assinaturaEscopo(perfil)) {
             stopCachedSubscriptions(firebaseUser.uid);
             ["turmas_escolares:", "excecoes_calendario:", "users:admin:", "overview:", "feed:principal:", "relatorios:", "calplan:"].forEach((prefix) => {

@@ -22,8 +22,75 @@ function adicionarUnico(lista, valor, normalizar = (item) => item.toLocaleLowerC
   }
 }
 
+function removerVinculoInativo(unidadesInativas, turmasInativas, unidade, turma, turmasPorUnidade) {
+  const unidadesAtivas = normalizarLista(unidadesInativas)
+    .filter((item) => normalizarUnidade(item) !== normalizarUnidade(unidade));
+  const turmasAtivas = [];
+  (Array.isArray(turmasInativas) ? turmasInativas : []).forEach((item) => {
+    if (typeof item !== "string") {
+      turmasAtivas.push(item);
+      return;
+    }
+    if (item.includes("::")) {
+      const [unidadeItem, ...resto] = item.split("::");
+      if (normalizarUnidade(unidadeItem) !== normalizarUnidade(unidade)
+        || normalizarTurma(resto.join("::")) !== normalizarTurma(turma)) {
+        turmasAtivas.push(item);
+      }
+      return;
+    }
+    if (normalizarTurma(item) !== normalizarTurma(turma)) {
+      turmasAtivas.push(item);
+      return;
+    }
+    Object.entries(turmasPorUnidade || {}).forEach(([unidadeItem, turmas]) => {
+      if (normalizarUnidade(unidadeItem) !== normalizarUnidade(unidade)
+        && turmas.some((nome) => normalizarTurma(nome) === normalizarTurma(turma))) {
+        turmasAtivas.push(`${unidadeItem}::${item}`);
+      }
+    });
+  });
+  return { unidadesInativas: unidadesAtivas, turmasInativas: [...new Set(turmasAtivas)] };
+}
+
+function dataLocalAtual() {
+  const data = new Date();
+  return `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, "0")}-${String(data.getDate()).padStart(2, "0")}`;
+}
+
+function adicionarVinculoTurmaMateria(vinculos, turma, unidade, vinculadoEm) {
+  const materiaKey = String(turma?.materiaKey || turma?.key || "");
+  const turmaNome = String(turma?.nome || "");
+  if (!materiaKey || !turmaNome) return;
+  const existente = vinculos.some((vinculo) =>
+    normalizarUnidade(vinculo?.unidade) === normalizarUnidade(unidade)
+    && normalizarTurma(vinculo?.turma) === normalizarTurma(turmaNome)
+    && String(vinculo?.materiaKey || "") === materiaKey
+  );
+  if (!existente) {
+    vinculos.push({
+      unidade,
+      turma: turmaNome,
+      serie: turma.serie || "",
+      materiaKey,
+      materiaNome: turma.materiaNome || turma.nomeMateria || turma.nomeDisciplina || turma.materia?.nome || turma.nome,
+      vinculadoEm,
+    });
+  }
+}
+
 export function chaveItemSolicitacao(item) {
   if (item.tipo === "turma") {
+    if (item.materiaKey) {
+      return JSON.stringify([
+        "turma_materia",
+        String(item.id || ""),
+        normalizarUnidade(item.unidade),
+        normalizarTurma(item.nome),
+        normalizarTurma(item.serie),
+        String(item.materiaKey),
+      ]);
+    }
     return JSON.stringify([
       "turma",
       String(item.id || ""),
@@ -40,13 +107,27 @@ export function obterItensSolicitacao(solicitacao) {
   (Array.isArray(solicitacao.turmasSolicitadas) ? solicitacao.turmasSolicitadas : []).forEach((grupo) => {
     (Array.isArray(grupo?.turmas) ? grupo.turmas : []).forEach((turma) => {
       const nome = typeof turma === "string" ? turma : turma?.nome || turma?.turma || "";
-      if (nome) itens.push({
+      if (!nome) return;
+      const materias = Array.isArray(turma?.disciplinas) ? turma.disciplinas : [];
+      const itemBase = {
         tipo: "turma",
         id: typeof turma === "object" ? turma.id || "" : "",
         unidade: grupo.unidade || "",
         nome,
         serie: typeof turma === "object" ? turma.serie || "" : "",
-      });
+      };
+      if (materias.length) {
+        materias.forEach((materia) => {
+          const materiaKey = String(typeof materia === "string" ? materia : materia?.key || "");
+          if (materiaKey) itens.push({
+            ...itemBase,
+            materiaKey,
+            materiaNome: typeof materia === "string" ? materia : materia?.nome || materiaKey,
+          });
+        });
+      } else {
+        itens.push(itemBase);
+      }
     });
   });
   (Array.isArray(solicitacao.disciplinasSolicitadas) ? solicitacao.disciplinasSolicitadas : []).forEach((materia) => {
@@ -126,6 +207,13 @@ export async function revisarSolicitacaoVinculo(solicitacaoId, reviewerUid, apro
     const turmasPorUnidade = parseTurmasPorUnidade(professor.turmas || "");
     const series = normalizarLista(professor.series);
     const disciplinas = normalizarLista(professor.disciplinas);
+    let unidadesInativas = normalizarLista(professor.unidadesInativas);
+    let turmasInativas = Array.isArray(professor.turmasInativas) ? [...professor.turmasInativas] : [];
+    const disciplinasVinculadasEm = { ...(professor.disciplinasVinculadasEm || {}) };
+    const vinculosTurmaMateria = Array.isArray(professor.vinculosTurmaMateria)
+      ? [...professor.vinculosTurmaMateria]
+      : [];
+    const dataVinculo = dataLocalAtual();
     const turmasSolicitadas = Array.isArray(solicitacao.turmasSolicitadas)
       ? solicitacao.turmasSolicitadas
       : [];
@@ -136,6 +224,16 @@ export async function revisarSolicitacaoVinculo(solicitacaoId, reviewerUid, apro
       if (!turmasPorUnidade[grupo.unidade]) turmasPorUnidade[grupo.unidade] = [];
       grupo.turmas.forEach((turma) => {
         if (!turma || typeof turma.nome !== "string") return;
+        const ativos = removerVinculoInativo(unidadesInativas, turmasInativas, grupo.unidade, turma.nome, turmasPorUnidade);
+        unidadesInativas = ativos.unidadesInativas;
+        turmasInativas = ativos.turmasInativas;
+        (Array.isArray(turma.disciplinas) ? turma.disciplinas : []).forEach((materia) => {
+          adicionarVinculoTurmaMateria(vinculosTurmaMateria, {
+            ...turma,
+            materiaKey: typeof materia === "string" ? materia : materia?.key,
+            materiaNome: typeof materia === "string" ? materia : materia?.nome,
+          }, grupo.unidade, dataVinculo);
+        });
         if (!turmasPorUnidade[grupo.unidade].some((atual) => normalizarTurma(atual) === normalizarTurma(turma.nome))) {
           turmasPorUnidade[grupo.unidade].push(turma.nome);
         }
@@ -146,10 +244,18 @@ export async function revisarSolicitacaoVinculo(solicitacaoId, reviewerUid, apro
     (Array.isArray(solicitacao.disciplinasSolicitadas) ? solicitacao.disciplinasSolicitadas : [])
       .forEach((disciplina) => {
         const key = typeof disciplina === "string" ? disciplina : disciplina?.key;
-        if (typeof key === "string") adicionarUnico(disciplinas, key, (item) => item);
+        if (typeof key === "string") {
+          if (!disciplinas.includes(key)) disciplinasVinculadasEm[key] = dataVinculo;
+          adicionarUnico(disciplinas, key, (item) => item);
+        }
       });
 
-    const dadosAtualizados = { disciplinas };
+    const dadosAtualizados = { disciplinas, disciplinasVinculadasEm };
+    if (turmasSolicitadas.length) {
+      dadosAtualizados.unidadesInativas = unidadesInativas;
+      dadosAtualizados.turmasInativas = turmasInativas;
+    }
+    if (vinculosTurmaMateria.length) dadosAtualizados.vinculosTurmaMateria = vinculosTurmaMateria;
     if (turmasSolicitadas.length) {
       dadosAtualizados.unidade = unidades.join(",");
       dadosAtualizados.turmas = Object.entries(turmasPorUnidade)
@@ -223,6 +329,7 @@ export async function revisarItemSolicitacaoVinculo(solicitacaoId, reviewerUid, 
       const turmasPorUnidade = parseTurmasPorUnidade(professor.turmas || "");
       const series = normalizarLista(professor.series);
       const disciplinas = normalizarLista(professor.disciplinas);
+      const disciplinasVinculadasEm = { ...(professor.disciplinasVinculadasEm || {}) };
       if (itemSolicitado.tipo === "turma") {
         adicionarUnico(unidades, itemSolicitado.unidade, normalizarUnidade);
         const unidadeExistente = Object.keys(turmasPorUnidade)
@@ -233,6 +340,13 @@ export async function revisarItemSolicitacaoVinculo(solicitacaoId, reviewerUid, 
           turmasPorUnidade[unidade].push(itemSolicitado.nome);
         }
         adicionarUnico(series, itemSolicitado.serie, normalizarTurma);
+        const ativos = removerVinculoInativo(
+          professor.unidadesInativas,
+          professor.turmasInativas,
+          unidade,
+          itemSolicitado.nome,
+          turmasPorUnidade
+        );
         dadosProfessorAtualizados = {
           unidade: unidades.join(","),
           turmas: Object.entries(turmasPorUnidade)
@@ -240,10 +354,29 @@ export async function revisarItemSolicitacaoVinculo(solicitacaoId, reviewerUid, 
             .map(([nomeUnidade, lista]) => `${nomeUnidade}: ${lista.join(", ")}`)
             .join(" | "),
           series: series.join(","),
+          unidadesInativas: ativos.unidadesInativas,
+          turmasInativas: ativos.turmasInativas,
         };
+        if (itemSolicitado.materiaKey) {
+          if (!disciplinas.includes(itemSolicitado.materiaKey)) {
+            throw new Error("A matéria selecionada não está mais vinculada ao professor.");
+          }
+          const vinculosTurmaMateria = Array.isArray(professor.vinculosTurmaMateria)
+            ? [...professor.vinculosTurmaMateria]
+            : [];
+          adicionarVinculoTurmaMateria(vinculosTurmaMateria, {
+            ...itemSolicitado,
+            materiaKey: itemSolicitado.materiaKey,
+            materiaNome: itemSolicitado.materiaNome,
+          }, unidade, dataLocalAtual());
+          dadosProfessorAtualizados.vinculosTurmaMateria = vinculosTurmaMateria;
+        }
       } else {
+        if (!disciplinas.includes(itemSolicitado.key)) {
+          disciplinasVinculadasEm[itemSolicitado.key] = dataLocalAtual();
+        }
         adicionarUnico(disciplinas, itemSolicitado.key, (valor) => valor);
-        dadosProfessorAtualizados = { disciplinas };
+        dadosProfessorAtualizados = { disciplinas, disciplinasVinculadasEm };
       }
 
       const feedActivities = Array.isArray(professor.feedActivities) ? professor.feedActivities : [];
@@ -268,6 +401,8 @@ export async function revisarItemSolicitacaoVinculo(solicitacaoId, reviewerUid, 
       nome: itemSolicitado.nome,
       serie: itemSolicitado.serie || "",
       key: itemSolicitado.key || "",
+      materiaKey: itemSolicitado.materiaKey || "",
+      materiaNome: itemSolicitado.materiaNome || "",
       status: aprovar ? "approved" : "rejected",
       reviewedBy: reviewerUid,
       reviewedAt: new Date().toISOString(),
@@ -299,7 +434,7 @@ export async function revisarItemSolicitacaoVinculo(solicitacaoId, reviewerUid, 
 
     const tipoAlvo = itemSolicitado.tipo === "turma" ? "turma" : "matéria";
     const alvo = itemSolicitado.tipo === "turma"
-      ? `${itemSolicitado.nome}${itemSolicitado.unidade ? ` · ${itemSolicitado.unidade}` : ""}`
+      ? `${itemSolicitado.nome}${itemSolicitado.unidade ? ` · ${itemSolicitado.unidade}` : ""}${itemSolicitado.materiaNome ? ` · ${itemSolicitado.materiaNome}` : ""}`
       : itemSolicitado.nome;
     const decisao = aprovar ? "aprovada" : "recusada";
     const notificacao = criarNotificacao(solicitacao.professorUid, {

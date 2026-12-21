@@ -6,6 +6,7 @@ import { subscribeCachedQuery } from "../../services/cache/cacheSync";
 import { extrairSerieTurma, normalizarTurma, parseTurmasPorUnidade } from "../../utils/turmas";
 import { obterTurmasAtivas } from "../../utils/turmasAtivas";
 import { calcularResumoPorTurma } from "../../utils/classDaySummary";
+import { obterInicioVinculoTurma } from "../../utils/vinculosTurmaMateria";
 import { obterDataAtual, obterLimiteDePendencias } from "../../config/dataAtual";
 import { ChevronLeft, ChevronRight, Filter, Download, Info, ChevronDown } from "lucide-react";
 import { agruparUnidades, extrairUnidades, unidadeDentroDoEscopo } from "../../utils/unidades";
@@ -280,6 +281,7 @@ export default function AdminOverview({
         email: normalizarTexto(data.email || ""), cargo: data.cargo || "", unidade: data.unidade || "",
         criadoEm: converterData(data.criadoEm) || new Date(0), turmas: data.turmas || "",
         disciplinas: data.disciplinas || [], unidadesInativas: data.unidadesInativas || [],
+        disciplinasVinculadasEm: data.disciplinasVinculadasEm || {}, vinculosTurmaMateria: data.vinculosTurmaMateria || [],
         turmasInativas: data.turmasInativas || [], cargos: data.cargos || [], unidadesComando: data.unidadesComando || [],
       };
     }), (lista) => {
@@ -569,6 +571,7 @@ export default function AdminOverview({
             );
           });
         },
+        inicioVinculoTurma: (unidade, turma) => obterInicioVinculoTurma(professor, unidade, turma),
       });
 
       total.concluidas += resumoProfessor.total.concluidas;

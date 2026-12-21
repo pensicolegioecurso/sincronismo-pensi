@@ -155,7 +155,7 @@ export default function TeacherAffiliationRequestHistory({ open, onClose, user }
                     {status.label}
                   </span>
                 </div>
-                {item?.tipo === "turma" && <p className="mt-1 text-xs text-gray-500">Turma · {item.unidade}</p>}
+                {item?.tipo === "turma" && <p className="mt-1 text-xs text-gray-500">Turma · {item.unidade}{item.materiaNome ? ` · Matéria: ${item.materiaNome}` : ""}</p>}
                 {item?.tipo === "materia" && <p className="mt-1 text-xs text-gray-500">Matéria</p>}
                 <p className="mt-2 text-xs text-gray-500">Enviada em {formatarData(solicitacao.createdAt)}</p>
                 {reviewedAt && (

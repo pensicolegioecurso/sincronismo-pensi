@@ -314,6 +314,7 @@ export default function AffiliationRequestsControl({ user, canReview = false, in
         item.solicitacao.professorNome,
         item.solicitacao.professorEmail,
         item.nome,
+        item.materiaNome,
         item.unidade,
         item.serie,
       ].join(" "));
@@ -508,7 +509,7 @@ export default function AffiliationRequestsControl({ user, canReview = false, in
                 <p className="mt-1 text-sm font-semibold text-gray-900">{item.nome}</p>
                 {item.tipo === "turma" && (
                   <p className="mt-1 text-xs text-gray-600">
-                    {[item.unidade, item.serie].filter(Boolean).join(" · ")}
+                    {[item.unidade, item.serie, item.materiaNome ? `Matéria: ${item.materiaNome}` : ""].filter(Boolean).join(" · ")}
                   </p>
                 )}
               </div>

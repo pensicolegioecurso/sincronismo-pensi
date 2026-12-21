@@ -11,6 +11,7 @@ import { useUnidades } from "../../hooks/useUnidades";
 import { useCalendario } from "../../hooks/useCalendario";
 import { obterDataAtual, obterLimiteDePendencias, dataLocalString } from "../../config/dataAtual";
 import { parseTurmasPorUnidade } from "../../utils/turmas";
+import { obterInicioVinculoTurma } from "../../utils/vinculosTurmaMateria";
 
 import UsersList from "./users/UsersList";
 import UsersFilters from "./users/UsersFilters";
@@ -78,6 +79,14 @@ function calcularProfessoresPendentesEmail(usuarios, checks, calendarios) {
       ...String(professor.unidade || "").split(",").map((item) => item.trim()).filter(Boolean),
       ...Object.keys(parseTurmasPorUnidade(professor.turmas || {})),
     ])].filter((unidade) => !(professor.unidadesInativas || []).some((inativa) => normalizarTexto(inativa) === normalizarTexto(unidade)));
+    const turmasPorUnidade = parseTurmasPorUnidade(professor.turmas || {});
+    const inicioPorUnidade = new Map(unidades.map((unidade) => {
+      const turmasDaUnidade = Object.entries(turmasPorUnidade)
+        .find(([nome]) => normalizarTexto(nome) === normalizarTexto(unidade))?.[1] || [];
+      const inicios = turmasDaUnidade.map((turma) => obterInicioVinculoTurma(professor, unidade, turma));
+      const inicio = inicios.length && inicios.every(Boolean) ? inicios.sort()[0] : "";
+      return [normalizarTexto(unidade), inicio];
+    }));
     const criadoEm = professor.criadoEm?.toDate?.() || new Date(professor.criadoEm || 0);
     const cadastro = Number.isNaN(criadoEm.getTime()) ? "1970-01-01" : dataLocalString(criadoEm);
     let quantidadePendencias = 0;
@@ -86,6 +95,8 @@ function calcularProfessoresPendentesEmail(usuarios, checks, calendarios) {
       const dia = dataLocalString(diaIteracao);
       if (dia >= cadastro && dia <= limite && diaIteracao.getDay() !== 0 && diaIteracao.getDay() !== 6) {
         for (const unidade of unidades) {
+          const inicioUnidade = inicioPorUnidade.get(normalizarTexto(unidade));
+          if (inicioUnidade && dia < inicioUnidade) continue;
           const temCheck = checks.some((check) => {
             const status = normalizarTexto(check.status);
             const tipo = normalizarTexto(check.tipo);
@@ -182,6 +193,7 @@ export default function AdminUsers({
       username: data.username || "",
       unidadesInativas: data.unidadesInativas || [], turmasInativas: data.turmasInativas || [],
       turmas: data.turmas || "", disciplinas: data.disciplinas || [], series: data.series || "",
+      disciplinasVinculadasEm: data.disciplinasVinculadasEm || {}, vinculosTurmaMateria: data.vinculosTurmaMateria || [],
       status: data.status || "Ativo", loginBloqueado: data.loginBloqueado === true,
       acessoBloqueado: data.acessoBloqueado === true, tentativasSenha: Number(data.tentativasSenha || 0),
       criadoEm: data.criadoEm, criadoEmMs: dataParaMs(data.criadoEm),
@@ -212,6 +224,19 @@ export default function AdminUsers({
     usuariosRef.current = novos;
     setUsers(novos);
     return novos;
+  }
+
+  async function abrirModalComPerfilAtual(usuario, setModal) {
+    try {
+      const snapshot = await getDoc(doc(db, "users", usuario.id));
+      if (!snapshot.exists()) throw new Error("O perfil deste usuário não existe mais.");
+      const perfilAtual = mapearUsuario(snapshot);
+      atualizarUsuarios((atuais) => atuais.map((item) => item.id === perfilAtual.id ? perfilAtual : item));
+      setModal(perfilAtual);
+    } catch (error) {
+      console.error("Erro ao carregar o perfil atualizado do usuário:", error);
+      informarUsuario("Não foi possível carregar os vínculos atualizados deste usuário.", "Falha ao carregar perfil");
+    }
   }
 
   async function sincronizarUsuarios(revisionAlvo, databaseUpdatedAt = null) {
@@ -736,8 +761,8 @@ export default function AdminUsers({
           podeGerenciar={podeGerenciar}
           podeEditarPerfil={isAdminOrNucleo || ehDirecao}
           ehDirecao={ehDirecao}
-          onOpenStatus={setModalStatus}
-          onOpenPermissions={isAdminOrNucleo ? setModalPermissoes : undefined}
+          onOpenStatus={(usuario) => abrirModalComPerfilAtual(usuario, setModalStatus)}
+          onOpenPermissions={isAdminOrNucleo ? (usuario) => abrirModalComPerfilAtual(usuario, setModalPermissoes) : undefined}
           onOpenHistory={(usuario) => {
             setPerfilProfessor(usuario);
             setPerfilProfessorModo("historico");
@@ -746,7 +771,7 @@ export default function AdminUsers({
             setPerfilProfessor(usuario);
             setPerfilProfessorModo("editar");
           }}
-          onOpenSubjects={isAdminOrNucleo ? setModalMaterias : undefined}
+          onOpenSubjects={isAdminOrNucleo ? (usuario) => abrirModalComPerfilAtual(usuario, setModalMaterias) : undefined}
           onDelete={setDeleteUser}
           onUnlockLogin={isAdminOrNucleo ? desbloquearLogin : undefined}
           onToggleAccess={isAdminOrNucleo ? alterarBloqueioAcesso : undefined}

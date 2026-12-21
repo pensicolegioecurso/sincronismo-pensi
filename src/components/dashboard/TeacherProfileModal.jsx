@@ -5,6 +5,7 @@ import { collection, query, where, getDocs } from "firebase/firestore";
 import { db } from "../../services/firebase";
 import { useCalendario } from "../../hooks/useCalendario";
 import { parseTurmasPorUnidade, chaveTurma } from "../../utils/turmas";
+import { obterInicioVinculoTurma } from "../../utils/vinculosTurmaMateria";
 import { obterDataAtual, obterLimiteDePendencias } from "../../config/dataAtual";
 import { CalendarDays, Loader2, MessageCircle, Star, UserRound } from "lucide-react";
 import { agruparUnidades, extrairUnidades, unidadeDentroDoEscopo } from "../../utils/unidades";
@@ -195,7 +196,11 @@ export default function TeacherProfileModal({ user, perfilAtivo, unidadesEscopo,
             (a.dataHora?.getTime() || 0)
         );
 
-        setChecksReais(listaChecks);
+        const checksDoVinculo = listaChecks.filter((check) => {
+          const inicioVinculo = obterInicioVinculoTurma(user, check.unidade, check.serie);
+          return !inicioVinculo || !check.dataReal || check.dataReal >= inicioVinculo;
+        });
+        setChecksReais(checksDoVinculo);
 
         const agora = obterDataAtual();
         agora.setHours(0, 0, 0, 0);
@@ -229,6 +234,8 @@ export default function TeacherProfileModal({ user, perfilAtivo, unidadesEscopo,
             Object.entries(turmasAtivasPorUnidade).forEach(
               ([uni, turmas]) => {
                 turmas.forEach((turma) => {
+                  const inicioVinculo = obterInicioVinculoTurma(user, uni, turma);
+                  if (inicioVinculo && diaStr < inicioVinculo) return;
                   const checkDoDia = listaChecks.find(
                     (c) =>
                       c.dataReal === diaStr &&

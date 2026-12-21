@@ -26,7 +26,6 @@ import LoginDivider from "../components/auth/AuthDivider";
 import TurnstileChallenge from "../components/auth/TurnstileChallenge";
 import AuthLegalLinks from "../components/auth/AuthLegalLinks";
 import { validarTurnstile } from "../services/turnstile";
-import { iniciarGoogleRedirect } from "../services/googleRedirect";
 
 const DOMINIO_PERMITIDO = import.meta.env.VITE_DOMINIO_PERMITIDO || "@pensi.com.br";
 
@@ -100,10 +99,6 @@ export default function Login({
     setGoogleLoading(true);
     try {
       await validarTurnstile(turnstileToken);
-      if (pwaMode) {
-        await iniciarGoogleRedirect("login", manterConectado);
-        return;
-      }
       await setPersistence(auth, manterConectado ? browserLocalPersistence : browserSessionPersistence);
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });

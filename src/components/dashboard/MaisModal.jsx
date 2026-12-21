@@ -137,6 +137,8 @@ function mapearUsuarioParaCache(documento) {
     turmasInativas: data.turmasInativas || [],
     turmas: data.turmas || "",
     disciplinas: data.disciplinas || [],
+    disciplinasVinculadasEm: data.disciplinasVinculadasEm || {},
+    vinculosTurmaMateria: data.vinculosTurmaMateria || [],
     series: data.series || "",
     status: data.status || "Ativo",
     loginBloqueado: data.loginBloqueado === true,

@@ -4,7 +4,7 @@ import { NavigationRoute, registerRoute } from "workbox-routing";
 precacheAndRoute(self.__WB_MANIFEST);
 cleanupOutdatedCaches();
 registerRoute(new NavigationRoute(createHandlerBoundToURL("/index.html"), {
-  denylist: [/^\/api\//],
+  denylist: [/^\/api\//, /^\/__\/auth\//],
 }));
 
 self.addEventListener("push", (event) => {

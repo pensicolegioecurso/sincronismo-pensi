@@ -15,6 +15,7 @@ import CalendarError from "../components/calendar/CalendarError";
 import CalendarGrid from "../components/calendar/CalendarGrid";
 import CalendarDetailPanel from "../components/calendar/CalendarDetailPanel";
 import { extrairSerieTurma, normalizarTurma, normalizarUnidade, segmentoAbrangeTurma } from "../utils/turmas";
+import { obterAcessoMateriaNaTurma, professorPodeLecionarMateriaNaTurma } from "../utils/vinculosTurmaMateria";
 import { segmentosIguais, useTurmasDoProfessor } from "../hooks/useTurmasDoProfessor";
 import { confirmarAcao, informarUsuario } from "../components/ConfirmSheetProvider";
 
@@ -114,6 +115,20 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
     ? dataLocalString(currentWeeks[diaSelecionado.weekIdx]?.datas?.[diaSelecionado.diaIdx])
     : null;
   const { checksSet, checksDocumentos, setChecksSet, carregandoChecks, sincronizarCheckLocal, removerCheckLocal } = useChecksDoProfessor(user?.uid, dataSelecionada, !modoConferencia && Boolean(dataSelecionada));
+  const checksAtivos = useMemo(() => {
+    const descartados = new Set();
+    const documentos = checksDocumentos.filter((check) => {
+      if (normalizar(check.disciplina) !== normalizar(disciplinaAtualKey)) return true;
+      const acesso = obterAcessoMateriaNaTurma(user, disciplinaAtualKey, check.unidade, check.serie);
+      const dataCheck = String(check.dataReal || "").slice(0, 10);
+      const anteriorAoVinculo = Boolean(acesso.inicio && dataCheck && dataCheck < acesso.inicio);
+      if (!acesso.permitido || anteriorAoVinculo) descartados.add(check.id);
+      return acesso.permitido && !anteriorAoVinculo;
+    });
+    const set = new Set(checksSet);
+    descartados.forEach((id) => set.delete(id));
+    return { checksDocumentos: documentos, checksSet: set };
+  }, [checksDocumentos, checksSet, disciplinaAtualKey, user]);
 
   useEffect(() => {
     let ativo = true;
@@ -193,6 +208,7 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
         const serieTurma = registroTurma.serie || extrairSerieTurma(nomeTurma) || nomeTurma;
         Object.entries(abasPorMateriaAno).forEach(([chave, abasMateria]) => {
           const [anoMateria, materia] = JSON.parse(chave);
+          if (!modoConferencia && !professorPodeLecionarMateriaNaTurma(user, materia, unidade, nomeTurma)) return;
           const aba = acharAba(abasMateria, nomeTurma, unidade) || acharAba(abasMateria, registroTurma.serie, unidade);
           if (!aba) return;
           const chaveGrupo = `${unidadeNormalizada}::${normalizarTurma(nomeTurma)}`;
@@ -212,7 +228,7 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
       candidatos.find((opcao) => opcao.disciplinaKey === disciplinaAtualKey && opcao.ano === anoAtual)
       || candidatos[0]
     );
-  }, [user, abasPorMateriaAno, disciplinaAtualKey, anoAtual, turmasProfessorPorUnidade]);
+  }, [user, abasPorMateriaAno, disciplinaAtualKey, anoAtual, turmasProfessorPorUnidade, modoConferencia]);
 
   const unidadesProfessor = useMemo(() => Object.keys(turmasProfessorPorUnidade), [turmasProfessorPorUnidade]);
   const opcoesDaUnidade = useMemo(() => opcoesProfessor.filter((opcao) => !unidadeSelecionada || normalizarUnidade(opcao.unidade) === normalizarUnidade(unidadeSelecionada)), [opcoesProfessor, unidadeSelecionada]);
@@ -387,14 +403,24 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
         unidade,
         turma: registroTurma.nome,
         serie: registroTurma.serie || extrairSerieTurma(registroTurma.nome) || registroTurma.nome,
-      }))
+      })).filter((registroTurma) => modoConferencia || professorPodeLecionarMateriaNaTurma(
+        user,
+        disciplinaAtualKey,
+        unidade,
+        registroTurma.turma
+      ))
     );
-  }, [turmasProfessorPorUnidade]);
+  }, [turmasProfessorPorUnidade, user, disciplinaAtualKey, modoConferencia]);
   const obterAlvosCheck = (dataReal) => listaTurmasParaCheck.map((opcao) => {
     const data = new Date(`${dataReal}T12:00:00`);
     const diaValido = typeof isDiaLetivo === "function" ? isDiaLetivo(data, opcao.turma, opcao.serie || opcao.turma, opcao.unidade) : true;
+    const acesso = obterAcessoMateriaNaTurma(user, disciplinaAtualKey, opcao.unidade, opcao.turma);
+    const anteriorAoVinculo = Boolean(acesso.inicio && dataReal && dataReal < acesso.inicio);
     const id = `${normalizarUnidade(opcao.unidade)}::${normalizarTurma(opcao.turma)}`;
-    return { id, turma: opcao.turma, unidade: opcao.unidade, disponivel: diaValido, motivo: diaValido ? "" : "Exceção ou dia não letivo para esta turma/unidade." };
+    const motivo = anteriorAoVinculo
+      ? `Você passou a lecionar esta matéria nesta turma em ${acesso.inicio.split("-").reverse().join("/")}.`
+      : diaValido ? "" : "Exceção ou dia não letivo para esta turma/unidade.";
+    return { id, turma: opcao.turma, unidade: opcao.unidade, disponivel: diaValido && !anteriorAoVinculo, motivo };
   });
 
   const nomeParaOProperty = turmaSelecionada || (opcaoSelecionada ? opcaoSelecionada.turma : (guiaSelecionada?.rotulo || serie));
@@ -411,8 +437,8 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
     const alvosPermitidos = obterAlvosCheck(semanaIdx).filter((alvo) => {
       const id = gerarIdCheck({ disciplina: disciplinaAtualKey, serie: alvo.turma, unidade: alvo.unidade, semanaIdx, diaNome, aulaIndex });
       const legado = gerarIdCheck({ disciplina: disciplinaAtualKey, serie: alvo.turma, semanaIdx, diaNome, aulaIndex });
-      return alvo.disponivel && !checksSet?.has(id) && !checksSet?.has(legado)
-        && !checksDocumentos.some((check) => check.id === id || check.id === legado);
+      return alvo.disponivel && !checksAtivos.checksSet?.has(id) && !checksAtivos.checksSet?.has(legado)
+        && !checksAtivos.checksDocumentos.some((check) => check.id === id || check.id === legado);
     });
     const aplicacoesValidas = (aplicacoes || []).filter((item) => alvosPermitidos.some((alvo) => normalizarTurma(alvo.turma) === normalizarTurma(item.turma) && normalizarUnidade(alvo.unidade) === normalizarUnidade(item.unidade)));
     if (!aplicacoesValidas.length) { informarUsuario("Nenhuma turma selecionada está disponível para registrar."); return; }
@@ -551,8 +577,8 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
               currentCaps={currentCaps || {}}
               currentSemanas={currentSemanas || {}}
               currentAulaIdx={currentAulaIdx || {}}
-              checksSet={checksSet || new Set()}
-              checksDocumentos={checksDocumentos || []}
+              checksSet={checksAtivos.checksSet || new Set()}
+              checksDocumentos={checksAtivos.checksDocumentos || []}
               onCheck={handleCheck}
               onEditarCheck={handleEditarCheck}
               onExcluirCheck={handleExcluirCheck}
