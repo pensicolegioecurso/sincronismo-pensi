@@ -5,6 +5,7 @@ import {
   FileText, Home, ChevronRight, ChevronLeft, Menu, ArrowLeftRight
 } from "lucide-react";
 import { obterMaisOpcoes } from "./maisOptions";
+import CountBadge from "./CountBadge";
 
 function normalizarBusca(texto) {
   return String(texto || "")
@@ -341,7 +342,7 @@ function SidebarItem({ icon: Icon, label, active, onClick, onExpand, expanded, h
       }`}>
         <Icon size={18} className={`shrink-0 ${active ? "text-gray-700" : danger ? "text-rose-500 group-hover:text-rose-700" : "text-gray-500 group-hover:text-gray-700"}`} strokeWidth={2} />
         {!collapsed && <span className="min-w-0 flex-1 truncate text-[14px]">{label}</span>}
-        {!collapsed && badge > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-black text-white">{badge > 99 ? "99+" : badge}</span>}
+        {!collapsed && <CountBadge count={badge} />}
       </button>
       {hasArrow && !collapsed && (
         <button type="button" onClick={onExpand || onClick} aria-label={`${expanded ? "Recolher" : "Expandir"} ${label}`} aria-expanded={expanded} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-gray-400 transition hover:bg-gray-300/50 hover:text-gray-700">

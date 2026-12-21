@@ -74,6 +74,7 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
   const [solicitacoesPendentes, setSolicitacoesPendentes] = useState(0);
   const [notificacoesNaoLidas, setNotificacoesNaoLidas] = useState(0);
   const [notificacaoParaFeed, setNotificacaoParaFeed] = useState(null);
+  const [abrirHistoricoSolicitacoes, setAbrirHistoricoSolicitacoes] = useState(false);
 
   const [activeTab, setActiveTab] = useState(isTeacher ? "inicio" : "dashboard");
   const [teacherProfile, setTeacherProfile] = useState(null);
@@ -109,6 +110,7 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
   };
   const abrirMeuPerfil = () => {
     setTeacherProfile(null);
+    setAbrirHistoricoSolicitacoes(false);
     scrollContentToTop();
     setViewAtiva("perfil");
   };
@@ -232,7 +234,10 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
     setViewAtiva("mais");
   };
   const abrirNotificacao = (notificacao) => {
-    if (notificacao.checkId || notificacao.type?.startsWith("affiliation_")) {
+    if (notificacao.type?.startsWith("affiliation_")) {
+      setAbrirHistoricoSolicitacoes(true);
+      setViewAtiva("perfil");
+    } else if (notificacao.checkId) {
       setNotificacaoParaFeed(notificacao);
       selecionarAba("feed");
     } else {
@@ -315,7 +320,13 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
               </div>
             ) : viewAtiva === "perfil" ? (
               <div className="mx-auto w-full max-w-[1200px] px-4 py-8 sm:px-8">
-                <ProfileModal open inline onClose={() => setViewAtiva("dashboard")} />
+                <ProfileModal
+                  open
+                  inline
+                  onClose={() => setViewAtiva("dashboard")}
+                  openRequestHistory={abrirHistoricoSolicitacoes}
+                  onRequestHistoryClose={() => setAbrirHistoricoSolicitacoes(false)}
+                />
               </div>
             ) : viewAtiva === "configuracoes" ? (
               <div className="mx-auto w-full max-w-[1200px] px-4 py-8 sm:px-8">
@@ -448,6 +459,8 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
         moreLabel={isTeacher ? "Sincronismos" : "Mais opções"}
         onProfile={abrirMeuPerfil}
         onProfileOpen={(profile) => profile?.id ? setTeacherProfile(profile) : abrirMeuPerfil()}
+        perfisDisponiveis={perfisDisponiveis}
+        onSwitchProfile={onSwitchProfile}
         onReports={isManager ? abrirRelatorios : undefined}
         onNavigate={handleNavigate}
         atalhosInicio={atalhosInicio}

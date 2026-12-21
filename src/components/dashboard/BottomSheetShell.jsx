@@ -15,8 +15,11 @@ export default function BottomSheetShell({
   maxWidth = "max-w-xl",
   contentClassName = "px-5 py-5 sm:px-7",
   dismissible = true,
+  open = true,
 }) {
-  const { closing, close } = useBottomSheet(onClose);
+  const { closing, close } = useBottomSheet(onClose, 280, open);
+
+  if (!open) return null;
 
   return createPortal(
     <div

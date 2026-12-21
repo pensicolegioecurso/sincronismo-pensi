@@ -14,6 +14,7 @@ export function criarNotificacao(uid, dados) {
       actorName: String(dados.actorName || "Usuário").slice(0, 100),
       checkId: dados.checkId || null,
       sourceId: String(dados.sourceId || ""),
+      ...(dados.sourceItemId ? { sourceItemId: String(dados.sourceItemId) } : {}),
       createdAt: serverTimestamp(),
       readAt: null,
     },

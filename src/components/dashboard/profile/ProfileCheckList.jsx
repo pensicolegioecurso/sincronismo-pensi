@@ -125,7 +125,7 @@ export default function ProfileCheckList({ lista, abaAtiva }) {
 
               {item.observacao && (
                 <div className="mt-2 rounded-lg border-2 border-gray-200 bg-gray-50 p-2.5">
-                  <p className="mb-1 text-[9px] font-black uppercase tracking-wider text-gray-500">
+                  <p className="mb-1 text-[9px] font-medium uppercase tracking-wider text-gray-500">
                     Observação
                   </p>
 

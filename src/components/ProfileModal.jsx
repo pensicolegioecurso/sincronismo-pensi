@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import {
   X, ChevronLeft, Mail, LogOut, Link2, Unlink, CheckCircle2, AlertCircle, Loader2,
-  Lock, Eye, EyeOff, KeyRound, AtSign, Save, CreditCard,
+  Lock, Eye, EyeOff, KeyRound, AtSign, Save, CreditCard, Clock3,
 } from "lucide-react";
 import {
   GoogleAuthProvider, linkWithPopup, unlink,
@@ -15,9 +15,16 @@ import TurnstileChallenge from "./auth/TurnstileChallenge";
 import { validarTurnstile } from "../services/turnstile";
 import { formatarCPF } from "../services/cpfService";
 import TeacherAffiliationRequestModal from "./dashboard/TeacherAffiliationRequestModal";
+import TeacherAffiliationRequestHistory from "./dashboard/TeacherAffiliationRequestHistory";
 import BottomSheetHandle from "./dashboard/BottomSheetHandle";
 
-export default function ProfileModal({ open, onClose, inline = false }) {
+export default function ProfileModal({
+  open,
+  onClose,
+  inline = false,
+  openRequestHistory = false,
+  onRequestHistoryClose,
+}) {
   const { closing, close: closeSheet } = useBottomSheet(onClose, 280, open && !inline);
   const close = inline ? () => onClose?.() : closeSheet;
   const { user, logout, atualizarUsername } = useAuth();
@@ -47,6 +54,9 @@ export default function ProfileModal({ open, onClose, inline = false }) {
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [solicitacaoVinculoAberta, setSolicitacaoVinculoAberta] = useState(false);
+  const [solicitacaoVinculoMontada, setSolicitacaoVinculoMontada] = useState(false);
+  const [acompanharSolicitacoesLocal, setAcompanharSolicitacoesLocal] = useState(false);
+  const acompanharSolicitacoesAberta = openRequestHistory || acompanharSolicitacoesLocal;
   const renovarTurnstile = () => { setTurnstileToken(""); setTurnstileResetKey((key) => key + 1); };
 
   useEffect(() => {
@@ -56,6 +66,11 @@ export default function ProfileModal({ open, onClose, inline = false }) {
   useEffect(() => {
     if (open && user?.uid) getCacheSummary(user.uid).then(setCacheInfo).catch(() => setCacheInfo(null));
   }, [open, user?.uid]);
+
+  const fecharAcompanhamentoSolicitacoes = () => {
+    setAcompanharSolicitacoesLocal(false);
+    onRequestHistoryClose?.();
+  };
 
   const limparCache = async () => {
     setLimpandoCache(true);
@@ -299,8 +314,12 @@ export default function ProfileModal({ open, onClose, inline = false }) {
                 <h3 className="text-sm font-semibold text-gray-900">Vínculos de professor</h3>
                 <p className="mt-1 text-sm text-gray-500">Solicite novas turmas, unidades ou matérias para lecionar.</p>
               </div>
-              <button type="button" onClick={() => setSolicitacaoVinculoAberta(true)} className="flex w-full items-center justify-center gap-2 rounded-xl bg-black px-4 py-3 text-sm font-medium text-white transition hover:bg-gray-800">
+              <button type="button" onClick={() => { setSolicitacaoVinculoMontada(true); setSolicitacaoVinculoAberta(true); }} className="flex w-full items-center justify-center gap-2 rounded-xl bg-black px-4 py-3 text-sm font-medium text-white transition hover:bg-gray-800">
                 Fazer solicitação
+              </button>
+              <button type="button" onClick={() => setAcompanharSolicitacoesLocal(true)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-gray-800 transition hover:bg-gray-50">
+                <Clock3 size={16} />
+                Acompanhar minhas solicitações
               </button>
             </section>
           )}
@@ -511,12 +530,18 @@ export default function ProfileModal({ open, onClose, inline = false }) {
         </div>
       </section>
     </div>
-    {solicitacaoVinculoAberta && (
+    {solicitacaoVinculoMontada && (
       <TeacherAffiliationRequestModal
+        open={solicitacaoVinculoAberta}
         onClose={() => setSolicitacaoVinculoAberta(false)}
         user={user}
       />
     )}
+    <TeacherAffiliationRequestHistory
+      open={acompanharSolicitacoesAberta}
+      onClose={fecharAcompanhamentoSolicitacoes}
+      user={user}
+    />
     </>
   );
 }

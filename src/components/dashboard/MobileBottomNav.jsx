@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { BarChart3, Bell, BookOpen, Bot, Building2, CalendarDays, FileSpreadsheet, FileText, GraduationCap, Home, LayoutGrid, Menu, MessageSquare, MessagesSquare, Plus, Settings, UserRound, Users } from "lucide-react";
+import { ArrowLeftRight, BarChart3, Bell, BookOpen, Bot, Building2, CalendarDays, FileSpreadsheet, FileText, GraduationCap, Home, LayoutGrid, Menu, MessageSquare, MessagesSquare, Plus, Settings, UserRound, Users } from "lucide-react";
 import BottomSheetHandle from "./BottomSheetHandle";
+import CountBadge from "./CountBadge";
 
 export default function MobileBottomNav({
   onOpenMore,
@@ -19,6 +20,8 @@ export default function MobileBottomNav({
   items = [],
   onProfile,
   onProfileOpen,
+  perfisDisponiveis = [],
+  onSwitchProfile,
   onReports,
   onNavigate,
   atalhosInicio = [],
@@ -63,9 +66,9 @@ export default function MobileBottomNav({
             </button>
           )}
           {onNotifications && (
-            <button type="button" onClick={onNotifications} aria-label="Notificações" title="Notificações" className={`relative flex h-10 w-10 items-center justify-center rounded-full transition ${activeView === "notificacoes" ? "bg-gray-100 text-black" : "text-gray-500 hover:bg-gray-50"}`}>
+            <button type="button" onClick={onNotifications} aria-label={`Notificações${notificationCount > 0 ? `: ${notificationCount} não lidas` : ""}`} title="Notificações" className={`relative flex h-10 w-10 items-center justify-center rounded-full transition ${activeView === "notificacoes" ? "bg-gray-100 text-black" : "text-gray-500 hover:bg-gray-50"}`}>
               <Bell size={20} />
-              {notificationCount > 0 && <span className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[9px] font-bold text-white">{notificationCount > 9 ? "9+" : notificationCount}</span>}
+              <CountBadge count={notificationCount} compact className="absolute -right-0.5 -top-0.5 ring-2 ring-white" />
             </button>
           )}
 
@@ -134,6 +137,13 @@ export default function MobileBottomNav({
                 </section>
               )}
               
+              {perfisDisponiveis.length > 1 && onSwitchProfile && (
+                <SheetItem
+                  icon={ArrowLeftRight}
+                  label="Trocar perfil"
+                  onClick={() => { setIsSheetOpen(false); onSwitchProfile(); }}
+                />
+              )}
               <SheetItem icon={Settings} label="Configurações" onClick={() => { setIsSheetOpen(false); onOpenSettings(); }} />
             </div>
           </div>
@@ -155,7 +165,7 @@ function SheetItem({ icon: Icon, label, onClick, badge = 0 }) {
         <Icon size={20} className="text-gray-700" strokeWidth={2} />
         <span className="min-w-0 flex-1 text-[15px] font-medium text-gray-900">{label}</span>
       </div>
-      {badge > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-black text-white">{badge > 99 ? "99+" : badge}</span>}
+      <CountBadge count={badge} />
     </button>
   );
 }

@@ -255,7 +255,7 @@ service cloud.firestore {
           ])
           && request.resource.data.keys().hasOnly([
             'type', 'title', 'message', 'actorUid', 'actorName',
-            'checkId', 'sourceId', 'createdAt', 'readAt'
+            'checkId', 'sourceId', 'sourceItemId', 'createdAt', 'readAt'
           ])
           && request.resource.data.actorUid == request.auth.uid
           && request.resource.data.actorName is string
@@ -296,7 +296,22 @@ service cloud.firestore {
               && existsAfter(/databases/$(database)/documents/solicitacoes_vinculo_professor/$(request.resource.data.sourceId))
               && getAfter(/databases/$(database)/documents/solicitacoes_vinculo_professor/$(request.resource.data.sourceId)).data.professorUid == userId
               && getAfter(/databases/$(database)/documents/solicitacoes_vinculo_professor/$(request.resource.data.sourceId)).data.reviewedBy == request.auth.uid
-              && getAfter(/databases/$(database)/documents/solicitacoes_vinculo_professor/$(request.resource.data.sourceId)).data.status == (request.resource.data.type == 'affiliation_approved' ? 'approved' : 'rejected')
+              && (
+                (
+                  request.resource.data.keys().hasAny(['sourceItemId'])
+                  &&
+                  request.resource.data.sourceItemId is string
+                  && (
+                    request.resource.data.type == 'affiliation_approved'
+                      ? getAfter(/databases/$(database)/documents/solicitacoes_vinculo_professor/$(request.resource.data.sourceId)).data.get('itensAprovadosIds', []).hasAny([request.resource.data.sourceItemId])
+                      : getAfter(/databases/$(database)/documents/solicitacoes_vinculo_professor/$(request.resource.data.sourceId)).data.get('itensRejeitadosIds', []).hasAny([request.resource.data.sourceItemId])
+                  )
+                )
+                || (
+                  !request.resource.data.keys().hasAny(['sourceItemId'])
+                  && getAfter(/databases/$(database)/documents/solicitacoes_vinculo_professor/$(request.resource.data.sourceId)).data.status == (request.resource.data.type == 'affiliation_approved' ? 'approved' : 'rejected')
+                )
+              )
             )
           );
 
@@ -380,9 +395,15 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'status',
           'reviewedBy',
-          'reviewedAt'
+          'reviewedAt',
+          'itensRevisados',
+          'itensAprovadosIds',
+          'itensRejeitadosIds'
         ])
-        && request.resource.data.status in ['approved', 'rejected']
+        && request.resource.data.status in ['pending', 'approved', 'rejected', 'partially_approved']
+        && request.resource.data.get('itensRevisados', []) is list
+        && request.resource.data.get('itensAprovadosIds', []) is list
+        && request.resource.data.get('itensRejeitadosIds', []) is list
         && request.resource.data.reviewedBy == request.auth.uid
         && request.resource.data.reviewedAt == request.time;
 

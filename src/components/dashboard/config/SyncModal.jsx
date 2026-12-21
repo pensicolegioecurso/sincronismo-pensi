@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { serverTimestamp } from "firebase/firestore";
 import { BookOpen, FileSpreadsheet, MapPin, Upload } from "lucide-react";
 import { salvarSincronismo } from "../../../services/sincronismos";
 import { useMaterias } from "../../../hooks/useMaterias";
 import { useSegmentos } from "../../../hooks/useSegmentos";
+import { useTurmas } from "../../../hooks/useTurmas";
 import { useUnidades } from "../../../hooks/useUnidades";
 import { useBottomSheet } from "../../../hooks/useBottomSheet";
 import { permitirAcaoLocal } from "../../../utils/actionRateLimit";
@@ -28,9 +29,22 @@ export default function SyncModal({ onClose, unidades = [], inline = false, embe
   const [salvando, setSalvando] = useState(false);
   const { materias, carregandoMaterias } = useMaterias();
   const { segmentos } = useSegmentos();
+  const { turmas: turmasCadastradas = [] } = useTurmas();
   const { todasUnidades: unidadesDoBanco } = useUnidades();
   const listaUnidades = unidadesDoBanco.length ? unidadesDoBanco : unidades;
-  const opcoesSegmento = segmentos.length ? segmentos.map((item) => item.nome) : SERIES;
+  const opcoesSegmento = useMemo(() => {
+    const segmentosBase = segmentos.length ? segmentos.map((item) => item.nome) : SERIES;
+    const segmentosDasTurmas = turmasCadastradas.map((turma) => turma.serie || turma.turma || turma.nome);
+    const unicos = new Map();
+    [...segmentosBase, ...segmentosDasTurmas]
+      .map((segmento) => String(segmento || "").trim())
+      .filter(Boolean)
+      .forEach((segmento) => {
+        const chave = normalizar(segmento);
+        if (!unicos.has(chave)) unicos.set(chave, segmento);
+      });
+    return [...unicos.values()];
+  }, [segmentos, turmasCadastradas]);
 
   async function lerArquivo(event) {
     const file = event.target.files?.[0];
