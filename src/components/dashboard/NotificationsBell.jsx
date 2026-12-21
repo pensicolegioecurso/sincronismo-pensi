@@ -163,7 +163,7 @@ export default function NotificationsBell({ user, open, onClose, onOpenNotificat
                 {!pushStatus.supported
                   ? "Este navegador não oferece suporte a notificações push."
                   : pushStatus.permission === "denied"
-                    ? "Permissão bloqueada. Altere as permissões do navegador para ativar."
+                    ? "Notificações não ativadas neste navegador."
                     : pushStatus.enabled
                       ? "Este dispositivo está configurado para receber notificações."
                       : "Ative para receber avisos mesmo com o app fechado."}
@@ -173,7 +173,7 @@ export default function NotificationsBell({ user, open, onClose, onOpenNotificat
           <button
             type="button"
             onClick={alternarNotificacoesPush}
-            disabled={!pushStatus.supported || pushStatus.permission === "denied" || pushStatus.permission === "loading" || pushBusy}
+            disabled={!pushStatus.supported || pushStatus.permission === "loading" || pushBusy}
             className="inline-flex min-h-9 items-center gap-2 rounded-xl bg-gray-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {pushBusy && <Loader2 size={14} className="animate-spin" />}

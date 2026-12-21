@@ -45,11 +45,11 @@ export async function ativarNotificacoesPush(uid) {
 
   const permission = Notification.permission === "granted"
     ? "granted"
-    : await Notification.requestPermission();
+    : Notification.permission === "denied"
+      ? "denied"
+      : await Notification.requestPermission();
   if (permission !== "granted") {
-    throw new Error(permission === "denied"
-      ? "As notificações estão bloqueadas nas permissões do navegador."
-      : "Permissão para notificações não concedida.");
+    return { supported: true, permission, enabled: false };
   }
 
   const registration = await navigator.serviceWorker.ready;
