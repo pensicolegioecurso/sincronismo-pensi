@@ -19,7 +19,7 @@ import { useSegmentos } from "../../hooks/useSegmentos";
 import { permitirAcaoLocal } from "../../utils/actionRateLimit";
 import { useMaterias } from "../../hooks/useMaterias";
 import { confirmarAcao } from "../ConfirmSheetProvider";
-import { useOptionalThirdPartyContentConsent } from "../privacy/optionalThirdPartyContent";
+import { proximaImagemDashboard } from "./dashboardImages";
 
 import CadastrarUsuario from "./users/CadastrarUsuario";
 import SyncModal from "./config/SyncModal";
@@ -224,7 +224,6 @@ function AcaoRelacionada({ acao, onClick }) {
 export default function MaisModal({
   onClose, onNavigate, onScreenChange, perfilAtivo: _perfilDoPai, unidadesEscopo, onUsuarioCadastrado, inline = false, initialTela = null, initialMode = "adicionar",
 }) {
-  const allowExternalImages = useOptionalThirdPartyContentConsent();
   const { todas: turmas = [] } = useTurmas();
   const { todasUnidades = [], criarUnidade, excluirUnidade } = useUnidades();
   const { segmentos, criarSegmento, excluirSegmento } = useSegmentos();
@@ -747,21 +746,6 @@ export default function MaisModal({
   const REM = opcoesDisponiveis.filter((option) => option.mode === "remover");
   const usarCarrosselGerencial = modo === "adicionar" && (ehRegional || ehDirecao) && !adminNucleo;
   const usarCarrosselDestaques = modo === "adicionar" && adminNucleo;
-  const IMAGENS_OPCOES = {
-    "materia": "https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=700&q=80",
-    "sincronismo": "https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=700&q=80",
-    "ver-sincronismo": "https://images.unsplash.com/photo-1544383835-bda2bc66a55d?auto=format&fit=crop&w=700&q=80",
-    "calendario": "https://images.unsplash.com/photo-1506784983877-45594efa4cbe?auto=format&fit=crop&w=700&q=80",
-    "usuario": "https://images.unsplash.com/photo-1521737604893-d14cc237f11d?auto=format&fit=crop&w=700&q=80",
-    "turma": "https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=700&q=80",
-    "excecao": "https://images.unsplash.com/photo-1506784983877-45594efa4cbe?auto=format&fit=crop&w=700&q=80",
-    "regional": "https://images.unsplash.com/photo-1521737604893-d14cc237f11d?auto=format&fit=crop&w=700&q=80",
-    "r-excecao": "https://images.unsplash.com/photo-1495364141860-b0d03eccd065?auto=format&fit=crop&w=700&q=80",
-    "r-turma": "https://images.unsplash.com/photo-1523580846011-d3a5bc25702b?auto=format&fit=crop&w=700&q=80",
-    "r-usuario": "https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=700&q=80",
-  };
-  const imagemOpcao = (item) => IMAGENS_OPCOES[item.id]
-    || "https://images.unsplash.com/photo-1497366754035-f200968a6e72?auto=format&fit=crop&w=700&q=80";
   const scrollEsquerda = () => scrollRef.current?.scrollBy({ left: -320, behavior: "smooth" });
   const scrollDireita = () => scrollRef.current?.scrollBy({ left: 320, behavior: "smooth" });
 
@@ -1110,7 +1094,7 @@ export default function MaisModal({
                     onClick={() => ir(a.id)}
                     className="relative h-[140px] w-[200px] shrink-0 snap-start overflow-hidden rounded-2xl border border-black/10 text-left"
                   >
-                    {allowExternalImages && <img src={imagemOpcao(a)} alt="" className="absolute inset-0 h-full w-full object-cover" />}
+                    <img src={proximaImagemDashboard()} alt="" className="absolute inset-0 h-full w-full object-cover" />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
                     <div className="absolute bottom-2 left-2 right-2 overflow-hidden rounded-xl border border-white/20 bg-black/40 px-3 py-2 text-white backdrop-blur-xl">
                       <span className="flex items-center gap-2">
@@ -1155,7 +1139,7 @@ export default function MaisModal({
                     className="flex min-h-[250px] w-[200px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white"
                   >
                     <div className="relative h-[100px] shrink-0 overflow-hidden">
-                      {allowExternalImages && <img src={imagemOpcao(a)} alt="" className="h-full w-full object-cover" />}
+                      <img src={proximaImagemDashboard()} alt="" className="h-full w-full object-cover" />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/35 to-transparent" />
                       <div className="absolute bottom-2 left-2 flex h-9 w-9 items-center justify-center rounded-xl border border-white/40 bg-white/90 text-gray-800 backdrop-blur">
                         <Icon size={18} strokeWidth={1.5} />

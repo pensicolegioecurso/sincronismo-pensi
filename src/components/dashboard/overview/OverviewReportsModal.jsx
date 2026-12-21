@@ -28,6 +28,7 @@ import { useBottomSheet } from "../../../hooks/useBottomSheet";
 import { informarUsuario } from "../../ConfirmSheetProvider";
 import { permitirAcaoLocal } from "../../../utils/actionRateLimit";
 import BottomSheetHandle from "../BottomSheetHandle";
+import { proximaImagemDashboard } from "../dashboardImages";
 
 const OPCOES = [
   {
@@ -815,20 +816,21 @@ export default function OverviewReportsModal({
                     key={id}
                     type="button"
                     onClick={() => alternarOpcao(id)}
-                    className={`flex items-center justify-between rounded-2xl px-4 py-3 text-left transition-colors ${
+                    className={`flex items-center justify-between overflow-hidden rounded-2xl text-left transition-colors ${
                       ativo ? "bg-yellow-400 text-gray-900 shadow-sm" : "bg-[#f2f2f2] text-gray-700 hover:bg-gray-200"
                     }`}
                   >
-                    <div className="flex items-center gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <img src={proximaImagemDashboard()} alt="" className="h-[68px] w-[68px] shrink-0 object-cover" />
                       <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${ativo ? "bg-yellow-300" : "bg-white text-black"}`}>
                         <Icon size={20} strokeWidth={2} />
                       </div>
-                      <div>
+                      <div className="min-w-0 py-3 pr-2">
                         <p className="font-semibold leading-tight">{titulo}</p>
                         <p className={`text-xs ${ativo ? "text-yellow-800" : "text-gray-500"}`}>{descricao}</p>
                       </div>
                     </div>
-                    {ativo && <CheckCircle2 size={20} className="text-gray-900" />}
+                    {ativo && <CheckCircle2 size={20} className="mr-4 shrink-0 text-gray-900" />}
                   </button>
                 );
               })}

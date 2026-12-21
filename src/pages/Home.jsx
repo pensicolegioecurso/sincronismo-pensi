@@ -69,7 +69,6 @@ export default function Home({ onLogin, onGoogleLogin, onRegister, heroImageLink
     <div className="min-h-screen bg-[#F9FAFB] text-[#111] font-sans selection:bg-[#F5C542] selection:text-black overflow-x-hidden">
       <Hero
         onLogin={onLogin}
-        onGoogleLogin={openGoogleVerification}
         onRegister={onRegister}
         imageLinks={heroImageLinks}
       />

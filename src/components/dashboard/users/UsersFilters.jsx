@@ -28,7 +28,7 @@ export default function UsersFilters({
   const hasActiveFilters = filtroCargo !== "todos" || filtroStatus !== "todos" || filtroUnidade.length > 0 || filtroRegional.length > 0;
 
   return (
-    <section className="mb-6 flex flex-wrap items-center gap-3 w-full px-4 sm:px-6 max-w-7xl mx-auto">
+    <section className="mb-6 flex w-full flex-wrap items-center justify-start gap-3 px-0">
       {/* Filtro */}
       <div className="relative shrink-0" ref={filterRef}>
         <button 

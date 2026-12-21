@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from "react";
-import { Search, Filter, ChevronDown, Loader2 } from "lucide-react";
+import { Search, Filter, Loader2 } from "lucide-react";
 import { collection, query, where, getDocs, getDoc, onSnapshot, doc, documentId, limit, startAfter, updateDoc, arrayUnion, arrayRemove, serverTimestamp, writeBatch } from "firebase/firestore";
 import { db } from "../../services/firebase";
 import { useMaterias } from "../../hooks/useMaterias";
@@ -508,6 +508,14 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
     );
   }, [feedPosts, atividadesVinculo, postNotificado]);
 
+  const unidadesFiltro = useMemo(() => {
+    if (isAdminOrNucleo) {
+      return [...new Set(postsDisponiveis.map((post) => post.unidade).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, "pt-BR"));
+    }
+    return unidadesPermitidas;
+  }, [isAdminOrNucleo, postsDisponiveis, unidadesPermitidas]);
+
   const postsFiltrados = useMemo(() => {
     const base = mesFiltro instanceof Date ? mesFiltro : obterDataAtual();
     const inicioMesFiltro = new Date(base.getFullYear(), base.getMonth(), 1);
@@ -582,29 +590,32 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
         
         <div className="flex items-center gap-2 flex-wrap">
           <div className="relative">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
             <input 
               type="text" 
               placeholder="Pesquisar..." 
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
-              className="w-full sm:w-64 bg-white border border-gray-300 rounded-lg pl-9 pr-3 py-2 text-sm outline-none focus:border-gray-500 focus:ring-1 focus:ring-gray-500 transition-all"
+              className="w-full sm:w-64 h-10 bg-gray-100/80 hover:bg-gray-100 focus:bg-white border border-transparent focus:border-gray-300 focus:ring-4 focus:ring-gray-100 rounded-full pl-11 pr-10 text-sm font-medium text-gray-900 outline-none transition-all placeholder:text-gray-400"
             />
           </div>
           
-          <div className="relative" ref={filterRef}>
+          <div className="relative shrink-0" ref={filterRef}>
             <button 
               onClick={() => setIsFilterOpen(!isFilterOpen)}
-              className={`flex items-center gap-2 rounded-lg border border-black bg-black px-4 py-2 text-sm font-semibold text-white transition-all hover:bg-gray-800 ${
-                isFilterOpen || filtroUnidade.length || filtroPeriodo !== "mes" ? "ring-2 ring-gray-300 ring-offset-1" : ""
+              className={`flex h-10 w-10 items-center justify-center rounded-2xl bg-black text-white shadow-sm transition-all duration-300 hover:opacity-80 ${
+                isFilterOpen || filtroUnidade.length || filtroPeriodo !== "mes" || filtroTipoFeed !== "tudo" || filtroFavoritos
+                  ? "ring-2 ring-black ring-offset-2"
+                  : ""
               }`}
+              title="Filtros"
+              aria-label="Filtros do feed"
             >
-              <Filter size={14} /> Filtros
-              <ChevronDown size={14} className={`transition-transform ${isFilterOpen ? "rotate-180" : ""}`} />
+              <Filter size={18} />
             </button>
 
             {isFilterOpen && (
-              <div className="absolute right-0 top-full mt-2 w-72 bg-white border border-gray-200 rounded-xl shadow-xl z-50 p-4 animate-fade-in">
+              <div className="absolute right-0 top-full z-50 mt-3 max-h-[80vh] w-72 overflow-y-auto rounded-2xl border border-gray-200 bg-white p-4 shadow-xl animate-fade-in">
                 <div className="mb-4">
                   <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2 block">Mostrar</span>
                   <div className="flex gap-1.5 bg-gray-50 p-1 rounded-xl border border-gray-100">
@@ -613,8 +624,10 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
                         key={t.id}
                         onClick={() => setFiltroTipoFeed(t.id)}
                         aria-pressed={filtroTipoFeed === t.id}
-                        className={`flex-1 rounded-lg bg-black py-2 text-xs font-bold text-white transition-all hover:bg-gray-800 ${
-                          filtroTipoFeed === t.id ? "ring-2 ring-amber-400 ring-offset-1 ring-offset-gray-50" : ""
+                        className={`flex-1 rounded-lg py-2 text-xs font-bold transition-all ${
+                          filtroTipoFeed === t.id
+                            ? "bg-gray-900 text-white"
+                            : "text-gray-500 hover:bg-gray-100 hover:text-gray-900"
                         }`}
                       >
                         {t.l}
@@ -631,8 +644,10 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
                         key={p.id}
                         onClick={() => setFiltroPeriodo(p.id)}
                         aria-pressed={filtroPeriodo === p.id}
-                        className={`flex-1 rounded-lg bg-black py-2 text-xs font-bold text-white transition-all hover:bg-gray-800 ${
-                          filtroPeriodo === p.id ? "ring-2 ring-amber-400 ring-offset-1 ring-offset-gray-50" : ""
+                        className={`flex-1 rounded-lg py-2 text-xs font-bold transition-all ${
+                          filtroPeriodo === p.id
+                            ? "bg-gray-900 text-white"
+                            : "text-gray-500 hover:bg-gray-100 hover:text-gray-900"
                         }`}
                       >
                         {p.l}
@@ -665,7 +680,7 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
                   </div>
                 )}
 
-                {unidadesPermitidas?.length > 0 && (
+                {unidadesFiltro.length > 0 && (
                   <div className="mb-4">
                     <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2 block">Unidade</span>
                     <select 
@@ -674,7 +689,7 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
                       className="w-full text-sm font-semibold text-gray-700 p-2 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:border-gray-400 appearance-none cursor-pointer"
                     >
                       <option value="todas">Todas as Unidades</option>
-                      {unidadesPermitidas.map(u => <option key={u} value={u}>{u}</option>)}
+                      {unidadesFiltro.map(u => <option key={u} value={u}>{u}</option>)}
                     </select>
                   </div>
                 )}

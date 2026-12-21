@@ -12,15 +12,15 @@ import { getCachedData } from "../../services/cache/cacheService";
 import { subscribeCachedQuery } from "../../services/cache/cacheSync";
 import { agruparUnidades, extrairUnidades, unidadeDentroDoEscopo } from "../../utils/unidades";
 import BottomSheetHandle from "./BottomSheetHandle";
-import { useOptionalThirdPartyContentConsent } from "../privacy/optionalThirdPartyContent";
+import { proximaImagemDashboard } from "./dashboardImages";
 
 const CATEGORIAS = [
-  { id: "resumo", titulo: "Resumo geral", descricao: "Indicadores e percentual", icon: ChartNoAxesCombined, image: "https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=700&q=80" },
-  { id: "unidades", titulo: "Desempenho das unidades", descricao: "Resultados por unidade", icon: Building2, image: "https://images.unsplash.com/photo-1497366754035-f200968a6e72?auto=format&fit=crop&w=700&q=80" },
-  { id: "professores", titulo: "Ranking de professores", descricao: "Desempenho dos professores", icon: Users, image: "https://images.unsplash.com/photo-1521737604893-d14cc237f11d?auto=format&fit=crop&w=700&q=80" },
-  { id: "pendencias", titulo: "Pendências por dia", descricao: "Pendências diárias", icon: Clock3, image: "https://images.unsplash.com/photo-1506784983877-45594efa4cbe?auto=format&fit=crop&w=700&q=80" },
-  { id: "registros", titulo: "Registros detalhados", descricao: "Aulas e status", icon: ClipboardList, image: "https://images.unsplash.com/photo-1456324504439-367cee3b3c32?auto=format&fit=crop&w=700&q=80" },
-  { id: "excecoes", titulo: "Exceções do calendário", descricao: "Feriados e recessos", icon: CalendarDays, image: "https://images.unsplash.com/photo-1495364141860-b0d03eccd065?auto=format&fit=crop&w=700&q=80" },
+  { id: "resumo", titulo: "Resumo geral", descricao: "Indicadores e percentual", icon: ChartNoAxesCombined },
+  { id: "unidades", titulo: "Desempenho das unidades", descricao: "Resultados por unidade", icon: Building2 },
+  { id: "professores", titulo: "Ranking de professores", descricao: "Desempenho dos professores", icon: Users },
+  { id: "pendencias", titulo: "Pendências por dia", descricao: "Pendências diárias", icon: Clock3 },
+  { id: "registros", titulo: "Registros detalhados", descricao: "Aulas e status", icon: ClipboardList },
+  { id: "excecoes", titulo: "Exceções do calendário", descricao: "Feriados e recessos", icon: CalendarDays },
 ];
 const DADOS_VAZIOS = { total: { concluidas: 0, pendentes: 0, justificadas: 0 }, porUnidade: [] };
 const USUARIOS_VAZIOS = [];
@@ -41,7 +41,6 @@ function escaparHTML(valor) {
 }
 
 export default function DashboardReportsView({ dados, currentUser, perfilAtivo, unidadesEscopo }) {
-  const allowExternalImages = useOptionalThirdPartyContentConsent();
   const [categoriaAtiva, setCategoriaAtiva] = useState("resumo");
   const [selecionadas, setSelecionadas] = useState(["resumo", "unidades", "pendencias", "registros"]);
   const [modalAberto, setModalAberto] = useState(false);
@@ -493,7 +492,7 @@ export default function DashboardReportsView({ dados, currentUser, perfilAtivo, 
           const ativa = categoriaAtiva === categoria.id;
           return (
             <button type="button" key={categoria.id} onClick={() => setCategoriaAtiva(categoria.id)} className={`relative h-[140px] w-[200px] shrink-0 snap-start overflow-hidden rounded-2xl border text-left ${ativa ? "border-gray-900" : "border-black/10"}`}>
-              {allowExternalImages && <img src={categoria.image} alt="" className="absolute inset-0 h-full w-full object-cover" />}
+              <img src={proximaImagemDashboard()} alt="" className="absolute inset-0 h-full w-full object-cover" />
               <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
               <div className="absolute bottom-2 left-2 right-2 rounded-xl border border-white/20 bg-black/40 px-3 py-2 text-white backdrop-blur-xl">
                 <span className="flex items-center gap-2">

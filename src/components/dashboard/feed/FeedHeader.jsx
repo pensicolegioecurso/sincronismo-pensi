@@ -152,7 +152,7 @@ export default function FeedHeader({
             placeholder="Pesquisar por matéria, turma ou professor..."
             value={busca || ""}
             onChange={(e) => setBusca(e.target.value)}
-          className="w-full h-10 bg-gray-50 hover:bg-gray-100 focus:bg-white border border-gray-200 focus:border-gray-400 rounded-lg pl-11 pr-10 text-sm text-gray-900 outline-none transition placeholder:text-gray-400"
+          className="w-full h-10 bg-gray-100/80 hover:bg-gray-100 focus:bg-white border border-transparent focus:border-gray-300 focus:ring-4 focus:ring-gray-100 rounded-full pl-11 pr-10 text-sm font-medium text-gray-900 outline-none transition-all placeholder:text-gray-400"
           />
           {busca && (
             <button 

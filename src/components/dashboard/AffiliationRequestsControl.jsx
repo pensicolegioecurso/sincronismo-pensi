@@ -260,11 +260,10 @@ export default function AffiliationRequestsControl({ user, canReview = false, in
   const painel = (
     <section role={inline ? "region" : "dialog"} aria-modal={inline ? undefined : "true"} aria-labelledby="affiliation-requests-title" className={inline ? "flex min-h-[740px] w-full flex-col p-5" : "flex max-h-[94dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[28px] bg-white font-sans shadow-2xl sm:rounded-3xl"}>
       {!inline && <BottomSheetHandle onClose={() => setAberto(false)} />}
-      <header className="flex shrink-0 items-center gap-3 pb-6">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gray-100 text-gray-800"><UserRound size={20} /></span>
+      <header className="flex shrink-0 items-center pb-6">
         <div className="min-w-0 flex-1">
-          <h2 id="affiliation-requests-title" className="text-2xl font-bold tracking-tight text-gray-950">Solicitações de vínculo</h2>
-          <p className="mt-1 text-sm text-gray-500">Apenas Admin e Núcleo podem aprovar ou rejeitar.</p>
+          <h2 id="affiliation-requests-title" className="text-2xl font-bold tracking-tight text-gray-900">Solicitação</h2>
+          <p className="mt-1 text-sm text-gray-500">Apenas pessoas autorizadas podem aprovar.</p>
         </div>
       </header>
 

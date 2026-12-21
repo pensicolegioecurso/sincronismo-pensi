@@ -173,7 +173,7 @@ export default function OverviewHeader({
             placeholder="Buscar unidade..."
             value={busca || ""}
             onChange={(e) => setBusca(e.target.value)}
-            className="w-full h-10 bg-gray-50 hover:bg-gray-100 focus:bg-white border border-gray-200 focus:border-gray-400 rounded-lg pl-11 pr-10 text-sm text-gray-900 outline-none transition placeholder:text-gray-400"
+            className="w-full h-10 bg-gray-100/80 hover:bg-gray-100 focus:bg-white border border-transparent focus:border-gray-300 focus:ring-4 focus:ring-gray-100 rounded-full pl-11 pr-10 text-sm font-medium text-gray-900 outline-none transition-all placeholder:text-gray-400"
           />
           {busca && (
             <button onClick={() => setBusca("")} className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-200 rounded-full transition-all">

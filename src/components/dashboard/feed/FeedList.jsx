@@ -3,7 +3,7 @@ import {
   MessageSquare, CheckCircle2, CircleX, Send, MapPin,
   User, AlertCircle, CalendarDays, Loader2, Heart
 } from "lucide-react";
-import { collection, doc, getDocs, query, orderBy, limit, startAfter, serverTimestamp, writeBatch } from "firebase/firestore";
+import { collection, doc, getCountFromServer, getDocs, query, orderBy, limit, startAfter, serverTimestamp, writeBatch } from "firebase/firestore";
 import { db } from "../../../services/firebase";
 import { obterDataAtual } from "../../../config/dataAtual";
 import { permitirAcaoLocal } from "../../../utils/actionRateLimit";
@@ -39,7 +39,7 @@ function SkeletonPost() {
   );
 }
 
-function ComentariosPost({ post, aberto, user }) {
+function ComentariosPost({ post, aberto, user, onComentarioEnviado }) {
   const TAMANHO_LOTE_COMENTARIOS = 20;
   const [comentarios, setComentarios] = useState([]);
   const [texto, setTexto] = useState("");
@@ -131,6 +131,7 @@ function ComentariosPost({ post, aberto, user }) {
       await batch.commit();
       const novoComentario = { texto: mensagem, autorUid: user.uid, autorNome: nome, criadoEm: new Date() };
       setComentarios((atuais) => [...atuais, { ...novoComentario, id: comentarioRef.id }]);
+      onComentarioEnviado?.();
       setTexto("");
     } catch (error) {
       console.error("Erro ao enviar comentário:", error);
@@ -193,8 +194,19 @@ function ComentariosPost({ post, aberto, user }) {
 function FeedPost({ post, comentariosAbertos, toggleComentarios, user, perfil, favorito, onToggleFavorito, onProfileOpen, podeDecidirJustificativa, onDecidirJustificativa, onToggleCurtida }) {
   const aberto = !!comentariosAbertos[post.id];
   const curtido = Array.isArray(post.curtidoPor) && post.curtidoPor.includes(user?.uid);
+  const [quantidadeComentarios, setQuantidadeComentarios] = useState(post.quantidadeComentarios || 0);
   const inicialProf = post.professor ? post.professor.charAt(0).toUpperCase() : "P";
   const handle = `@${post.professor?.toLowerCase().replace(/\s/g, '') || 'user'}`;
+
+  useEffect(() => {
+    let ativo = true;
+    getCountFromServer(collection(db, "checks", post.id, "comentarios"))
+      .then((snapshot) => {
+        if (ativo) setQuantidadeComentarios(snapshot.data().count);
+      })
+      .catch((error) => console.error("Erro ao contar comentários:", error));
+    return () => { ativo = false; };
+  }, [post.id]);
 
   if (post.tipo?.startsWith("affiliation_")) {
     const aprovada = post.tipo === "affiliation_approved";
@@ -283,15 +295,20 @@ function FeedPost({ post, comentariosAbertos, toggleComentarios, user, perfil, f
 
       {/* Rodapé: ações */}
       <div className="flex items-center gap-4 border-t border-gray-100 pt-3">
-        <button onClick={() => toggleComentarios(post.id)} className="flex items-center gap-2 text-xs font-medium text-gray-500 transition-colors hover:text-gray-900">
-          <MessageSquare size={15} /> Comentar
-        </button>
         <button type="button" onClick={() => onToggleCurtida?.(post)} aria-pressed={curtido} className={`flex items-center gap-2 text-xs font-medium transition-colors ${curtido ? "text-rose-600" : "text-gray-500 hover:text-rose-600"}`}>
           <Heart size={15} className={curtido ? "fill-rose-500" : ""} /> Curtir{post.curtidoPor?.length ? ` · ${post.curtidoPor.length}` : ""}
         </button>
+        <button onClick={() => toggleComentarios(post.id)} className="flex items-center gap-2 text-xs font-medium text-gray-500 transition-colors hover:text-gray-900">
+          <MessageSquare size={15} /> Comentar{quantidadeComentarios > 0 ? ` · ${quantidadeComentarios}` : ""}
+        </button>
       </div>
 
-      <ComentariosPost post={post} aberto={aberto} user={user} />
+      <ComentariosPost
+        post={post}
+        aberto={aberto}
+        user={user}
+        onComentarioEnviado={() => setQuantidadeComentarios((atual) => atual + 1)}
+      />
     </article>
   );
 }

@@ -9,12 +9,11 @@ import { useTurmasDoProfessor } from "../../hooks/useTurmasDoProfessor";
 import { segmentoAbrangeTurma, normalizarTurma } from "../../utils/turmas";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "../../services/firebase";
-import { useOptionalThirdPartyContentConsent } from "../privacy/optionalThirdPartyContent";
+import { proximaImagemDashboard } from "./dashboardImages";
 
 const normalizarBusca = (valor) => String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLocaleLowerCase("pt-BR");
 
 export default function MaisProfessorModal({ onClose, onNavigate, onScreenChange, inline = false, abaInicial = "materia" }) {
-  const allowExternalImages = useOptionalThirdPartyContentConsent();
   const { user } = useAuth();
   const { materias } = useMaterias();
   const [busca, setBusca] = useState("");
@@ -185,15 +184,7 @@ export default function MaisProfessorModal({ onClose, onNavigate, onScreenChange
                   return (
                     <article key={item.id} className={`w-[220px] shrink-0 snap-start overflow-hidden rounded-2xl border bg-white transition ${selecionada ? "border-gray-900 shadow-sm" : "border-gray-200"}`}>
                       <div className="relative h-[100px] overflow-hidden">
-                        {allowExternalImages && (
-                          <img
-                            src={index % 2 === 0
-                              ? "https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=700&q=80"
-                              : "https://images.unsplash.com/photo-1503676260728-1c00da094a0b?auto=format&fit=crop&w=700&q=80"}
-                            alt=""
-                            className="h-full w-full object-cover"
-                          />
-                        )}
+                        <img src={proximaImagemDashboard()} alt="" className="h-full w-full object-cover" />
                         <div className="absolute inset-0 bg-gradient-to-t from-black/35 to-transparent" />
                         <span className="absolute bottom-2 left-2 flex h-9 w-9 items-center justify-center rounded-xl border border-white/40 bg-white/90 text-gray-800 backdrop-blur">
                           <BookOpen size={18} strokeWidth={1.6} />
@@ -259,15 +250,7 @@ export default function MaisProfessorModal({ onClose, onNavigate, onScreenChange
                   className="group w-[220px] shrink-0 snap-start overflow-hidden rounded-2xl border border-gray-200 bg-white text-left transition hover:border-gray-400 hover:shadow-sm"
                 >
                   <div className="relative h-[100px] overflow-hidden">
-                    {allowExternalImages && (
-                      <img
-                        src={index % 2 === 0
-                          ? "https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=700&q=80"
-                          : "https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=700&q=80"}
-                        alt=""
-                        className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-                      />
-                    )}
+                    <img src={proximaImagemDashboard()} alt="" className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/35 to-transparent" />
                     <span className="absolute bottom-2 left-2 flex h-9 w-9 items-center justify-center rounded-xl border border-white/40 bg-white/90 text-gray-800 backdrop-blur">
                       <GraduationCap size={19} strokeWidth={1.6} />

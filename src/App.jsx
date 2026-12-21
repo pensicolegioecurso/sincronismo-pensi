@@ -216,7 +216,12 @@ export default function App() {
         });
       }
 
-      const path = target === "home" ? "/" : `/${target}`;
+      const pwaLogin = target === "login" && estaNoModoPwa();
+      const path = target === "home"
+        ? "/"
+        : pwaLogin
+          ? "/login?pwa=1"
+          : `/${target}`;
 
       if (target === "login") {
         window.history.replaceState({}, "", path);
