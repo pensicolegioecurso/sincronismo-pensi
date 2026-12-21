@@ -101,7 +101,7 @@ export default function Login({
     try {
       await validarTurnstile(turnstileToken);
       if (pwaMode) {
-        await iniciarGoogleRedirect("login", manterConectado, "/login?pwa=1");
+        await iniciarGoogleRedirect("login", manterConectado);
         return;
       }
       await setPersistence(auth, manterConectado ? browserLocalPersistence : browserSessionPersistence);

@@ -63,7 +63,7 @@ export default function ConfirmSheetProvider({ children }) {
         <div className={`bottom-sheet-backdrop fixed inset-0 z-[2147483647] flex items-end justify-center bg-gray-950/35 backdrop-blur-sm ${closing ? "is-closing" : ""}`} onMouseDown={(event) => { if (event.target === event.currentTarget) resolverPedido(false); }}>
           <section role="alertdialog" aria-modal="true" aria-label={pedido.title || "Confirmar ação"} className={`bottom-sheet-panel w-full max-w-xl rounded-t-[28px] border border-gray-100 bg-white px-5 pb-[max(24px,env(safe-area-inset-bottom))] font-sans shadow-[0_-12px_40px_rgba(0,0,0,0.12)] sm:px-7 sm:pb-7 ${closing ? "is-closing" : ""}`}>
             <BottomSheetHandle onClose={() => resolverPedido(false)} />
-            <header className="flex items-start gap-3">
+            <header className="mt-2 flex items-start gap-3">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-800"><AlertTriangle size={19}/></span>
               <div className="min-w-0 flex-1"><h2 className="text-base font-semibold text-gray-950">{pedido.title || "Confirmar ação"}</h2><p className="mt-1 whitespace-pre-wrap text-sm leading-5 text-gray-600">{pedido.message || pedido.text}</p></div>
               <button type="button" onClick={() => resolverPedido(false)} aria-label="Fechar" className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"><X size={18}/></button>

@@ -55,6 +55,7 @@ export default function DashboardSidebar({
         { id: "turma", label: "Explorar por turma", tab: "turma" },
       ]
     : obterMaisOpcoes({ cargo: activeRole }).filter((option) => option.mode === "adicionar");
+  const maisLabel = activeRole === "professor" ? "Sincronismos" : "Mais opções";
   const cargoAtual = String(currentUser?.cargo || activeRole || "").trim().toLowerCase();
   const cargoLabel = {
     admin: "Administrador",
@@ -76,10 +77,10 @@ export default function DashboardSidebar({
     })),
     {
       id: "mais-opcoes",
-      label: "Mais opções",
+      label: maisLabel,
       grupo: "Navegação",
       Icon: Plus,
-      textoBusca: "mais opções adicionar cadastrar criar",
+      textoBusca: "mais opções sincronismos adicionar cadastrar criar",
       selecionar: () => onOpenMore?.(),
     },
     ...opcoesMais.map((option) => ({
@@ -244,7 +245,7 @@ export default function DashboardSidebar({
           <div className="space-y-0.5">
             <SidebarItem
               icon={Plus}
-              label="Mais opções"
+              label={maisLabel}
               active={activeView === "mais"}
               onClick={() => {
                 setMaisExpanded(true);

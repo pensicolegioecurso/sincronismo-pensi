@@ -9,10 +9,27 @@ import {
 import { auth } from "./firebase";
 
 const SOURCE_KEY = "sincronismo-google-redirect-source";
+const SOURCE_QUERY_KEY = "googleRedirect";
 let redirectResultPromise = null;
 
+function obterFonteRedirect() {
+  return window.sessionStorage.getItem(SOURCE_KEY)
+    || new URLSearchParams(window.location.search).get(SOURCE_QUERY_KEY);
+}
+
+function limparFonteRedirect() {
+  window.sessionStorage.removeItem(SOURCE_KEY);
+  const url = new URL(window.location.href);
+  url.searchParams.delete(SOURCE_QUERY_KEY);
+  window.history.replaceState(
+    window.history.state,
+    "",
+    `${url.pathname}${url.search}${url.hash}`
+  );
+}
+
 export function temGoogleRedirectPendente(source) {
-  return window.sessionStorage.getItem(SOURCE_KEY) === source;
+  return obterFonteRedirect() === source;
 }
 
 export async function iniciarGoogleRedirect(
@@ -24,6 +41,13 @@ export async function iniciarGoogleRedirect(
   if (redirectPath) {
     window.history.replaceState({}, "", redirectPath);
   }
+  const redirectUrl = new URL(window.location.href);
+  redirectUrl.searchParams.set(SOURCE_QUERY_KEY, source);
+  window.history.replaceState(
+    window.history.state,
+    "",
+    `${redirectUrl.pathname}${redirectUrl.search}${redirectUrl.hash}`
+  );
   try {
     await setPersistence(
       auth,
@@ -33,25 +57,25 @@ export async function iniciarGoogleRedirect(
     provider.setCustomParameters({ prompt: "select_account" });
     await signInWithRedirect(auth, provider);
   } catch (error) {
-    window.sessionStorage.removeItem(SOURCE_KEY);
+    limparFonteRedirect();
     throw error;
   }
 }
 
 export async function obterResultadoGoogleRedirect() {
   if (!redirectResultPromise) {
-    const source = window.sessionStorage.getItem(SOURCE_KEY);
+    const source = obterFonteRedirect();
     redirectResultPromise = (async () => {
       try {
         const result = await getRedirectResult(auth);
         if (!result) {
-          window.sessionStorage.removeItem(SOURCE_KEY);
+          limparFonteRedirect();
           return source ? { source, result: null } : null;
         }
-        window.sessionStorage.removeItem(SOURCE_KEY);
+        limparFonteRedirect();
         return { source, result };
       } catch (error) {
-        window.sessionStorage.removeItem(SOURCE_KEY);
+        limparFonteRedirect();
         return { source, error };
       }
     })();

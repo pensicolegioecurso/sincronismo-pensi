@@ -108,6 +108,15 @@ function mensagemErroGoogleRedirect(error) {
   if (error?.code === "auth/redirect-cancelled-by-user") {
     return "Login cancelado. Tente novamente.";
   }
+  if (error?.code === "auth/network-request-failed") {
+    return "Falha de conexão ao concluir o login com o Google. Verifique a internet e tente novamente.";
+  }
+  if (error?.code === "auth/operation-not-allowed") {
+    return "O login com Google não está habilitado no Firebase.";
+  }
+  if (error?.code === "auth/web-storage-unsupported" || error?.code === "auth/operation-not-supported-in-this-environment") {
+    return "Este ambiente não permite concluir o login com Google. Tente atualizar o PWA e entrar novamente.";
+  }
   return "Não foi possível concluir o login com o Google. Tente novamente.";
 }
 
@@ -171,9 +180,17 @@ export default function App() {
         try {
           const redirect = await obterResultadoGoogleRedirect();
           if (!redirect || redirect.source !== "login") {
+            console.error("Retorno do login Google sem origem reconhecida.", {
+              redirectRecebido: Boolean(redirect),
+              fonteRecebida: redirect?.source || null,
+            });
             return { error: "Não foi possível concluir o login com o Google. Tente novamente." };
           }
           if (redirect.error) {
+            console.error("Firebase rejeitou o retorno do login Google:", {
+              code: redirect.error.code || "",
+              message: redirect.error.message || "",
+            });
             if (redirect.error.code === "auth/account-exists-with-different-credential") {
               const email =
                 redirect.error.customData?.email
@@ -195,6 +212,7 @@ export default function App() {
             return { error: mensagemErroGoogleRedirect(redirect.error) };
           }
           if (!redirect.result?.user) {
+            console.error("O Firebase não retornou usuário após o redirecionamento Google.");
             return { error: "Não foi possível concluir o login com o Google. Tente novamente." };
           }
 

@@ -4,6 +4,7 @@ import BottomSheetHandle from "./BottomSheetHandle";
 
 export default function MobileBottomNav({
   onOpenMore,
+  moreLabel = "Mais opções",
   activeTab,
   setActiveTab,
   onOpenSettings,
@@ -74,8 +75,8 @@ export default function MobileBottomNav({
           </button>
         </div>
 
-        {/* Botão Mais Opções (Preto) */}
-        <button type="button" onClick={onOpenMore} aria-label="Mais opções" title="Mais opções" className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[#111] text-white shadow-lg transition hover:bg-black">
+        {/* Botão de acesso ao painel adicional */}
+        <button type="button" onClick={onOpenMore} aria-label={moreLabel} title={moreLabel} className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[#111] text-white shadow-lg transition hover:bg-black">
           <Plus size={24} />
         </button>
       </div>

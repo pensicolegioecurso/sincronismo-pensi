@@ -206,13 +206,13 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
     : [
         { key: "dashboard", title: "Visão Geral" },
         ...(isManager ? [{ key: "usuarios", title: "Usuários" }] : []),
-        ...(podeConfigurar ? [{ key: "turmas", title: "Turmas" }] : []),
         ...(isDirection && !podeConfigurar ? [{ key: "calendario", title: "Calendário" }] : []),
         { key: "feed", title: "Feed" },
       ];
-  const navItemsVisiveis = navbarItens
+  const itensNavFiltrados = Array.isArray(navbarItens)
     ? navItemsBase.filter((item) => navbarItens.includes(item.key))
     : navItemsBase;
+  const navItemsVisiveis = itensNavFiltrados.length ? itensNavFiltrados : navItemsBase;
   
   const alternarVisibilidade = (secao) => setSecoesVisiveis((atuais) => ({ ...atuais, [secao]: !atuais[secao] }));
   const renderSecao = (chave, titulo, conteudo) => (
@@ -445,6 +445,7 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
         activeView={viewAtiva}
         onAssistant={() => setViewAtiva("agente")}
         onOpenSettings={() => setViewAtiva("configuracoes")}
+        moreLabel={isTeacher ? "Sincronismos" : "Mais opções"}
         onProfile={abrirMeuPerfil}
         onProfileOpen={(profile) => profile?.id ? setTeacherProfile(profile) : abrirMeuPerfil()}
         onReports={isManager ? abrirRelatorios : undefined}

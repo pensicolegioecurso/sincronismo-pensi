@@ -103,12 +103,12 @@ export default function MaisProfessorModal({ onClose, onNavigate, onScreenChange
       <div className="mx-auto flex w-full max-w-[1100px] flex-1 flex-col p-5">
         <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#111]">Opções</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-[#111]">Sincronismos</h1>
             <p className="mt-1 text-sm text-gray-500">Encontre os sincronismos disponíveis para suas matérias e turmas.</p>
           </div>
           <label className="relative w-full sm:w-[320px]">
             <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-            <span className="sr-only">Buscar opções</span>
+            <span className="sr-only">Buscar sincronismos</span>
             <input
               type="search"
               placeholder="Buscar matéria, turma ou unidade"

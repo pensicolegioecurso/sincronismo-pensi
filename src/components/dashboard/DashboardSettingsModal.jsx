@@ -23,9 +23,9 @@ function OpcaoConfiguracao({ icon: Icon, title, description, onClick, trailing }
     <button
       type="button"
       onClick={onClick}
-      className="group flex min-h-[88px] w-full items-center gap-4 border-b border-gray-200 py-5 text-left transition hover:border-gray-400"
+      className="group flex min-h-[88px] w-full items-center gap-4 border-b border-gray-200 py-5 text-left transition-colors"
     >
-      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#e7e8eb] text-gray-800">
+      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-gray-200 bg-white text-gray-700">
         <Icon size={21} strokeWidth={2} />
       </span>
       <span className="min-w-0 flex-1">
@@ -48,7 +48,12 @@ export default function DashboardSettingsModal({
 }) {
   const preferenciasDoPerfil = user?.navbarItensPorCargo?.[roleKey];
   const preferenciasLegadas = multipleRoles ? null : user?.navbarItens;
-  const itensSalvosInicial = preferenciasDoPerfil || preferenciasLegadas || navItems.map((item) => item.key);
+  const preferenciasMenu = preferenciasDoPerfil || preferenciasLegadas;
+  const itensNavPadrao = navItems.map((item) => item.key);
+  const itensSalvosFiltrados = Array.isArray(preferenciasMenu)
+    ? preferenciasMenu.filter((key) => navItems.some((item) => item.key === key))
+    : itensNavPadrao;
+  const itensSalvosInicial = itensSalvosFiltrados.length ? itensSalvosFiltrados : itensNavPadrao;
   const [itensNavSalvos, setItensNavSalvos] = useState(itensSalvosInicial);
   const [itensNav, setItensNav] = useState(itensSalvosInicial);
   const [atalhosSalvos, setAtalhosSalvos] = useState(user?.atalhosInicio || []);
@@ -182,7 +187,7 @@ export default function DashboardSettingsModal({
   ];
 
   return (
-    <section aria-label="Configurações" className="mx-auto flex min-h-[70dvh] w-full max-w-3xl flex-col px-5 py-7  ">
+    <section aria-label="Configurações" className="mx-auto flex min-h-[70dvh] w-full max-w-[1100px] flex-col p-5 font-sans">
       <header className="mb-6">
         <h2 className="text-2xl font-bold tracking-tight text-[#111]">Configurações</h2>
         <p className="mt-1 text-sm text-gray-500">Gerencie seu perfil, os menus e os dados da sua conta.</p>
@@ -210,9 +215,9 @@ export default function DashboardSettingsModal({
         <div className="border-b border-gray-200 py-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-4">
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#e7e8eb] text-gray-800"><Download size={21} /></span>
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-gray-200 bg-white text-gray-700"><Download size={21} /></span>
               <span>
-                <span className="block text-base font-semibold text-[#111]">Baixar meus dados</span>
+                <span className="block text-base font-semibold text-gray-950">Baixar meus dados</span>
                 <span className="mt-1 block text-sm leading-relaxed text-gray-500">Baixe um arquivo com os dados associados à sua conta.</span>
               </span>
             </div>

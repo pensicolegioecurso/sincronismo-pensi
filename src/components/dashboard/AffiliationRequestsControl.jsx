@@ -273,9 +273,7 @@ export default function AffiliationRequestsControl({ user, canReview = false, in
           <div className="flex items-center justify-center gap-2 py-12 text-sm font-semibold text-gray-500"><Loader2 className="animate-spin" size={18} />Carregando solicitações...</div>
         ) : solicitacoes.length === 0 ? (
           <div className="flex flex-col items-center py-12 text-center text-gray-500">
-            <Check size={30} className="mb-2 text-emerald-600" />
-            <p className="font-bold text-gray-800">Nenhuma solicitação pendente</p>
-            <p className="mt-1 text-xs">Novos pedidos aparecerão aqui.</p>
+            <p className="text-sm">Novos pedidos aparecerão aqui.</p>
           </div>
         ) : solicitacoes.slice(0, quantidadeVisivel).map((solicitacao) => (
           <article key={solicitacao.id} className="rounded-2xl border border-gray-200 p-4 sm:p-5">
