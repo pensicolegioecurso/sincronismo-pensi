@@ -116,6 +116,10 @@ export default function Register({ onNavigate }) {
         setErro("Não foi possível entrar com o Google. Tente novamente.");
         return;
       }
+      if (!redirect.result) {
+        setErro("Não foi possível concluir o login com o Google. Tente novamente.");
+        return;
+      }
 
       let pending = null;
       try {

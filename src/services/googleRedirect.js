@@ -11,6 +11,10 @@ import { auth } from "./firebase";
 const SOURCE_KEY = "sincronismo-google-redirect-source";
 let redirectResultPromise = null;
 
+export function temGoogleRedirectPendente(source) {
+  return window.sessionStorage.getItem(SOURCE_KEY) === source;
+}
+
 export async function iniciarGoogleRedirect(
   source,
   manterConectado = true,
@@ -20,13 +24,18 @@ export async function iniciarGoogleRedirect(
   if (redirectPath) {
     window.history.replaceState({}, "", redirectPath);
   }
-  await setPersistence(
-    auth,
-    manterConectado ? browserLocalPersistence : browserSessionPersistence
-  );
-  const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: "select_account" });
-  await signInWithRedirect(auth, provider);
+  try {
+    await setPersistence(
+      auth,
+      manterConectado ? browserLocalPersistence : browserSessionPersistence
+    );
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    await signInWithRedirect(auth, provider);
+  } catch (error) {
+    window.sessionStorage.removeItem(SOURCE_KEY);
+    throw error;
+  }
 }
 
 export async function obterResultadoGoogleRedirect() {
@@ -37,7 +46,7 @@ export async function obterResultadoGoogleRedirect() {
         const result = await getRedirectResult(auth);
         if (!result) {
           window.sessionStorage.removeItem(SOURCE_KEY);
-          return null;
+          return source ? { source, result: null } : null;
         }
         window.sessionStorage.removeItem(SOURCE_KEY);
         return { source, result };

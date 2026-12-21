@@ -24,6 +24,7 @@ import { validarTurnstile } from "./services/turnstile";
 import {
   GoogleAuthProvider,
   browserLocalPersistence,
+  fetchSignInMethodsForEmail,
   setPersistence,
   signInWithCredential,
   signInWithPopup,
@@ -31,6 +32,10 @@ import {
 } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { auth, db } from "./services/firebase";
+import {
+  obterResultadoGoogleRedirect,
+  temGoogleRedirectPendente,
+} from "./services/googleRedirect";
 
 import {
   parseTurmasPorUnidade,
@@ -93,6 +98,19 @@ function estaNoModoPwa() {
     || window.navigator.standalone === true;
 }
 
+function mensagemErroGoogleRedirect(error) {
+  if (error?.code === "auth/unauthorized-domain") {
+    return "Domínio não autorizado. Configure o domínio no Console do Firebase.";
+  }
+  if (error?.code === "auth/account-exists-with-different-credential") {
+    return "Este e-mail já possui uma conta com senha. Entre com e-mail e senha e vincule o Google no seu perfil.";
+  }
+  if (error?.code === "auth/redirect-cancelled-by-user") {
+    return "Login cancelado. Tente novamente.";
+  }
+  return "Não foi possível concluir o login com o Google. Tente novamente.";
+}
+
 
 function telaDoCargo(cargo) {
   if (CARGOS_ADMIN.includes(cargo)) return "admin";
@@ -134,9 +152,93 @@ export default function App() {
     const path = window.location.pathname.replace(/^\/+|\/+$/g, "");
     return path || "home";
   });
+  const [googleRedirectPendente, setGoogleRedirectPendente] = useState(() =>
+    temGoogleRedirectPendente("login")
+  );
+  const [googleRedirectError, setGoogleRedirectError] = useState("");
+  const [googleRedirectLink, setGoogleRedirectLink] = useState(null);
+  const googleRedirectPromiseRef = useRef(null);
 
   const [profileOpen, setProfileOpen] = useState(false);
   const [transitioningRole, setTransitioningRole] = useState(false);
+
+  useEffect(() => {
+    if (!googleRedirectPendente) return undefined;
+
+    let active = true;
+    if (!googleRedirectPromiseRef.current) {
+      googleRedirectPromiseRef.current = (async () => {
+        try {
+          const redirect = await obterResultadoGoogleRedirect();
+          if (!redirect || redirect.source !== "login") {
+            return { error: "Não foi possível concluir o login com o Google. Tente novamente." };
+          }
+          if (redirect.error) {
+            if (redirect.error.code === "auth/account-exists-with-different-credential") {
+              const email =
+                redirect.error.customData?.email
+                || GoogleAuthProvider.credentialFromError(redirect.error)?.email
+                || "";
+              if (email) {
+                const methods = await fetchSignInMethodsForEmail(auth, email);
+                if (methods.includes("password")) {
+                  return {
+                    error: "",
+                    link: {
+                      email,
+                      credentialGoogle: GoogleAuthProvider.credentialFromError(redirect.error),
+                    },
+                  };
+                }
+              }
+            }
+            return { error: mensagemErroGoogleRedirect(redirect.error) };
+          }
+          if (!redirect.result?.user) {
+            return { error: "Não foi possível concluir o login com o Google. Tente novamente." };
+          }
+
+          const firebaseUser = redirect.result.user;
+          if (!firebaseUser.email?.toLowerCase().endsWith(DOMINIO_PERMITIDO.toLowerCase())) {
+            await signOut(auth);
+            return { error: `Acesso negado. Use um e-mail ${DOMINIO_PERMITIDO}.` };
+          }
+
+          const perfilSnap = await getDoc(doc(db, "users", firebaseUser.uid));
+          const perfil = perfilSnap.exists() ? perfilSnap.data() : null;
+          if (!perfil || perfil.perfilIncompleto === true) {
+            await signOut(auth);
+            return { error: "Conta não cadastrada. Cadastre-se para criar seu acesso." };
+          }
+          if (perfil.acessoBloqueado === true || perfil.loginBloqueado === true) {
+            await signOut(auth);
+            return { error: "Conta bloqueada. Para acessar novamente, solicite o desbloqueio ao Admin ou ao Núcleo." };
+          }
+          return { error: "" };
+        } catch (error) {
+          console.error("Erro ao concluir login Google por redirecionamento:", error);
+          await signOut(auth).catch((signOutError) => {
+            console.error("Erro ao encerrar sessão após falha no login Google:", signOutError);
+          });
+          return { error: mensagemErroGoogleRedirect(error) };
+        }
+      })();
+    }
+
+    googleRedirectPromiseRef.current.then(({ error, link }) => {
+      if (!active) return;
+      setGoogleRedirectError(error);
+      setGoogleRedirectLink(link || null);
+      setGoogleRedirectPendente(false);
+    });
+
+    return () => { active = false; };
+  }, [googleRedirectPendente]);
+
+  const limparErroGoogleRedirect = useCallback(() => {
+    setGoogleRedirectError("");
+    setGoogleRedirectLink(null);
+  }, []);
 
   const handleHomeGoogleLogin = useCallback(async (turnstileToken, pendingGoogle) => {
     try {
@@ -308,6 +410,7 @@ export default function App() {
   useEffect(() => {
     if (
       loading ||
+      googleRedirectPendente ||
       !user ||
       !perfilIncompleto ||
       primeiroAcessoPendente
@@ -327,6 +430,7 @@ export default function App() {
     }
   }, [
     loading,
+    googleRedirectPendente,
     user,
     perfilIncompleto,
     primeiroAcessoPendente,
@@ -340,6 +444,8 @@ export default function App() {
   useEffect(() => {
     if (
       loading ||
+      googleRedirectPendente ||
+      googleRedirectError ||
       !user ||
       perfilIncompleto ||
       primeiroAcessoPendente
@@ -361,6 +467,8 @@ export default function App() {
     navigate(telaDoCargo(perfilAtivo));
   }, [
     loading,
+    googleRedirectPendente,
+    googleRedirectError,
     user,
     perfilIncompleto,
     primeiroAcessoPendente,
@@ -403,6 +511,8 @@ export default function App() {
 
   const aguardandoRedirecionamento =
     !!user &&
+    !googleRedirectPendente &&
+    !googleRedirectError &&
     !perfilIncompleto &&
     !primeiroAcessoPendente &&
     !professorBloqueado &&
@@ -411,7 +521,7 @@ export default function App() {
     TELAS_POS_LOGIN.includes(screen);
 
   // LOADING
-  if (loading || aguardandoRedirecionamento || transitioningRole) {
+  if (loading || googleRedirectPendente || aguardandoRedirecionamento || transitioningRole) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#f8f9fa]">
         <div className="flex flex-col items-center gap-3">
@@ -426,6 +536,8 @@ export default function App() {
   }
 
   if (
+    !googleRedirectPendente &&
+    !googleRedirectError &&
     user &&
     !perfilIncompleto &&
     user.versaoTermosAceitos !== LEGAL_VERSION &&
@@ -445,12 +557,14 @@ export default function App() {
   }
 
   // PRIMEIRO ACESSO
-  if (primeiroAcessoPendente) {
+  if (!googleRedirectPendente && !googleRedirectError && primeiroAcessoPendente) {
     return <PrimeiroAcesso />;
   }
 
   // CONTA PÚBLICA SEM CPF VINCULADO
   if (
+    !googleRedirectPendente &&
+    !googleRedirectError &&
     user &&
     !perfilIncompleto &&
     user.origem === "cadastro-proprio" &&
@@ -460,7 +574,7 @@ export default function App() {
   }
 
   // PROFESSOR SEM TURMAS ATIVAS
-  if (professorBloqueado) {
+  if (!googleRedirectPendente && !googleRedirectError && professorBloqueado) {
     const sairDaConta = async () => {
       await logout();
       navigate("login");
@@ -572,7 +686,12 @@ export default function App() {
         )}
 
         {screen === "login" && (
-          <Login onNavigate={navigate} />
+          <Login
+            onNavigate={navigate}
+            googleRedirectError={googleRedirectError}
+            googleRedirectLink={googleRedirectLink}
+            onClearGoogleRedirectError={limparErroGoogleRedirect}
+          />
         )}
 
         {screen === "register" && (

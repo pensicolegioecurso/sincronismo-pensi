@@ -26,6 +26,7 @@ import LoginDivider from "../components/auth/AuthDivider";
 import TurnstileChallenge from "../components/auth/TurnstileChallenge";
 import AuthLegalLinks from "../components/auth/AuthLegalLinks";
 import { validarTurnstile } from "../services/turnstile";
+import { iniciarGoogleRedirect } from "../services/googleRedirect";
 
 const DOMINIO_PERMITIDO = import.meta.env.VITE_DOMINIO_PERMITIDO || "@pensi.com.br";
 
@@ -41,19 +42,24 @@ function estaNoModoPwa() {
     || window.navigator.standalone === true;
 }
 
-export default function Login({ onNavigate }) {
+export default function Login({
+  onNavigate,
+  googleRedirectError = "",
+  googleRedirectLink = null,
+  onClearGoogleRedirectError,
+}) {
   const { login } = useAuth();
   const pwaMode = estaNoModoPwa();
 
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [mostrarSenha, setMostrarSenha] = useState(false);
-  const [erro, setErro] = useState("");
+  const [erro, setErro] = useState(googleRedirectError);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [manterConectado, setManterConectado] = useState(true);
 
-  const [vinculoPendente, setVinculoPendente] = useState(null);
+  const [vinculoPendente, setVinculoPendente] = useState(googleRedirectLink);
   const [senhaVinculo, setSenhaVinculo] = useState("");
   const [mostrarSenhaVinculo, setMostrarSenhaVinculo] = useState(false);
   const [vinculando, setVinculando] = useState(false);
@@ -64,6 +70,7 @@ export default function Login({ onNavigate }) {
   async function handleSubmit(e) {
     e.preventDefault();
     setErro("");
+    onClearGoogleRedirectError?.();
     if (!email || !senha) {
       setErro("Por favor, preencha todos os campos.");
       return;
@@ -88,10 +95,15 @@ export default function Login({ onNavigate }) {
 
   const handleGoogleLogin = async () => {
     setErro("");
+    onClearGoogleRedirectError?.();
     setVinculoPendente(null);
     setGoogleLoading(true);
     try {
       await validarTurnstile(turnstileToken);
+      if (pwaMode) {
+        await iniciarGoogleRedirect("login", manterConectado, "/login?pwa=1");
+        return;
+      }
       await setPersistence(auth, manterConectado ? browserLocalPersistence : browserSessionPersistence);
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
@@ -164,6 +176,7 @@ export default function Login({ onNavigate }) {
   const handleVincular = async (e) => {
     e.preventDefault();
     if (!vinculoPendente) return;
+    onClearGoogleRedirectError?.();
     if (!senhaVinculo) {
       setErro("Digite sua senha para vincular a conta do Google.");
       return;
@@ -220,6 +233,7 @@ export default function Login({ onNavigate }) {
   };
 
   const cancelarVinculo = () => {
+    onClearGoogleRedirectError?.();
     setVinculoPendente(null);
     setSenhaVinculo("");
     setErro("");
