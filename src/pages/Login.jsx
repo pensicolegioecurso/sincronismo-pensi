@@ -42,6 +42,12 @@ function estaNoModoPwa() {
     || window.navigator.standalone === true;
 }
 
+function estaEmDispositivoMovel() {
+  const userAgent = window.navigator.userAgent;
+  const iPadOS = window.navigator.platform === "MacIntel" && window.navigator.maxTouchPoints > 1;
+  return /Android|iPhone|iPad|iPod|IEMobile|Opera Mini|Mobile/i.test(userAgent) || iPadOS;
+}
+
 export default function Login({
   onNavigate,
   googleRedirectError = "",
@@ -101,11 +107,11 @@ export default function Login({
     try {
       await validarTurnstile(turnstileToken);
       await setPersistence(auth, manterConectado ? browserLocalPersistence : browserSessionPersistence);
-      if (pwaMode) {
+      if (pwaMode || estaEmDispositivoMovel()) {
         await iniciarGoogleRedirect(
           "login",
           manterConectado,
-          "/login?pwa=1"
+          pwaMode ? "/login?pwa=1" : "/login"
         );
         return;
       }
