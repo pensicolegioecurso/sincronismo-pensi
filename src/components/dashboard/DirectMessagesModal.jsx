@@ -682,7 +682,6 @@ export default function DirectMessagesModal({ user, perfilAtivo, initialContact,
             body: JSON.stringify({
               chatId: conversaAtiva.id,
               messageId: mensagemId,
-              recipientUid: conversaAtiva.otherUid,
             }),
           });
           const responseData = await response.json().catch(() => null);
@@ -691,8 +690,6 @@ export default function DirectMessagesModal({ user, perfilAtivo, initialContact,
           }
         } catch (error) {
           console.error("Mensagem enviada, mas não foi possível enviar o push:", error);
-          setErro(`Mensagem enviada, mas o push falhou: ${error.message || "erro inesperado."}`);
-          return;
         }
       }
       setErro("");

@@ -57,14 +57,28 @@ export default async function handler(req, res) {
 
     const chatId = req.body?.chatId;
     const messageId = req.body?.messageId;
-    const recipientUid = req.body?.recipientUid;
     if (
       !idFirestoreValido(chatId)
       || !idFirestoreValido(messageId)
-      || !idFirestoreValido(recipientUid)
-      || recipientUid === autenticado.uid
     ) {
       return enviar(res, 400, { success: false, message: "Mensagem ou conversa inválida." });
+    }
+
+    const chatSnapshot = await firestoreGetDocument(config, "direct_chats", chatId);
+    if (!chatSnapshot.exists) {
+      return enviar(res, 404, { success: false, message: "Conversa não encontrada." });
+    }
+    const participants = chatSnapshot.data.participants;
+    if (
+      !Array.isArray(participants)
+      || participants.length !== 2
+      || !participants.includes(autenticado.uid)
+    ) {
+      return enviar(res, 400, { success: false, message: "Conversa inválida." });
+    }
+    const recipientUid = participants.find((participantUid) => participantUid !== autenticado.uid);
+    if (!idFirestoreValido(recipientUid)) {
+      return enviar(res, 400, { success: false, message: "Destinatário da conversa inválido." });
     }
 
     const notificationsPath = `users/${recipientUid}/notifications`;
