@@ -26,7 +26,6 @@ import LoginDivider from "../components/auth/AuthDivider";
 import TurnstileChallenge from "../components/auth/TurnstileChallenge";
 import AuthLegalLinks from "../components/auth/AuthLegalLinks";
 import { validarTurnstile } from "../services/turnstile";
-import { iniciarGoogleRedirect } from "../services/googleRedirect";
 
 const DOMINIO_PERMITIDO = import.meta.env.VITE_DOMINIO_PERMITIDO || "@pensi.com.br";
 
@@ -40,12 +39,6 @@ function estaNoModoPwa() {
   return previewPwa
     || window.matchMedia("(display-mode: standalone)").matches
     || window.navigator.standalone === true;
-}
-
-function estaEmDispositivoMovel() {
-  const userAgent = window.navigator.userAgent;
-  const iPadOS = window.navigator.platform === "MacIntel" && window.navigator.maxTouchPoints > 1;
-  return /Android|iPhone|iPad|iPod|IEMobile|Opera Mini|Mobile/i.test(userAgent) || iPadOS;
 }
 
 export default function Login({
@@ -107,14 +100,6 @@ export default function Login({
     try {
       await validarTurnstile(turnstileToken);
       await setPersistence(auth, manterConectado ? browserLocalPersistence : browserSessionPersistence);
-      if (pwaMode || estaEmDispositivoMovel()) {
-        await iniciarGoogleRedirect(
-          "login",
-          manterConectado,
-          pwaMode ? "/login?pwa=1" : "/login"
-        );
-        return;
-      }
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
       const result = await signInWithPopup(auth, provider);
