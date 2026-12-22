@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { addDoc, arrayRemove, arrayUnion, collection, doc, documentId, getDoc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, startAfter, updateDoc, where, writeBatch } from "firebase/firestore";
+import { addDoc, arrayRemove, arrayUnion, collection, doc, documentId, getDoc, getDocs, increment, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter, updateDoc, where, writeBatch } from "firebase/firestore";
 import { ArrowLeft, MessageCircle, Send, X, Plus, Search } from "lucide-react";
-import { db } from "../../services/firebase";
+import { auth, db } from "../../services/firebase";
 import { getCachedData, saveCachedData } from "../../services/cache/cacheService";
 import { deleteCacheRecord, listCache } from "../../services/cache/cacheDB";
 import { subscribeCachedQuery } from "../../services/cache/cacheSync";
@@ -590,36 +590,105 @@ export default function DirectMessagesModal({ user, perfilAtivo, initialContact,
     setTexto("");
     let mensagemEnviada = false;
     try {
-      const mensagemRef = await addDoc(collection(db, "direct_chats", conversaAtiva.id, "messages"), {
-        senderUid: user.uid,
-        senderName: user.nome || user.email || "Usuário",
-        text: mensagem,
-        createdAt: serverTimestamp(),
-      });
+      const chatRef = doc(db, "direct_chats", conversaAtiva.id);
+      const mensagemRef = doc(collection(db, "direct_chats", conversaAtiva.id, "messages"));
+      const senderName = user.nome || user.email || "Usuário";
+      let mensagemId = mensagemRef.id;
+      if (conversaAtiva.isReminderGroup) {
+        const mensagemGrupoRef = await addDoc(collection(db, "direct_chats", conversaAtiva.id, "messages"), {
+          senderUid: user.uid,
+          senderName,
+          text: mensagem,
+          createdAt: serverTimestamp(),
+        });
+        mensagemId = mensagemGrupoRef.id;
+        mensagemEnviada = true;
+      } else {
+        await runTransaction(db, async (transaction) => {
+          const chatSnapshot = await transaction.get(chatRef);
+          if (!chatSnapshot.exists()) throw new Error("Conversa não encontrada.");
+          const participants = chatSnapshot.data().participants;
+          if (!Array.isArray(participants) || participants.length !== 2 || !participants.includes(user.uid)) {
+            throw new Error("Você não participa desta conversa.");
+          }
+          const recipientUid = participants.find((participantUid) => participantUid !== user.uid);
+          if (!recipientUid) throw new Error("Destinatário da conversa não encontrado.");
+
+          transaction.set(mensagemRef, {
+            senderUid: user.uid,
+            senderName,
+            text: mensagem,
+            createdAt: serverTimestamp(),
+          });
+          transaction.update(chatRef, {
+            lastMessage: mensagem,
+            lastMessageId: mensagemRef.id,
+            updatedAt: serverTimestamp(),
+            [`unreadCounts.${recipientUid}`]: increment(1),
+          });
+          transaction.set(doc(db, "users", recipientUid, "notifications", mensagemRef.id), {
+            type: "direct_message",
+            title: "Nova mensagem",
+            message: `Você recebeu uma nova mensagem de ${senderName}.`,
+            actorUid: user.uid,
+            actorName: senderName,
+            checkId: null,
+            sourceId: conversaAtiva.id,
+            sourceItemId: mensagemRef.id,
+            createdAt: serverTimestamp(),
+            readAt: null,
+          });
+        });
+      }
       mensagemEnviada = true;
       const mensagemLocal = {
-        id: mensagemRef.id,
+        id: mensagemId,
         senderUid: user.uid,
-        senderName: user.nome || user.email || "Usuário",
+        senderName,
         text: mensagem,
         createdAt: new Date(),
       };
-      const listaAtualizada = [...mensagensRef.current.filter((item) => item.id !== mensagemRef.id), mensagemLocal];
+      const listaAtualizada = [...mensagensRef.current.filter((item) => item.id !== mensagemId), mensagemLocal];
       mensagensRef.current = listaAtualizada;
       setMensagens(listaAtualizada);
       requestAnimationFrame(() => {
         if (scrollMensagensRef.current) scrollMensagensRef.current.scrollTop = scrollMensagensRef.current.scrollHeight;
       });
 
-      try {
-        await updateDoc(doc(db, "direct_chats", conversaAtiva.id), {
-          lastMessage: mensagem,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (error) {
-        console.error("Mensagem enviada, mas não foi possível atualizar a conversa:", error);
-        setErro("Mensagem enviada, mas não foi possível atualizar a conversa.");
-        return;
+      if (conversaAtiva.isReminderGroup) {
+        try {
+          await updateDoc(chatRef, {
+            lastMessage: mensagem,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (error) {
+          console.error("Mensagem enviada, mas não foi possível atualizar a conversa:", error);
+          setErro("Mensagem enviada, mas não foi possível atualizar a conversa.");
+          return;
+        }
+      } else {
+        try {
+          const firebaseUser = auth.currentUser;
+          if (!firebaseUser || firebaseUser.uid !== user.uid) {
+            throw new Error("Sessão Firebase não encontrada.");
+          }
+          const idToken = await firebaseUser.getIdToken();
+          const response = await fetch("/api/notify-direct-message", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${idToken}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ chatId: conversaAtiva.id, messageId: mensagemId }),
+          });
+          if (!response.ok) {
+            throw new Error(`Falha HTTP ${response.status}.`);
+          }
+        } catch (error) {
+          console.error("Mensagem enviada, mas não foi possível enviar o push:", error);
+          setErro("Mensagem enviada, mas não foi possível avisar os dispositivos com o PWA.");
+          return;
+        }
       }
       setErro("");
     } catch (error) {

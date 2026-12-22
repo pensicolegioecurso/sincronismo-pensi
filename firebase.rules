@@ -313,6 +313,17 @@ service cloud.firestore {
                 )
               )
             )
+            || (
+              request.resource.data.type == 'direct_message'
+              && request.resource.data.checkId == null
+              && request.resource.data.sourceId is string
+              && request.resource.data.sourceItemId is string
+              && existsAfter(/databases/$(database)/documents/direct_chats/$(request.resource.data.sourceId))
+              && existsAfter(/databases/$(database)/documents/direct_chats/$(request.resource.data.sourceId)/messages/$(request.resource.data.sourceItemId))
+              && getAfter(/databases/$(database)/documents/direct_chats/$(request.resource.data.sourceId)).data.get('participants', []).hasAll([request.auth.uid, userId])
+              && getAfter(/databases/$(database)/documents/direct_chats/$(request.resource.data.sourceId)).data.get('lastMessageId', '') == request.resource.data.sourceItemId
+              && getAfter(/databases/$(database)/documents/direct_chats/$(request.resource.data.sourceId)/messages/$(request.resource.data.sourceItemId)).data.senderUid == request.auth.uid
+            )
           );
 
         allow update: if isPensiUser()
@@ -331,11 +342,12 @@ service cloud.firestore {
 
         allow create, update: if isPensiUser()
           && request.auth.uid == userId
-          && request.resource.data.keys().hasAll(['token', 'userAgent', 'updatedAt'])
-          && request.resource.data.keys().hasOnly(['token', 'userAgent', 'updatedAt'])
+          && request.resource.data.keys().hasAll(['token', 'userAgent', 'pwaInstalled', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['token', 'userAgent', 'pwaInstalled', 'updatedAt'])
           && request.resource.data.token is string
           && request.resource.data.token.size() > 0
           && request.resource.data.userAgent is string
+          && request.resource.data.pwaInstalled == true
           && request.resource.data.updatedAt == request.time;
 
         allow delete: if isPensiUser()
@@ -804,6 +816,38 @@ service cloud.firestore {
           );
       }
 
+      function incrementandoContagemPorMensagemNova() {
+        let recipientUid = resource.data.participants[0] == request.auth.uid
+          ? resource.data.participants[1]
+          : resource.data.participants[0];
+        let messageId = request.resource.data.get('lastMessageId', '');
+        let messagePath = /databases/$(database)/documents/direct_chats/$(chatId)/messages/$(messageId);
+        let notificationPath = /databases/$(database)/documents/users/$(recipientUid)/notifications/$(messageId);
+        let message = getAfter(messagePath).data;
+        let notification = getAfter(notificationPath).data;
+        let countsBefore = resource.data.get('unreadCounts', {});
+        let countsAfter = request.resource.data.get('unreadCounts', {});
+        return resource.data.participants.size() == 2
+          && request.resource.data.diff(resource.data).affectedKeys().hasAll(['lastMessage', 'lastMessageId', 'unreadCounts'])
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['lastMessage', 'lastMessageId', 'updatedAt', 'unreadCounts'])
+          && messageId is string
+          && messageId.size() > 0
+          && resource.data.get('lastMessageId', '') != messageId
+          && existsAfter(messagePath)
+          && message.senderUid == request.auth.uid
+          && message.text == request.resource.data.lastMessage
+          && request.resource.data.updatedAt == request.time
+          && countsAfter is map
+          && countsAfter.diff(countsBefore).affectedKeys().hasOnly([recipientUid])
+          && countsAfter.get(recipientUid, 0) == countsBefore.get(recipientUid, 0) + 1
+          && existsAfter(notificationPath)
+          && notification.type == 'direct_message'
+          && notification.actorUid == request.auth.uid
+          && notification.sourceId == chatId
+          && notification.sourceItemId == messageId;
+      }
+
       allow read: if membroDaConversa();
 
       allow create: if isPensiUser()
@@ -823,8 +867,21 @@ service cloud.firestore {
       allow update: if membroDaConversa()
         && request.resource.data.participants == resource.data.participants
         && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['names', 'updatedAt', 'hiddenFor', 'lastMessage', 'unreadCounts'])
-        && marcandoMinhaContagemComoLida()
+          .hasOnly(['names', 'updatedAt', 'hiddenFor', 'lastMessage', 'lastMessageId', 'unreadCounts'])
+        && (
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastMessageId'])
+            && incrementandoContagemPorMensagemNova()
+          )
+          || (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastMessage', 'lastMessageId'])
+            && marcandoMinhaContagemComoLida()
+          )
+          || (
+            resource.data.get('isReminderGroup', false) == true
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastMessageId', 'unreadCounts'])
+          )
+        )
         && request.resource.data.get('hiddenFor', []) is list
         && request.resource.data.get('hiddenFor', []).hasOnly(resource.data.participants);
 
@@ -841,16 +898,44 @@ service cloud.firestore {
             && paiDaConversa().data.get('participants', []).hasAny([request.auth.uid]);
         }
 
+        function acompanhadaPorContagemEAlerta() {
+          let chatPath = /databases/$(database)/documents/direct_chats/$(chatId);
+          let chatBefore = get(chatPath).data;
+          let chatAfter = getAfter(chatPath).data;
+          let participants = chatBefore.get('participants', []);
+          let recipientUid = participants[0] == request.auth.uid ? participants[1] : participants[0];
+          let countsBefore = chatBefore.get('unreadCounts', {});
+          let countsAfter = chatAfter.get('unreadCounts', {});
+          let notificationPath = /databases/$(database)/documents/users/$(recipientUid)/notifications/$(messageId);
+          let notification = getAfter(notificationPath).data;
+          return participants.size() == 2
+            && chatAfter.get('lastMessageId', '') == messageId
+            && chatAfter.get('lastMessage', '') == request.resource.data.text
+            && chatAfter.updatedAt == request.time
+            && countsAfter is map
+            && countsAfter.diff(countsBefore).affectedKeys().hasOnly([recipientUid])
+            && countsAfter.get(recipientUid, 0) == countsBefore.get(recipientUid, 0) + 1
+            && existsAfter(notificationPath)
+            && notification.type == 'direct_message'
+            && notification.actorUid == request.auth.uid
+            && notification.sourceId == chatId
+            && notification.sourceItemId == messageId;
+        }
+
         allow read: if membroDaConversa();
 
-        // Mensagens são validadas por membro da conversa; funções também aplicam rate limit.
+        // A mensagem, a contagem e o alerta precisam ser gravados juntos.
         allow create: if membroDaConversa()
           && request.resource.data.keys().hasAll(['senderUid', 'text', 'createdAt'])
           && request.resource.data.keys().hasOnly(['senderUid', 'senderName', 'text', 'createdAt'])
           && request.resource.data.senderUid == request.auth.uid
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0
-          && request.resource.data.text.size() <= 2000;
+          && request.resource.data.text.size() <= 2000
+          && (
+            paiDaConversa().data.get('isReminderGroup', false) == true
+            || acompanhadaPorContagemEAlerta()
+          );
 
         allow update: if false;
         allow delete: if membroDaConversa();

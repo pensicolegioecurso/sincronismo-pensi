@@ -130,6 +130,10 @@ async function getServiceAccessToken(config) {
   return data.access_token;
 }
 
+export async function getFirebaseAdminAccessToken(config) {
+  return getServiceAccessToken(config);
+}
+
 export function encodeFirestoreValue(value) {
   if (value === null || value === undefined) return { nullValue: null };
   if (value instanceof Date) return { timestampValue: value.toISOString() };
@@ -260,6 +264,41 @@ export async function firestoreListCollection(config, collectionId) {
   if (!response.ok) {
     const errText = await response.text().catch(() => "");
     throw new Error(`Firestore runQuery error (${response.status}): ${errText.slice(0, 160)}`);
+  }
+
+  const rows = await response.json();
+  return rows
+    .filter((row) => row.document)
+    .map((row) => ({
+      id: String(row.document.name || "").split("/").pop(),
+      data: decodeFirestoreFields(row.document.fields || {}),
+    }));
+}
+
+export async function firestoreListSubcollection(config, parentDocumentPath, collectionId) {
+  const token = await getServiceAccessToken(config);
+  const encodedParentPath = parentDocumentPath
+    .split("/")
+    .filter(Boolean)
+    .map(encodeURIComponent)
+    .join("/");
+  const url = `https://firestore.googleapis.com/v1/projects/${config.projectId}/databases/(default)/documents/${encodedParentPath}:runQuery`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId }],
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => "");
+    throw new Error(`Firestore subcollection query error (${response.status}): ${errText.slice(0, 160)}`);
   }
 
   const rows = await response.json();

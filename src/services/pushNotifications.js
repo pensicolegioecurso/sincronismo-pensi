@@ -1,4 +1,4 @@
-import { collection, deleteDoc, doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
 import { getMessaging, getToken, isSupported } from "firebase/messaging";
 import { db } from "./firebase";
 
@@ -24,7 +24,14 @@ export async function obterEstadoNotificacoesPush(uid) {
   }
 
   const deviceId = obterIdDispositivo(uid);
-  const device = await getDoc(doc(db, "users", uid, "notificationDevices", deviceId));
+  const deviceRef = doc(db, "users", uid, "notificationDevices", deviceId);
+  const device = await getDoc(deviceRef);
+  if (device.exists() && device.data().pwaInstalled !== true) {
+    await updateDoc(deviceRef, {
+      pwaInstalled: true,
+      updatedAt: serverTimestamp(),
+    });
+  }
 
   return {
     supported: true,
@@ -65,6 +72,7 @@ export async function ativarNotificacoesPush(uid) {
   await setDoc(doc(db, "users", uid, "notificationDevices", deviceId), {
     token,
     userAgent: navigator.userAgent.slice(0, 500),
+    pwaInstalled: true,
     updatedAt: serverTimestamp(),
   });
 

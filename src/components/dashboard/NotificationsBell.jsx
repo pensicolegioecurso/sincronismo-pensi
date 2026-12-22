@@ -12,7 +12,13 @@ function dataNotificacao(timestamp) {
     : "";
 }
 
+function estaNoModoPwa() {
+  return window.matchMedia("(display-mode: standalone)").matches
+    || window.navigator.standalone === true;
+}
+
 export default function NotificationsBell({ user, open, onClose, onOpenNotification, onUnreadCountChange }) {
+  const pwaMode = estaNoModoPwa();
   const [estadoNotificacoes, setEstadoNotificacoes] = useState({ uid: null, items: [] });
   const [erro, setErro] = useState("");
   const [notificacaoEmAtualizacao, setNotificacaoEmAtualizacao] = useState("");
@@ -23,7 +29,7 @@ export default function NotificationsBell({ user, open, onClose, onOpenNotificat
   const processandoRef = useRef(false);
 
   useEffect(() => {
-    if (!user?.uid) return undefined;
+    if (!user?.uid || !pwaMode) return undefined;
     let ativo = true;
     obterEstadoNotificacoesPush(user.uid).then((status) => {
       if (ativo) setPushStatus(status);
@@ -35,7 +41,7 @@ export default function NotificationsBell({ user, open, onClose, onOpenNotificat
       }
     });
     return () => { ativo = false; };
-  }, [user?.uid]);
+  }, [user?.uid, pwaMode]);
 
   useEffect(() => {
     if (!user?.uid) return undefined;
@@ -147,32 +153,34 @@ export default function NotificationsBell({ user, open, onClose, onOpenNotificat
           </button>
         )}
       </header>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-gray-50 px-4 py-3">
-        <div className="flex items-start gap-3">
-          <Smartphone size={18} className="mt-0.5 shrink-0 text-gray-500" />
-          <div>
-            <p className="text-sm font-semibold text-gray-900">Notificações neste dispositivo</p>
-            <p className="mt-0.5 text-xs text-gray-500">
-              {!pushStatus.supported
-                ? "Este navegador não oferece suporte a notificações push."
-                : pushStatus.permission === "denied"
-                  ? "Notificações bloqueadas nas configurações do navegador."
-                  : pushStatus.enabled
-                    ? "Este dispositivo está configurado para receber notificações."
-                    : "Ative para receber avisos mesmo com o app fechado."}
-            </p>
+      {pwaMode && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-gray-50 px-4 py-3">
+          <div className="flex items-start gap-3">
+            <Smartphone size={18} className="mt-0.5 shrink-0 text-gray-500" />
+            <div>
+              <p className="text-sm font-semibold text-gray-900">Notificações no PWA</p>
+              <p className="mt-0.5 text-xs text-gray-500">
+                {!pushStatus.supported
+                  ? "Este navegador não oferece suporte a notificações push."
+                  : pushStatus.permission === "denied"
+                    ? "Notificações bloqueadas nas configurações do navegador."
+                    : pushStatus.enabled
+                      ? "Este PWA está configurado para receber notificações."
+                      : "Ative para receber avisos mesmo com o app fechado."}
+              </p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={alternarNotificacoesPush}
+            disabled={!pushStatus.supported || pushStatus.permission === "loading" || pushBusy}
+            className="inline-flex min-h-9 items-center gap-2 rounded-xl bg-gray-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {pushBusy && <Loader2 size={14} className="animate-spin" />}
+            {pushBusy ? "Aguarde..." : pushStatus.enabled ? "Desativar" : "Ativar"}
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={alternarNotificacoesPush}
-          disabled={!pushStatus.supported || pushStatus.permission === "loading" || pushBusy}
-          className="inline-flex min-h-9 items-center gap-2 rounded-xl bg-gray-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {pushBusy && <Loader2 size={14} className="animate-spin" />}
-          {pushBusy ? "Aguarde..." : pushStatus.enabled ? "Desativar" : "Ativar"}
-        </button>
-      </div>
+      )}
       {pushError && <p role="alert" className="mb-3 text-xs font-semibold text-rose-700">{pushError}</p>}
       {erro && <p role="alert" className="shrink-0 px-5 py-3 text-xs font-semibold text-rose-700">{erro}</p>}
       <div className="min-h-0 flex-1 overflow-y-auto">
