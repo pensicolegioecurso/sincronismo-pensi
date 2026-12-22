@@ -2,12 +2,16 @@ import { initializeApp } from "firebase/app";
 import { getFirestore } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
 
+const hostname = window.location.hostname;
+const isVercelPreview = hostname.endsWith(".vercel.app")
+  && hostname !== "sincronismo-pensi.vercel.app";
+
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: import.meta.env.PROD
-    && !["localhost", "127.0.0.1", "::1"].includes(window.location.hostname)
-    && !window.location.hostname.endsWith(".vercel.app")
-    ? window.location.hostname
+    && !["localhost", "127.0.0.1", "::1"].includes(hostname)
+    && !isVercelPreview
+    ? hostname
     : import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
   storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
