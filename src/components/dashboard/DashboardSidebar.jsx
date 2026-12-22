@@ -31,9 +31,11 @@ export default function DashboardSidebar({
   notificationCount = 0,
   directUnreadCount = 0,
   activeView,
-  profileOpen,
   onAssistant,
   onOpenSettings,
+  onFeedback,
+  onViewFeedbacks,
+  feedbackManager = false,
   items = [],
   isCollapsed,
   onToggleCollapse
@@ -42,6 +44,7 @@ export default function DashboardSidebar({
   onSwitchProfile
 }) {
   const [maisExpanded, setMaisExpanded] = useState(false);
+  const [feedbackExpanded, setFeedbackExpanded] = useState(false);
   const [buscaMenu, setBuscaMenu] = useState("");
   const icons = {
     dashboard: BarChart3,
@@ -133,14 +136,6 @@ export default function DashboardSidebar({
       textoBusca: "relatórios",
       selecionar: onReports,
     }] : []),
-    {
-      id: "perfil",
-      label: "Editar perfil",
-      grupo: "Conta",
-      Icon: UserCircle,
-      textoBusca: "perfil editar",
-      selecionar: onProfile,
-    },
     ...(onOpenSettings ? [{
       id: "configuracoes",
       label: "Configurações",
@@ -149,6 +144,31 @@ export default function DashboardSidebar({
       textoBusca: "configurações ajustes",
       selecionar: onOpenSettings,
     }] : []),
+    ...(feedbackManager ? [
+      {
+        id: "feedbacks",
+        label: "Ver feedbacks",
+        grupo: "Conta",
+        Icon: MessageSquare,
+        textoBusca: "feedback avaliações usuários",
+        selecionar: onViewFeedbacks,
+      },
+      {
+        id: "dar-feedback",
+        label: "Dar feedback",
+        grupo: "Conta",
+        Icon: MessageSquare,
+        textoBusca: "feedback avaliar sistema",
+        selecionar: onFeedback,
+      },
+    ] : [{
+      id: "feedback",
+      label: "Feedback",
+      grupo: "Conta",
+      Icon: MessageSquare,
+      textoBusca: "feedback avaliar sistema",
+      selecionar: onFeedback,
+    }]),
   ];
   const termoPesquisa = normalizarBusca(buscaMenu);
   const resultadosPesquisa = termoPesquisa
@@ -294,8 +314,36 @@ export default function DashboardSidebar({
               collapsed={isCollapsed}
             />
           )}
-          <SidebarItem icon={UserCircle} label="Editar perfil" active={profileOpen} onClick={onProfile} collapsed={isCollapsed} />
           <SidebarItem icon={Settings} label="Configurações" active={activeView === "configuracoes"} onClick={onOpenSettings} collapsed={isCollapsed} />
+          {feedbackManager ? (
+            <div>
+              <SidebarItem
+                icon={MessageSquare}
+                label="Feedback"
+                active={activeView === "feedbacks"}
+                onClick={() => {
+                  setFeedbackExpanded(true);
+                  onViewFeedbacks?.();
+                }}
+                onExpand={() => setFeedbackExpanded((expanded) => !expanded)}
+                expanded={feedbackExpanded}
+                hasArrow
+                collapsed={isCollapsed}
+              />
+              {feedbackExpanded && !isCollapsed && (
+                <div className="ml-8 border-l border-gray-200 pl-2">
+                  <button type="button" onClick={onViewFeedbacks} className="flex w-full items-center rounded-lg px-3 py-2 text-left text-xs font-medium text-gray-600 transition hover:bg-gray-200/50 hover:text-gray-950">
+                    Ver feedbacks
+                  </button>
+                  <button type="button" onClick={onFeedback} className="flex w-full items-center rounded-lg px-3 py-2 text-left text-xs font-medium text-gray-600 transition hover:bg-gray-200/50 hover:text-gray-950">
+                    Dar feedback
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <SidebarItem icon={MessageSquare} label="Feedback" onClick={onFeedback} collapsed={isCollapsed} />
+          )}
         </div>
         
         {/* Perfil e Sair */}

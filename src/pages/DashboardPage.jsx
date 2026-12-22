@@ -20,9 +20,13 @@ import AffiliationRequestsControl from "../components/dashboard/AffiliationReque
 import NotificationsBell from "../components/dashboard/NotificationsBell";
 import DashboardReportsView from "../components/dashboard/DashboardReportsView";
 import ChatPage from "../features/chat/ChatPage";
+import FeedbackModal from "../features/feedback/FeedbackModal";
+import FeedbackManagement from "../features/feedback/FeedbackManagement";
+import { obterDataConviteFeedback } from "../features/feedback/feedbackConfig";
 import { Eye, FileSpreadsheet, FileText, Download, CalendarDays, Users, Building2, ClipboardCheck } from "lucide-react";
-import { arrayUnion, collection, doc, onSnapshot, query, updateDoc, where } from "firebase/firestore";
+import { arrayUnion, collection, doc, getDoc, onSnapshot, query, updateDoc, where } from "firebase/firestore";
 import { db } from "../services/firebase";
+import { limparNotificacoesPushDeMensagens } from "../services/pushNotifications";
 import { extrairUnidades } from "../utils/unidades";
 
 const DIRECTION_ROLES = ["diretor", "direcao", "coordenador"];
@@ -68,7 +72,7 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
   const { user } = useAuth();
   const isTeacher = perfilAtivo === "professor";
 
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(true);
   const [viewAtiva, setViewAtiva] = useState("dashboard"); // Controla qual tela principal mostrar
   const [maisInicial, setMaisInicial] = useState(null);
   const [solicitacoesPendentes, setSolicitacoesPendentes] = useState(0);
@@ -82,6 +86,8 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
   const [teacherProfile, setTeacherProfile] = useState(null);
   const [directOpen, setDirectOpen] = useState(false);
   const [directTarget, setDirectTarget] = useState(null);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackAutomatic, setFeedbackAutomatic] = useState(false);
   const [reportRequestPending, setReportRequestPending] = useState(false);
   const [dadosRelatorio, setDadosRelatorio] = useState(null);
   const [atalhosInicio, setAtalhosInicio] = useState([]);
@@ -90,6 +96,9 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
   const [secoesVisiveis, setSecoesVisiveis] = useState({});
   const [navbarItens, setNavbarItens] = useState(null);
   const contentScrollRef = useRef(null);
+  const feedbackPromptCheckedUid = useRef(null);
+  const feedbackSubmittedUid = useRef(null);
+  const [feedbackPromptCheck, setFeedbackPromptCheck] = useState(0);
   const scrollContentToTop = useCallback(() => {
     contentScrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
   }, []);
@@ -100,6 +109,82 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
   const atualizarContagemNotificacoes = useCallback((quantidade) => {
     setNotificacoesNaoLidas(quantidade);
   }, []);
+  const abrirFeedback = () => {
+    setFeedbackAutomatic(false);
+    setFeedbackOpen(true);
+  };
+  const fecharFeedback = () => {
+    setFeedbackOpen(false);
+    setFeedbackAutomatic(false);
+  };
+  const abrirFeedbacks = () => {
+    scrollContentToTop();
+    setViewAtiva("feedbacks");
+  };
+
+  useEffect(() => {
+    if (!user?.uid) return undefined;
+    const limparAoAbrir = () => {
+      if (document.visibilityState !== "visible") return;
+      limparNotificacoesPushDeMensagens().catch((error) => {
+        console.error("Erro ao limpar notificações push de mensagens:", error);
+      });
+    };
+
+    limparAoAbrir();
+    document.addEventListener("visibilitychange", limparAoAbrir);
+    window.addEventListener("focus", limparAoAbrir);
+    return () => {
+      document.removeEventListener("visibilitychange", limparAoAbrir);
+      window.removeEventListener("focus", limparAoAbrir);
+    };
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (!user?.uid || !user?.termosAceitosEm || user.feedbackPromptDisabled) return undefined;
+    const dataConvite = obterDataConviteFeedback(user.termosAceitosEm);
+    if (!dataConvite) return undefined;
+    if (Date.now() < dataConvite.getTime()) {
+      const timeout = window.setTimeout(
+        () => setFeedbackPromptCheck((count) => count + 1),
+        Math.min(dataConvite.getTime() - Date.now(), 24 * 60 * 60 * 1000)
+      );
+      return () => window.clearTimeout(timeout);
+    }
+
+    const adiadoAte = Number(user.feedbackPromptSnoozedUntil || 0);
+    if (adiadoAte > Date.now()) {
+      const timeout = window.setTimeout(
+        () => {
+          feedbackPromptCheckedUid.current = null;
+          setFeedbackPromptCheck((count) => count + 1);
+        },
+        adiadoAte - Date.now()
+      );
+      return () => window.clearTimeout(timeout);
+    }
+
+    if (feedbackPromptCheckedUid.current === user.uid) return undefined;
+    feedbackPromptCheckedUid.current = user.uid;
+    let active = true;
+    getDoc(doc(db, "system_feedback", user.uid)).then((snapshot) => {
+      if (active && !snapshot.exists() && feedbackSubmittedUid.current !== user.uid) {
+        setFeedbackAutomatic(true);
+        setFeedbackOpen(true);
+      }
+    }).catch((error) => {
+      console.error("Erro ao verificar avaliação do sistema:", error);
+    });
+
+    return () => { active = false; };
+  }, [
+    user?.uid,
+    user?.termosAceitosEm,
+    user?.feedbackPromptDisabled,
+    user?.feedbackPromptSnoozedUntil,
+    feedbackPromptCheck,
+  ]);
+
   useEffect(() => {
     if (!user?.uid) return undefined;
 
@@ -206,6 +291,7 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
 
   const isAdmin = perfilAtivo === "admin";
   const isNucleo = perfilAtivo === "nucleo";
+  const feedbackManager = isNucleo;
   const isRegional = perfilAtivo === "regional";
   const isDirection = DIRECTION_ROLES.includes(perfilAtivo);
   const isManager = ADMIN_MANAGER_ROLES.includes(perfilAtivo) || isDirection;
@@ -295,9 +381,11 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
         notificationCount={notificacoesNaoLidas}
         directUnreadCount={directsNaoLidas}
         activeView={viewAtiva}
-        profileOpen={viewAtiva === "perfil"}
         onAssistant={() => setViewAtiva("agente")}
         onOpenSettings={() => setViewAtiva("configuracoes")}
+        onFeedback={abrirFeedback}
+        onViewFeedbacks={feedbackManager ? abrirFeedbacks : undefined}
+        feedbackManager={feedbackManager}
         items={navItemsVisiveis}
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
@@ -331,7 +419,11 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
                 onUnreadCountChange={atualizarContagemNotificacoes}
               />
             </div>
-            {viewAtiva === "solicitacoes" || viewAtiva === "notificacoes" ? null : viewAtiva === "relatorios" ? (
+            {viewAtiva === "solicitacoes" || viewAtiva === "notificacoes" ? null : viewAtiva === "feedbacks" && feedbackManager ? (
+              <div className="mx-auto w-full max-w-[1200px] px-4 py-8 sm:px-8">
+                <FeedbackManagement onRate={abrirFeedback} />
+              </div>
+            ) : viewAtiva === "relatorios" ? (
               <div className="mx-auto w-full max-w-[1200px] px-4 py-8 sm:px-8">
                 <DashboardReportsView
                   dados={dadosRelatorio}
@@ -479,6 +571,9 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
         activeView={viewAtiva}
         onAssistant={() => setViewAtiva("agente")}
         onOpenSettings={() => setViewAtiva("configuracoes")}
+        onFeedback={abrirFeedback}
+        onViewFeedbacks={feedbackManager ? abrirFeedbacks : undefined}
+        feedbackManager={feedbackManager}
         moreLabel={isTeacher ? "Sincronismos" : "Mais opções"}
         onProfile={abrirMeuPerfil}
         onProfileOpen={(profile) => profile?.id ? setTeacherProfile(profile) : abrirMeuPerfil()}
@@ -505,6 +600,18 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
         />
       )}
       {directOpen && <DirectMessagesModal user={user} perfilAtivo={perfilAtivo} initialContact={directTarget} onClose={() => { setDirectOpen(false); setDirectTarget(null); }} />}
+      {feedbackOpen && (
+        <FeedbackModal
+          user={user}
+          activeRole={perfilAtivo}
+          automatic={feedbackAutomatic}
+          onClose={fecharFeedback}
+          onSubmitted={() => {
+            feedbackPromptCheckedUid.current = user?.uid || null;
+            feedbackSubmittedUid.current = user?.uid || null;
+          }}
+        />
+      )}
     </div>
   );
 }

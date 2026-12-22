@@ -18,7 +18,6 @@ function idDaConversa(a, b) {
 const normalizar = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
 const CONTATOS_POR_PAGINA = 30;
 const cargosDe = (u) => [...(Array.isArray(u?.cargos) ? u.cargos : []), u?.cargo].filter(Boolean).map(normalizar);
-const unidadesDe = (u) => [...(Array.isArray(u?.unidadesComando) ? u.unidadesComando : []), ...String(u?.unidade || "").split(",")].map(normalizar).filter(Boolean);
 const dataDaMensagem = (valor) => valor?.toDate?.() || (valor instanceof Date ? valor : null);
 const timestampMensagem = (valor) => dataDaMensagem(valor)?.getTime() || 0;
 const horaDaMensagem = (valor) => {
@@ -29,19 +28,24 @@ const horaDaMensagem = (valor) => {
 function contatosPermitidosParaGestor(perfis, uid, perfilAtivo, meuPerfil) {
   const cargo = normalizar(perfilAtivo);
   const listaUnidades = (valor) => (Array.isArray(valor) ? valor : String(valor || "").split(",")).map(normalizar).filter(Boolean);
-  const minhasUnidades = new Set(cargo === "regional" ? listaUnidades(meuPerfil?.unidadesComando) : unidadesDe(meuPerfil));
+  const minhasUnidades = new Set(cargo === "regional" ? listaUnidades(meuPerfil?.unidadesComando) : listaUnidades(meuPerfil?.unidade));
   return perfis.filter((perfil) => {
     if (perfil.id === uid) return false;
     const cargos = cargosDe(perfil);
-    const unidadesContato = new Set(cargos.includes("regional") ? listaUnidades(perfil.unidadesComando) : unidadesDe(perfil));
+    const unidadesContato = new Set(
+      ["diretor", "direcao", "coordenador"].includes(cargo) && cargos.includes("regional")
+        ? listaUnidades(perfil.unidadesComando)
+        : listaUnidades(perfil.unidade)
+    );
     const mesmaUnidade = [...minhasUnidades].some((unidade) => unidadesContato.has(unidade));
     if (["admin", "administrador", "nucleo"].includes(cargo)) return true;
-    if (cargo === "professor") return !cargos.some((item) => ["admin", "administrador", "professor"].includes(item))
-      && (cargos.includes("nucleo") || ((cargos.includes("regional") || cargos.some((item) => ["diretor", "direcao", "coordenador"].includes(item))) && mesmaUnidade));
-    if (cargo === "regional") return !cargos.some((item) => ["admin", "administrador", "regional"].includes(item))
-      && (cargos.includes("nucleo") || (mesmaUnidade && cargos.some((item) => ["diretor", "direcao", "coordenador", "professor"].includes(item))));
+    if (cargo === "professor") return !cargos.some((item) => ["admin", "administrador"].includes(item))
+      && cargos.some((item) => ["diretor", "direcao", "coordenador"].includes(item))
+      && mesmaUnidade;
+    if (cargo === "regional") return !cargos.some((item) => ["admin", "administrador"].includes(item))
+      && (cargos.includes("nucleo") || (mesmaUnidade && cargos.some((item) => ["diretor", "direcao", "coordenador"].includes(item))));
     if (["diretor", "direcao", "coordenador"].includes(cargo)) return !cargos.some((item) => ["admin", "administrador"].includes(item))
-      && (cargos.includes("nucleo") || (mesmaUnidade && cargos.some((item) => ["regional", "diretor", "direcao", "coordenador", "professor"].includes(item))));
+      && (cargos.includes("nucleo") || (mesmaUnidade && cargos.includes("regional")));
     return false;
   }).map((perfil) => ({
     id: perfil.id, nome: perfil.nome || perfil.email || "Pessoa", email: perfil.email || "",
@@ -110,6 +114,7 @@ export default function DirectMessagesModal({ user, perfilAtivo, initialContact,
   const enviandoLembretes = false;
   const { calendarios } = useCalendario();
   const mensagensRef = useRef([]);
+  const conversaAtivaRef = useRef(null);
   const cacheMensagensMetaRef = useRef({});
   const marcandoLidasRef = useRef(new Set());
   const scrollMensagensRef = useRef(null);
@@ -123,6 +128,19 @@ export default function DirectMessagesModal({ user, perfilAtivo, initialContact,
   const textoGrupo = textoLembrete;
   const setTextoGrupo = setTextoLembrete;
   const criarGrupoLembrete = enviarLembretesPrivados;
+  conversaAtivaRef.current = conversaAtiva?.id || null;
+
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return undefined;
+    const responderConversaAtiva = (event) => {
+      if (event.data?.type !== "QUERY_ACTIVE_DIRECT_CHAT" || !event.ports?.[0]) return;
+      const appVisivel = document.visibilityState === "visible" && document.hasFocus();
+      event.ports[0].postMessage({ chatId: appVisivel ? conversaAtivaRef.current : null });
+    };
+
+    navigator.serviceWorker.addEventListener("message", responderConversaAtiva);
+    return () => navigator.serviceWorker.removeEventListener("message", responderConversaAtiva);
+  }, []);
   const cargoAtual = normalizar(perfilAtivo);
   const ehAdmin = ["admin", "administrador"].includes(cargoAtual);
   const podeEnviar = true;

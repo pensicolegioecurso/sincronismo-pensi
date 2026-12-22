@@ -774,10 +774,21 @@ service cloud.firestore {
     // ==========================================
 
     match /direct_chats/{chatId} {
-      function perfilDoOutroParticipante() {
-        let participantes = request.resource.data.participants;
+      function perfilDoOutroParticipante(participantes) {
         let outroUid = participantes[0] == request.auth.uid ? participantes[1] : participantes[0];
         return get(/databases/$(database)/documents/users/$(outroUid)).data;
+      }
+
+      function unidadesDaFicha(perfil) {
+        let unidades = perfil.get('unidade', '');
+        return unidades is string ? unidades.split(',')
+          : unidades is list ? unidades : [];
+      }
+
+      function unidadesComandoDaFicha(perfil) {
+        let unidades = perfil.get('unidadesComando', []);
+        return unidades is list ? unidades
+          : unidades is string ? unidades.split(',') : [];
       }
 
       function outroTemCargo(perfil, cargos) {
@@ -785,18 +796,36 @@ service cloud.firestore {
           || (perfil.get('cargo', '') is string && cargos.hasAny([perfil.get('cargo', '')]));
       }
 
-      function podeIniciarDirect() {
-        let outro = perfilDoOutroParticipante();
-        let minhasUnidades = unidadesDoUsuarioLista();
-        let unidadesOutro = outro.get('unidade', '') is string ? outro.get('unidade', '').split(',') : [];
+      function podeConversarComPerfil(outro) {
+        let meuPerfil = meuDoc();
+        let minhasUnidades = unidadesDaFicha(meuPerfil);
+        let minhasUnidadesComando = unidadesComandoDaFicha(meuPerfil);
+        let unidadesOutro = unidadesDaFicha(outro);
+        let unidadesComandoOutro = unidadesComandoDaFicha(outro);
         let outroEhAdmin = outroTemCargo(outro, ['admin', 'administrador']);
-        let unidadesDoOutroGestor = outroTemCargo(outro, ['regional']) && outro.get('unidadesComando', []) is list
-          ? outro.get('unidadesComando', []) : unidadesOutro;
+        let outroEhNucleo = outroTemCargo(outro, ['nucleo']);
+        let outroEhRegional = outroTemCargo(outro, ['regional']);
+        let outroEhDirecao = outroTemCargo(outro, ['diretor', 'direcao', 'coordenador']);
         return isAdmin() || isNucleo()
-          || (!outroEhAdmin && isRegional() && (outroTemCargo(outro, ['nucleo']) || (unidadesComando() is list && unidadesComando().hasAny(unidadesDoOutroGestor))))
-          || (!outroEhAdmin && isDirecao() && (outroTemCargo(outro, ['nucleo']) || (outroTemCargo(outro, ['regional']) && minhasUnidades.hasAny(unidadesDoOutroGestor)) || minhasUnidades.hasAny(unidadesOutro)))
-          || (!outroEhAdmin && temCargo('professor') && outroTemCargo(outro, ['diretor', 'direcao', 'coordenador', 'regional', 'nucleo'])
-            && (outroTemCargo(outro, ['nucleo']) || minhasUnidades.hasAny(unidadesDoOutroGestor)));
+          || ((isDirecao() || isRegional()) && outroEhNucleo)
+          || (temCargo('professor') && !outroEhAdmin && outroEhDirecao && minhasUnidades.hasAny(unidadesOutro))
+          || (isDirecao() && !outroEhAdmin && outroEhRegional && minhasUnidades.hasAny(unidadesComandoOutro))
+          || (isRegional() && !outroEhAdmin && outroEhDirecao && minhasUnidadesComando.hasAny(unidadesOutro));
+      }
+
+      function podeIniciarDirect() {
+        let participantes = request.resource.data.participants;
+        return participantes is list
+          && participantes.size() == 2
+          && podeConversarComPerfil(perfilDoOutroParticipante(participantes));
+      }
+
+      function podeEnviarDirect() {
+        let participantes = resource.data.participants;
+        return participantes is list
+          && participantes.size() == 2
+          && participantes.hasAny([request.auth.uid])
+          && podeConversarComPerfil(perfilDoOutroParticipante(participantes));
       }
 
       function membroDaConversa() {
@@ -828,6 +857,7 @@ service cloud.firestore {
         let countsBefore = resource.data.get('unreadCounts', {});
         let countsAfter = request.resource.data.get('unreadCounts', {});
         return resource.data.participants.size() == 2
+          && podeEnviarDirect()
           && request.resource.data.diff(resource.data).affectedKeys().hasAll(['lastMessage', 'lastMessageId', 'unreadCounts'])
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['lastMessage', 'lastMessageId', 'updatedAt', 'unreadCounts'])
@@ -955,6 +985,58 @@ service cloud.firestore {
       allow create, update: if isPensiUser() && ehGestor();
 
       allow list, delete: if false;
+    }
+
+    match /system_feedback/{feedbackUid} {
+      function notaFeedbackValida(nota) {
+        return nota in [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
+      }
+
+      function feedbackDoUsuarioValido() {
+        let perfil = get(/databases/$(database)/documents/users/$(feedbackUid)).data;
+        let role = request.resource.data.role;
+        let unidadeEsperada = role == 'regional'
+          ? perfil.get('unidadesComando', [])
+          : perfil.get('unidade', '');
+        let ratings = request.resource.data.ratings;
+        return request.auth.uid == feedbackUid
+          && request.resource.data.keys().hasAll([
+            'userName', 'unit', 'role', 'ratings', 'comment', 'submittedAt', 'updatedAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'userName', 'unit', 'role', 'ratings', 'comment', 'submittedAt', 'updatedAt'
+          ])
+          && request.resource.data.userName == perfil.get('nome', '')
+          && request.resource.data.unit == unidadeEsperada
+          && role is string
+          && (
+            role == perfil.get('cargo', '')
+            || (perfil.get('cargos', []) is list && perfil.get('cargos', []).hasAny([role]))
+          )
+          && ratings is map
+          && ratings.keys().hasAll(['layout', 'usabilidade', 'funcionalidades', 'desempenho', 'estabilidade', 'experiencia'])
+          && ratings.keys().hasOnly(['layout', 'usabilidade', 'funcionalidades', 'desempenho', 'estabilidade', 'experiencia'])
+          && notaFeedbackValida(ratings.layout)
+          && notaFeedbackValida(ratings.usabilidade)
+          && notaFeedbackValida(ratings.funcionalidades)
+          && notaFeedbackValida(ratings.desempenho)
+          && notaFeedbackValida(ratings.estabilidade)
+          && notaFeedbackValida(ratings.experiencia)
+          && request.resource.data.comment is string
+          && request.resource.data.comment.size() <= 2000
+          && request.resource.data.submittedAt == request.time
+          && request.resource.data.updatedAt == request.time;
+      }
+
+      allow get: if isPensiUser()
+        && (request.auth.uid == feedbackUid || isNucleo());
+      allow list: if isPensiUser() && isNucleo();
+      allow create: if isPensiUser() && feedbackDoUsuarioValido();
+      allow update: if isPensiUser()
+        && feedbackDoUsuarioValido()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['userName', 'unit', 'role', 'ratings', 'comment', 'submittedAt', 'updatedAt']);
+      allow delete: if false;
     }
 
     match /_rate_limits/{docId} {

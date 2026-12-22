@@ -1,4 +1,5 @@
 import {
+  firebaseSetAuthDisabled,
   firestoreFindUserByEmail,
   firestoreGetDocument,
   getFirebaseAdminConfig,
@@ -155,6 +156,7 @@ export async function handleLoginAttempt({ body, req, env = process.env }) {
         return jsonResp(403, { success: false, message: "Sem permissão para desbloquear este usuário." });
       }
 
+      await firebaseSetAuthDisabled(config, targetUid, false);
       await runFirestoreTransaction(config, async (tx) => {
         const atual = await tx.get("users", targetUid);
         if (!atual.exists) return;

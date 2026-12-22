@@ -84,3 +84,13 @@ export async function desativarNotificacoesPush(uid) {
   await deleteDoc(doc(db, "users", uid, "notificationDevices", deviceId));
   return { supported: true, permission: Notification.permission, enabled: false };
 }
+
+export async function limparNotificacoesPushDeMensagens() {
+  if (!("serviceWorker" in navigator)) return;
+
+  const registration = await navigator.serviceWorker.ready;
+  const notifications = await registration.getNotifications();
+  notifications
+    .filter((notification) => notification.data?.type === "direct_message")
+    .forEach((notification) => notification.close());
+}

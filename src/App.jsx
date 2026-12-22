@@ -658,7 +658,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f8f9fa]">
-      {precisaEscolherCargo && (
+      {precisaEscolherCargo && !["termos", "privacidade"].includes(screen) && (
         <SeletorCargo
           cargos={cargosValidos}
           onSelect={handleSelecionarPerfil}

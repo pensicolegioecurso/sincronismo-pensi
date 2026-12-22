@@ -9,6 +9,9 @@ export default function MobileBottomNav({
   activeTab,
   setActiveTab,
   onOpenSettings,
+  onFeedback,
+  onViewFeedbacks,
+  feedbackManager = false,
   onRequests,
   requestCount = 0,
   onNotifications,
@@ -147,6 +150,16 @@ export default function MobileBottomNav({
                 />
               )}
               <SheetItem icon={Settings} label="Configurações" onClick={() => { setIsSheetOpen(false); onOpenSettings(); }} />
+              {feedbackManager ? (
+                <>
+                  <div className="my-3 h-px w-full bg-gray-100" />
+                  <h2 className="px-4 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Feedback</h2>
+                  <SheetItem icon={MessageSquare} label="Ver feedbacks" onClick={() => { setIsSheetOpen(false); onViewFeedbacks?.(); }} />
+                  <SheetItem icon={MessageSquare} label="Dar feedback" onClick={() => { setIsSheetOpen(false); onFeedback?.(); }} />
+                </>
+              ) : (
+                <SheetItem icon={MessageSquare} label="Feedback" onClick={() => { setIsSheetOpen(false); onFeedback?.(); }} />
+              )}
             </div>
           </div>
         </div>

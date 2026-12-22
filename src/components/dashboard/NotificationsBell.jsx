@@ -59,7 +59,9 @@ export default function NotificationsBell({ user, open, onClose, onOpenNotificat
     );
   }, [user?.uid]);
 
-  const notificacoes = estadoNotificacoes.uid === user?.uid ? estadoNotificacoes.items : [];
+  const notificacoes = estadoNotificacoes.uid === user?.uid
+    ? estadoNotificacoes.items.filter((item) => item.type !== "direct_message")
+    : [];
   const naoLidas = notificacoes.filter((item) => !item.readAt).length;
 
   useEffect(() => {

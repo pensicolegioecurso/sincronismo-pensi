@@ -246,6 +246,27 @@ export async function firebaseUpdateAuthEmail(config, uid, email) {
   return response.json();
 }
 
+export async function firebaseSetAuthDisabled(config, uid, disabled) {
+  const token = await getServiceAccessToken(config);
+  const response = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:update", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      localId: uid,
+      disableUser: disabled,
+      returnSecureToken: false,
+    }),
+  });
+  if (!response.ok) {
+    const errText = await response.text().catch(() => "");
+    throw new Error(`Firebase Auth status update error (${response.status}): ${errText.slice(0, 160)}`);
+  }
+  return response.json();
+}
+
 export async function firestoreListCollection(config, collectionId) {
   const token = await getServiceAccessToken(config);
   const url = `https://firestore.googleapis.com/v1/projects/${config.projectId}/databases/(default)/documents:runQuery`;

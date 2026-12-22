@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { Clock3, X } from "lucide-react";
 import { collection, deleteDoc, doc, documentId, getDoc, getDocs, limit, onSnapshot, orderBy, query, startAfter, updateDoc, where } from "firebase/firestore";
@@ -219,12 +219,12 @@ export default function AdminUsers({
     return lista;
   }
 
-  function atualizarUsuarios(atualizar) {
+  const atualizarUsuarios = useCallback((atualizar) => {
     const novos = typeof atualizar === "function" ? atualizar(usuariosRef.current) : atualizar;
     usuariosRef.current = novos;
     setUsers(novos);
     return novos;
-  }
+  }, []);
 
   async function abrirModalComPerfilAtual(usuario, setModal) {
     try {
@@ -370,7 +370,38 @@ export default function AdminUsers({
     }
     iniciar();
     return () => { active = false; stopIndex(); };
-  }, [currentUser?.uid, chaveCacheUsers]);
+  }, [atualizarUsuarios, currentUser?.uid, chaveCacheUsers]);
+
+  const idsUsuariosCarregados = useMemo(
+    () => users.map((usuario) => usuario.id).join(","),
+    [users]
+  );
+
+  useEffect(() => {
+    if (!currentUser?.uid || usersScope !== `${currentUser.uid}:${chaveCacheUsers}` || !idsUsuariosCarregados) return undefined;
+    const listeners = idsUsuariosCarregados.split(",").map((uid) => onSnapshot(
+      doc(db, "users", uid),
+      (snapshot) => {
+        if (!snapshot.exists()) return;
+        const data = snapshot.data();
+        const loginBloqueado = data.loginBloqueado === true;
+        const acessoBloqueado = data.acessoBloqueado === true;
+        const tentativasSenha = Number(data.tentativasSenha || 0);
+        atualizarUsuarios((atuais) => {
+          const atual = atuais.find((usuario) => usuario.id === uid);
+          if (!atual
+            || (atual.loginBloqueado === loginBloqueado
+              && atual.acessoBloqueado === acessoBloqueado
+              && atual.tentativasSenha === tentativasSenha)) return atuais;
+          return atuais.map((usuario) => usuario.id === uid
+            ? { ...usuario, loginBloqueado, acessoBloqueado, tentativasSenha }
+            : usuario);
+        });
+      },
+      (error) => console.error("Erro ao observar o bloqueio do usuário:", error)
+    ));
+    return () => listeners.forEach((parar) => parar());
+  }, [atualizarUsuarios, chaveCacheUsers, currentUser?.uid, idsUsuariosCarregados, usersScope]);
 
   useEffect(() => {
     const sentinela = sentinelaUsuariosRef.current;
@@ -424,7 +455,7 @@ export default function AdminUsers({
       });
       const dados = await resp.json().catch(() => null);
       if (!resp.ok || !dados?.success) throw new Error(dados?.message || "Falha ao desbloquear");
-      setUsers((atuais) => atuais.map((item) => item.id === alvo.id ? {
+      atualizarUsuarios((atuais) => atuais.map((item) => item.id === alvo.id ? {
         ...item,
         loginBloqueado: false,
         acessoBloqueado: false,
@@ -444,7 +475,7 @@ export default function AdminUsers({
         ? { acessoBloqueado: true }
         : { acessoBloqueado: false, tentativasSenha: 0, loginBloqueado: false };
       await updateDoc(doc(db, "users", alvo.id), dadosAcesso);
-      setUsers((atuais) => atuais.map((item) => item.id === alvo.id ? {
+      atualizarUsuarios((atuais) => atuais.map((item) => item.id === alvo.id ? {
         ...item,
         acessoBloqueado: bloquear,
         loginBloqueado: bloquear ? item.loginBloqueado : false,

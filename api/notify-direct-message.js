@@ -135,7 +135,14 @@ export default async function handler(req, res) {
             body: JSON.stringify({
               message: {
                 token,
-                data: { title, body, url: "/login" },
+                data: {
+                  title,
+                  body,
+                  url: "/login",
+                  type: "direct_message",
+                  chatId,
+                  messageId,
+                },
                 webpush: { headers: { Urgency: "high", TTL: "60" } },
               },
             }),

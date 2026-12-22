@@ -1,5 +1,5 @@
 import {
-  GraduationCap, Building2, ClipboardList, Users, Globe, UserRound, BookOpen,
+  GraduationCap, Building2, ClipboardList, Users, Globe, UserRound, BookOpen, Lock, LockOpen,
   SlidersHorizontal, Eye, Pencil, ShieldCheck, Trash2,
 } from "lucide-react";
 import { CARGOS } from "./ui";
@@ -44,9 +44,7 @@ export default function UserCard({
   const bloqueadoPorTentativas = user.loginBloqueado === true || Number(user.tentativasSenha || 0) >= 3;
   const acessoBloqueadoManualmente = user.acessoBloqueado === true;
   const acessoBloqueado = acessoBloqueadoManualmente || bloqueadoPorTentativas;
-  const acaoBloqueio = acessoBloqueadoManualmente
-    ? onToggleAccess
-    : bloqueadoPorTentativas && onUnlockLogin ? onUnlockLogin : onToggleAccess;
+  const acaoBloqueio = bloqueadoPorTentativas && onUnlockLogin ? onUnlockLogin : onToggleAccess;
   
   const Icone = ICONE_CARGO[cargos[0]] || UserRound;
   const cargosTexto = cargos.map((c) => CARGOS[c]?.[0] || c).join(", ");
@@ -72,15 +70,15 @@ export default function UserCard({
             {cargosTexto} · {unidadesTexto}
           </p>
           <p className="truncate text-xs text-gray-400 mt-0.5">{user.email}</p>
-          {acessoBloqueado && <p className="mt-1 text-[11px] font-semibold text-rose-600">{acessoBloqueadoManualmente ? "Acesso bloqueado pela gestão" : "Login bloqueado após tentativas"}</p>}
+          {acessoBloqueado && <p className="mt-1 text-[11px] font-semibold text-rose-600">{bloqueadoPorTentativas ? "Login bloqueado após tentativas" : "Acesso bloqueado pela gestão"}</p>}
         </div>
       </div>
 
       {/* Ações */}
       <div className="flex flex-wrap items-center gap-2 shrink-0 sm:justify-end">
         {acaoBloqueio && (
-          <button type="button" onClick={acaoBloqueio} className={`${acao} !w-auto gap-1 px-3 text-xs font-bold ${acessoBloqueado ? "text-emerald-700 border-emerald-200 bg-emerald-50" : "text-rose-700 border-rose-200 bg-rose-50"}`}>
-            {acessoBloqueado ? "Desbloquear" : "Bloquear"}
+          <button type="button" onClick={acaoBloqueio} aria-label={acessoBloqueado ? "Desbloquear acesso" : "Bloquear acesso"} title={acessoBloqueado ? "Desbloquear acesso" : "Bloquear acesso"} className={`${acao} ${acessoBloqueado ? "text-emerald-700 border-emerald-200 bg-emerald-50" : "text-rose-700 border-rose-200 bg-rose-50"}`}>
+            {acessoBloqueado ? <LockOpen size={14} /> : <Lock size={14} />}
           </button>
         )}
 

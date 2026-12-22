@@ -1,28 +1,109 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
+  Apple,
+  Bot,
   Download,
   Filter,
   LayoutDashboard,
+  Laptop,
   MessageSquare,
-  MoreVertical,
   Plus,
-  Share2,
   Smartphone,
   Users,
   X,
 } from "lucide-react";
 
+const NAVEGADORES_POR_DISPOSITIVO = {
+  android: [
+    { value: "chrome", label: "Google Chrome" },
+    { value: "samsung", label: "Samsung Internet" },
+    { value: "edge", label: "Microsoft Edge" },
+    { value: "firefox", label: "Firefox" },
+    { value: "other", label: "Outro navegador" },
+  ],
+  iphone: [
+    { value: "safari", label: "Safari" },
+    { value: "chrome", label: "Google Chrome" },
+    { value: "edge", label: "Microsoft Edge" },
+    { value: "firefox", label: "Firefox" },
+    { value: "other", label: "Outro navegador" },
+  ],
+  computer: [
+    { value: "chrome", label: "Google Chrome" },
+    { value: "edge", label: "Microsoft Edge" },
+    { value: "safari", label: "Safari (Mac)" },
+    { value: "firefox", label: "Firefox" },
+    { value: "other", label: "Outro navegador" },
+  ],
+};
+
+const DISPOSITIVOS = [
+  { value: "android", label: "Android", Icon: Bot },
+  { value: "iphone", label: "iPhone / iPad", Icon: Apple },
+  { value: "computer", label: "Computador", Icon: Laptop },
+];
+
+function detectarAmbienteInstalacao() {
+  const userAgent = window.navigator.userAgent;
+  const isIOS = /iPhone|iPad|iPod/i.test(userAgent)
+    || (window.navigator.platform === "MacIntel" && window.navigator.maxTouchPoints > 1);
+
+  if (isIOS) {
+    const navegador = /CriOS/i.test(userAgent) ? "chrome"
+      : /EdgiOS/i.test(userAgent) ? "edge"
+        : /FxiOS/i.test(userAgent) ? "firefox"
+          : "safari";
+    return { dispositivo: "iphone", navegador };
+  }
+  if (/Android/i.test(userAgent)) {
+    const navegador = /SamsungBrowser/i.test(userAgent) ? "samsung"
+      : /EdgA\//i.test(userAgent) ? "edge"
+        : /Firefox/i.test(userAgent) ? "firefox"
+          : "chrome";
+    return { dispositivo: "android", navegador };
+  }
+  if (/Edg\//i.test(userAgent)) return { dispositivo: "computer", navegador: "edge" };
+  if (/Firefox\//i.test(userAgent)) return { dispositivo: "computer", navegador: "firefox" };
+  if (/Macintosh|Mac OS X/i.test(userAgent) && /Safari/i.test(userAgent) && !/(Chrome|Chromium|Edg|OPR)/i.test(userAgent)) {
+    return { dispositivo: "computer", navegador: "safari" };
+  }
+  if (/Chrome\//i.test(userAgent)) return { dispositivo: "computer", navegador: "chrome" };
+  return { dispositivo: "computer", navegador: "other" };
+}
+
 export default function AppDownload() {
   const [installPrompt, setInstallPrompt] = useState(null);
   const [mostrarAjudaInstalacao, setMostrarAjudaInstalacao] = useState(false);
+  const [ambienteAtual] = useState(detectarAmbienteInstalacao);
+  const [ambiente, setAmbiente] = useState(ambienteAtual);
+  const { dispositivo, navegador } = ambiente;
+  const [arrastoPainel, setArrastoPainel] = useState(0);
+  const inicioArrastoRef = useRef(null);
+  const distanciaArrastoRef = useRef(0);
+  const opcoesNavegador = NAVEGADORES_POR_DISPOSITIVO[dispositivo];
+  const guiaInstalacao = dispositivo === "iphone"
+    ? navegador === "safari" ? "iphoneSafari" : "iphoneOther"
+    : dispositivo === "android"
+      ? `android${navegador[0].toUpperCase()}${navegador.slice(1)}`
+      : navegador === "safari" ? "macSafari"
+        : navegador === "other" ? "desktopOther"
+          : `desktop${navegador[0].toUpperCase()}${navegador.slice(1)}`;
   const [isInstalled, setIsInstalled] = useState(() =>
     window.matchMedia("(display-mode: standalone)").matches
       || window.navigator.standalone === true
   );
-  const isMobile = /Android|iPhone|iPad|iPod/i.test(window.navigator.userAgent)
-    || (window.navigator.platform === "MacIntel" && window.navigator.maxTouchPoints > 1);
-  const isIOS = /iPhone|iPad|iPod/i.test(window.navigator.userAgent)
-    || (window.navigator.platform === "MacIntel" && window.navigator.maxTouchPoints > 1);
+
+  useEffect(() => {
+    if (!mostrarAjudaInstalacao) return undefined;
+    const body = document.body;
+    const overflowAnterior = body.style.overflow;
+    body.style.overflow = "hidden";
+
+    return () => {
+      body.style.overflow = overflowAnterior;
+    };
+  }, [mostrarAjudaInstalacao]);
 
   useEffect(() => {
     const handleBeforeInstallPrompt = (event) => {
@@ -44,23 +125,117 @@ export default function AppDownload() {
     };
   }, []);
 
-  const handleInstall = async () => {
+  const handleInstall = () => {
     if (isInstalled) return;
-    if (!installPrompt) {
-      if (isMobile) setMostrarAjudaInstalacao(true);
-      return;
-    }
+    setMostrarAjudaInstalacao(true);
+  };
 
+  const handleNativeInstall = async () => {
+    if (!installPrompt) return;
+    const prompt = installPrompt;
     setInstallPrompt(null);
     try {
-      await installPrompt.prompt();
-      const { outcome } = await installPrompt.userChoice;
-      if (outcome === "dismissed" && isMobile) setMostrarAjudaInstalacao(true);
+      await prompt.prompt();
+      await prompt.userChoice;
     } catch (error) {
       console.error("Não foi possível abrir a instalação do aplicativo:", error);
-      if (isMobile) setMostrarAjudaInstalacao(true);
     }
   };
+
+  const iniciarArrastoPainel = (event) => {
+    inicioArrastoRef.current = event.clientY;
+    distanciaArrastoRef.current = 0;
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const moverPainel = (event) => {
+    if (inicioArrastoRef.current === null) return;
+    const distancia = Math.max(0, event.clientY - inicioArrastoRef.current);
+    distanciaArrastoRef.current = distancia;
+    setArrastoPainel(distancia);
+  };
+  const finalizarArrastoPainel = () => {
+    const deveFechar = distanciaArrastoRef.current > 100;
+    inicioArrastoRef.current = null;
+    distanciaArrastoRef.current = 0;
+    setArrastoPainel(0);
+    if (deveFechar) setMostrarAjudaInstalacao(false);
+  };
+  const cancelarArrastoPainel = () => {
+    inicioArrastoRef.current = null;
+    distanciaArrastoRef.current = 0;
+    setArrastoPainel(0);
+  };
+
+  const instrucoesInstalacao = {
+    iphoneSafari: [
+      "Abra este endereço no Safari. Se estiver em outro navegador, copie o endereço e cole no Safari.",
+      "Toque em Compartilhar (ícone de quadrado com seta para cima).",
+      "Role as opções e toque em Adicionar à Tela de Início. Se não aparecer, toque em Mais.",
+      "Ative Abrir como App da Web, se essa opção aparecer, e toque em Adicionar.",
+      "Abra o Sincronismo pelo novo ícone na tela inicial.",
+    ],
+    iphoneOther: [
+      "No iPhone ou iPad, a instalação deve ser feita pelo Safari.",
+      "Copie este endereço e abra o Safari; cole o endereço na barra de navegação.",
+      "Toque em Compartilhar > Adicionar à Tela de Início.",
+      "Ative Abrir como App da Web, se aparecer, e toque em Adicionar.",
+    ],
+    androidChrome: [
+      "Abra esta página no Google Chrome.",
+      "Toque no menu de três pontos no canto superior direito.",
+      "Toque em Instalar app e confirme. Não escolha Criar atalho.",
+    ],
+    androidSamsung: [
+      "Abra esta página no Samsung Internet.",
+      "Toque no menu (☰), na barra inferior.",
+      "Escolha Adicionar página a > Tela inicial e confirme a instalação.",
+      "Se aparecer somente Criar atalho, use o Google Chrome para instalar como app.",
+    ],
+    androidEdge: [
+      "Abra esta página no Microsoft Edge.",
+      "Toque no menu de três pontos.",
+      "Escolha Adicionar ao telefone ou Instalar e confirme.",
+      "Se nenhuma opção de instalação aparecer, use o Google Chrome.",
+    ],
+    androidFirefox: [
+      "Abra esta página no Firefox e toque no menu de três pontos.",
+      "Se aparecer Instalar app, escolha essa opção e confirme.",
+      "Se aparecer somente Adicionar à tela inicial ou Criar atalho, não selecione; use o Google Chrome para instalar como app.",
+    ],
+    androidOther: [
+      "Abra esta página no navegador escolhido e procure Instalar app no menu.",
+      "Confirme a instalação se a opção estiver disponível.",
+      "Se aparecer somente Criar atalho, use o Google Chrome para instalar como app.",
+    ],
+    desktopChrome: [
+      "Abra esta página no Google Chrome.",
+      "Clique no ícone de instalação na barra de endereço. Se não aparecer, abra o menu de três pontos.",
+      "Escolha Transmitir, salvar e compartilhar > Instalar página como app.",
+      "Clique em Instalar.",
+    ],
+    desktopEdge: [
+      "Abra esta página no Microsoft Edge.",
+      "Clique no ícone de aplicativos na barra de endereço ou abra o menu de três pontos.",
+      "Escolha Aplicativos > Instalar este site como um aplicativo.",
+      "Clique em Instalar.",
+    ],
+    macSafari: [
+      "Abra esta página no Safari em um Mac com macOS Sonoma 14 ou mais recente.",
+      "Na barra superior, clique em Arquivo > Adicionar ao Dock.",
+      "Confirme o nome do aplicativo e clique em Adicionar.",
+      "Abra o Sincronismo pelo ícone no Dock.",
+    ],
+    desktopFirefox: [
+      "O Firefox para computador não oferece instalação do Sincronismo como aplicativo.",
+      "Para instalar, abra este endereço no Google Chrome ou no Microsoft Edge e siga os passos correspondentes.",
+      "Você também pode salvar esta página nos favoritos do Firefox.",
+    ],
+    desktopOther: [
+      "Abra esta página no navegador escolhido e procure Instalar app no menu.",
+      "Confirme a instalação se a opção estiver disponível.",
+      "Se não houver opção de instalação, use o Google Chrome ou o Microsoft Edge.",
+    ],
+  }[guiaInstalacao];
 
   return (
     <section
@@ -84,7 +259,7 @@ export default function AppDownload() {
             <button
               type="button"
               onClick={handleInstall}
-              disabled={isInstalled || (!isMobile && !installPrompt)}
+              disabled={isInstalled}
               className="flex items-center gap-2 rounded-xl bg-[#111] px-7 py-3.5 text-sm font-medium text-white shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Download size={18} strokeWidth={1.8} />
@@ -92,7 +267,7 @@ export default function AppDownload() {
             </button>
 
             <p className="max-w-[290px] text-xs leading-relaxed text-gray-500">
-              Instale no celular pelo menu do navegador e acesse direto pela tela inicial.
+              Escolha seu dispositivo e navegador para ver o passo a passo de instalação.
             </p>
           </div>
         </div>
@@ -183,25 +358,45 @@ export default function AppDownload() {
 
         </div>
       </div>
-      {mostrarAjudaInstalacao && (
+      {mostrarAjudaInstalacao && typeof document !== "undefined" && createPortal(
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="install-help-title"
-          className="fixed inset-0 z-[100] flex items-end justify-center bg-black/45 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+          className="fixed inset-0 z-[100] flex items-end justify-center overscroll-contain bg-transparent p-0 backdrop-blur-[2px]"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) setMostrarAjudaInstalacao(false);
           }}
         >
-          <section className="w-full max-w-lg rounded-t-[28px] bg-white px-6 pb-[max(28px,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-3xl sm:p-7">
-            <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-gray-300 sm:hidden" />
+          <section
+            style={{
+              transform: `translateY(${arrastoPainel}px)`,
+              transition: arrastoPainel ? "none" : "transform 220ms ease-out",
+            }}
+            className="bottom-sheet-panel max-h-[72dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-[28px] bg-white px-6 pb-[max(28px,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:max-h-[78dvh] sm:p-7"
+          >
+            <div
+              role="button"
+              tabIndex={0}
+              aria-label="Arraste para baixo para abaixar ou fechar"
+              onPointerDown={iniciarArrastoPainel}
+              onPointerMove={moverPainel}
+              onPointerUp={finalizarArrastoPainel}
+              onPointerCancel={cancelarArrastoPainel}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") setMostrarAjudaInstalacao(false);
+              }}
+              className="mx-auto mb-3 flex h-7 w-full cursor-grab touch-none items-start justify-center active:cursor-grabbing"
+            >
+              <span className="h-1.5 w-12 rounded-full bg-gray-300" />
+            </div>
             <header className="mb-5 flex items-start justify-between gap-4">
               <div>
                 <span className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-gray-100 text-gray-800">
                   <Smartphone size={20} />
                 </span>
                 <h2 id="install-help-title" className="text-xl font-bold text-gray-950">Instalar aplicativo</h2>
-                <p className="mt-1 text-sm text-gray-500">Adicione o Sincronismo à tela inicial do celular.</p>
+                <p className="mt-1 text-sm text-gray-500">Escolha seu dispositivo e navegador para ver as instruções.</p>
               </div>
               <button
                 type="button"
@@ -213,19 +408,64 @@ export default function AppDownload() {
               </button>
             </header>
 
-            {isIOS ? (
-              <ol className="space-y-3 text-sm text-gray-700">
-                <li className="flex gap-3"><span className="font-bold text-gray-400">1.</span><span className="flex items-center gap-2">Toque em Compartilhar <Share2 size={16} className="text-gray-500" /> no navegador.</span></li>
-                <li className="flex gap-3"><span className="font-bold text-gray-400">2.</span><span>Escolha <strong>Adicionar à Tela de Início</strong>.</span></li>
-                <li className="flex gap-3"><span className="font-bold text-gray-400">3.</span><span>Toque em <strong>Adicionar</strong> para concluir.</span></li>
-              </ol>
-            ) : (
-              <ol className="space-y-3 text-sm text-gray-700">
-                <li className="flex gap-3"><span className="font-bold text-gray-400">1.</span><span className="flex items-center gap-2">Abra o menu do navegador <MoreVertical size={17} className="text-gray-500" />.</span></li>
-                <li className="flex gap-3"><span className="font-bold text-gray-400">2.</span><span>Toque em <strong>Instalar app</strong> ou <strong>Adicionar à tela inicial</strong>.</span></li>
-                <li className="flex gap-3"><span className="font-bold text-gray-400">3.</span><span>Confirme a instalação.</span></li>
-              </ol>
+            <div className="mb-4 grid grid-cols-3 gap-2" role="group" aria-label="Escolha o dispositivo">
+              {DISPOSITIVOS.map(({ value, label, Icon }) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={dispositivo === value}
+                  onClick={() => setAmbiente({
+                    dispositivo: value,
+                    navegador: value === "iphone" ? "safari" : "chrome",
+                  })}
+                  className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2 text-xs font-semibold transition ${
+                    dispositivo === value
+                      ? "border-gray-900 bg-gray-900 text-white"
+                      : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                  }`}
+                >
+                  <Icon size={20} aria-hidden="true" />
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <label htmlFor="install-browser" className="mb-1.5 block text-xs font-semibold text-gray-600">Navegador</label>
+            <select
+              id="install-browser"
+              value={navegador}
+              onChange={(event) => setAmbiente((atual) => ({ ...atual, navegador: event.target.value }))}
+              className="mb-5 h-11 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm font-medium text-gray-800 outline-none focus:border-gray-400 focus:ring-2 focus:ring-gray-100"
+            >
+              {opcoesNavegador.map((opcao) => <option key={opcao.value} value={opcao.value}>{opcao.label}</option>)}
+            </select>
+
+            <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">
+              <p className="font-bold">O Sincronismo não é um atalho: instale como aplicativo.</p>
+              <p className="mt-1">Depois de instalado, tem as mesmas funções do app distribuído por uma loja oficial, incluindo notificações quando disponíveis no dispositivo e autorizadas por você.</p>
+              <p className="mt-1">Como ainda não temos licença de publicação na Google Play Store nem na App Store da Apple, a instalação é feita diretamente pelo navegador.</p>
+            </div>
+
+            {installPrompt
+              && ambiente.dispositivo === ambienteAtual.dispositivo
+              && ambiente.navegador === ambienteAtual.navegador && (
+              <button
+                type="button"
+                onClick={handleNativeInstall}
+                className="mb-5 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#111] px-4 text-sm font-semibold text-white transition hover:bg-gray-800"
+              >
+                <Download size={17} /> Instalar como aplicativo
+              </button>
             )}
+
+            <ol className="space-y-3 text-sm text-gray-700">
+              {instrucoesInstalacao.map((instrucao, index) => (
+                <li key={`${guiaInstalacao}-${index}`} className="flex gap-3">
+                  <span className="font-bold text-gray-400">{index + 1}.</span>
+                  <span>{instrucao}</span>
+                </li>
+              ))}
+            </ol>
 
             <p className="mt-5 rounded-xl bg-gray-50 px-4 py-3 text-xs leading-relaxed text-gray-500">
               Se você já instalou e removeu o aplicativo, pode instalá-lo novamente seguindo estes passos.
@@ -238,7 +478,8 @@ export default function AppDownload() {
               Entendi
             </button>
           </section>
-        </div>
+        </div>,
+        document.body
       )}
     </section>
   );

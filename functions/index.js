@@ -222,23 +222,17 @@ async function obterPerfilGestor(uid) {
   return snapshot.data();
 }
 
-function unidadesDoPerfil(perfil) {
-  const unidade = Array.isArray(perfil?.unidade) ? perfil.unidade : String(perfil?.unidade || "").split(",");
-  const unidadesTurmas = perfil?.turmas && typeof perfil.turmas === "object" && !Array.isArray(perfil.turmas)
-    ? Object.keys(perfil.turmas)
-    : String(perfil?.turmas || "").split(/[|\n]+/).map((bloco) => {
-      const separador = bloco.indexOf(":");
-      return separador > 0 ? bloco.slice(0, separador) : "";
-    }).filter(Boolean);
-  return [...new Set([...unidade, ...unidadesTurmas].map((item) => normalizar(item)).filter(Boolean))];
-}
-
 function cargosDoPerfil(perfil) {
   return [...new Set([...(Array.isArray(perfil?.cargos) ? perfil.cargos : []), perfil?.cargo].filter(Boolean).map(normalizar))];
 }
 
 function unidadesComandadas(perfil) {
   const unidades = Array.isArray(perfil?.unidadesComando) ? perfil.unidadesComando : String(perfil?.unidadesComando || "").split(",");
+  return [...new Set(unidades.map(normalizar).filter(Boolean))];
+}
+
+function unidadesDirect(perfil) {
+  const unidades = Array.isArray(perfil?.unidade) ? perfil.unidade : String(perfil?.unidade || "").split(",");
   return [...new Set(unidades.map(normalizar).filter(Boolean))];
 }
 
@@ -355,26 +349,35 @@ export const listarContatosDirect = onCall({ region: "us-central1", cors: true }
   const meuPerfil = meuSnap.data();
   const meusCargos = cargosDoPerfil(meuPerfil);
   if (!meusCargos.includes(ativo)) throw new HttpsError("permission-denied", "O perfil ativo nÃƒÂ£o pertence ÃƒÂ  sua conta.");
-  const minhasUnidades = new Set(ativo === "regional" ? unidadesComandadas(meuPerfil) : unidadesDoPerfil(meuPerfil));
+  const minhasUnidades = new Set(ativo === "regional" ? unidadesComandadas(meuPerfil) : unidadesDirect(meuPerfil));
   const snap = await db.collection("users").get();
   const contatos = [];
   for (const item of snap.docs) {
     if (item.id === request.auth.uid) continue;
     const perfil = item.data();
     const cargos = cargosDoPerfil(perfil);
-    const unidadesAlvo = new Set(cargos.includes("regional") ? unidadesComandadas(perfil) : unidadesDoPerfil(perfil));
+    const unidadesAlvo = new Set(
+      ["diretor", "direcao", "coordenador"].includes(ativo) && cargos.includes("regional")
+        ? unidadesComandadas(perfil)
+        : unidadesDirect(perfil)
+    );
     const escopoCompartilhado = [...minhasUnidades].some((unidade) => unidadesAlvo.has(unidade));
     let permitido = false;
     if (["admin", "administrador", "nucleo"].includes(ativo)) permitido = true;
     else if (ativo === "professor") {
-      permitido = !cargos.some((cargo) => ["admin", "administrador", "professor"].includes(cargo))
-        && (cargos.includes("nucleo") || ((cargos.includes("regional") || cargos.some((cargo) => ["diretor", "direcao", "coordenador"].includes(cargo))) && escopoCompartilhado));
-    } else if (ativo === "regional") {
-      permitido = !cargos.some((cargo) => ["admin", "administrador", "regional"].includes(cargo))
-        && (cargos.includes("nucleo") || (cargos.some((cargo) => ["diretor", "direcao", "coordenador", "professor"].includes(cargo)) && escopoCompartilhado));
-    } else if (["diretor", "direcao", "coordenador"].includes(ativo)) {
       permitido = !cargos.some((cargo) => ["admin", "administrador"].includes(cargo))
-        && (cargos.includes("nucleo") || (cargos.includes("regional") ? escopoCompartilhado : (cargos.some((cargo) => ["diretor", "direcao", "coordenador", "professor"].includes(cargo)) && escopoCompartilhado)));
+        && cargos.some((cargo) => ["diretor", "direcao", "coordenador"].includes(cargo))
+        && escopoCompartilhado;
+    } else if (ativo === "regional") {
+      permitido = cargos.includes("nucleo")
+        || (!cargos.some((cargo) => ["admin", "administrador"].includes(cargo))
+          && cargos.some((cargo) => ["diretor", "direcao", "coordenador"].includes(cargo))
+          && escopoCompartilhado);
+    } else if (["diretor", "direcao", "coordenador"].includes(ativo)) {
+      permitido = cargos.includes("nucleo")
+        || (!cargos.some((cargo) => ["admin", "administrador"].includes(cargo))
+          && cargos.includes("regional")
+          && escopoCompartilhado);
     }
     if (!permitido) continue;
     contatos.push({
