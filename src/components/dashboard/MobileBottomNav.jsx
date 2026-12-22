@@ -14,6 +14,7 @@ export default function MobileBottomNav({
   onNotifications,
   notificationCount = 0,
   onDirects,
+  directUnreadCount = 0,
   directsActive = false,
   activeView,
   onAssistant,
@@ -63,6 +64,7 @@ export default function MobileBottomNav({
           {onDirects && (
             <button type="button" onClick={onDirects} aria-label="Directs" title="Directs" className={`relative flex h-10 w-10 items-center justify-center rounded-full transition ${directsActive ? "bg-gray-100 text-black" : "text-gray-500 hover:bg-gray-50"}`}>
               <MessagesSquare size={20} />
+              <CountBadge count={directUnreadCount} compact className="absolute -right-0.5 -top-0.5 ring-2 ring-white" />
             </button>
           )}
           {onNotifications && (

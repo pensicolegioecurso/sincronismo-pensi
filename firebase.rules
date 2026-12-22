@@ -792,6 +792,18 @@ service cloud.firestore {
           && resource.data.get('participants', []).hasAny([request.auth.uid]);
       }
 
+      function marcandoMinhaContagemComoLida() {
+        return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['unreadCounts'])
+          || (
+            request.resource.data.get('unreadCounts', {}) is map
+            && request.resource.data.unreadCounts
+              .diff(resource.data.get('unreadCounts', {}))
+              .affectedKeys()
+              .hasOnly([request.auth.uid])
+            && request.resource.data.unreadCounts.get(request.auth.uid, 0) == 0
+          );
+      }
+
       allow read: if membroDaConversa();
 
       allow create: if isPensiUser()
@@ -811,7 +823,8 @@ service cloud.firestore {
       allow update: if membroDaConversa()
         && request.resource.data.participants == resource.data.participants
         && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['names', 'updatedAt', 'hiddenFor', 'lastMessage'])
+          .hasOnly(['names', 'updatedAt', 'hiddenFor', 'lastMessage', 'unreadCounts'])
+        && marcandoMinhaContagemComoLida()
         && request.resource.data.get('hiddenFor', []) is list
         && request.resource.data.get('hiddenFor', []).hasOnly(resource.data.participants);
 

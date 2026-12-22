@@ -29,6 +29,7 @@ export default function DashboardSidebar({
   requestCount = 0,
   onNotifications,
   notificationCount = 0,
+  directUnreadCount = 0,
   activeView,
   profileOpen,
   onAssistant,
@@ -274,7 +275,7 @@ export default function DashboardSidebar({
             {onRequests && <SidebarItem icon={UserRound} label="Solicitações" active={activeView === "solicitacoes"} onClick={onRequests} badge={requestCount} collapsed={isCollapsed} />}
             {onNotifications && <SidebarItem icon={Bell} label="Notificações" active={activeView === "notificacoes"} onClick={onNotifications} badge={notificationCount} collapsed={isCollapsed} />}
             {onAssistant && <SidebarItem icon={Bot} label="Conversar com o agente" onClick={onAssistant} collapsed={isCollapsed} />}
-            {onDirects && <SidebarItem icon={MessageSquare} label="Directs" onClick={onDirects} collapsed={isCollapsed} />}
+            {onDirects && <SidebarItem icon={MessageSquare} label="Directs" onClick={onDirects} badge={directUnreadCount} collapsed={isCollapsed} />}
             {onReports && <SidebarItem icon={FileText} label="Relatórios" active={activeView === "relatorios"} onClick={onReports} collapsed={isCollapsed} />}
           </div>
         </div>
@@ -338,11 +339,13 @@ function SidebarItem({ icon: Icon, label, active, onClick, onExpand, expanded, h
           : "text-gray-600 font-medium hover:bg-gray-200/50 hover:text-gray-800"
     }`}>
       <button type="button" onClick={onClick} title={collapsed ? label : undefined} className={`flex min-w-0 flex-1 items-center ${
-        collapsed ? "justify-center p-2.5" : "gap-3 px-3 py-2 text-left"
+        collapsed ? "relative justify-center p-2.5" : "gap-3 px-3 py-2 text-left"
       }`}>
         <Icon size={18} className={`shrink-0 ${active ? "text-gray-700" : danger ? "text-rose-500 group-hover:text-rose-700" : "text-gray-500 group-hover:text-gray-700"}`} strokeWidth={2} />
         {!collapsed && <span className="min-w-0 flex-1 truncate text-[14px]">{label}</span>}
-        {!collapsed && <CountBadge count={badge} />}
+        {collapsed
+          ? <CountBadge count={badge} compact className="absolute -right-1 -top-1" />
+          : <CountBadge count={badge} />}
       </button>
       {hasArrow && !collapsed && (
         <button type="button" onClick={onExpand || onClick} aria-label={`${expanded ? "Recolher" : "Expandir"} ${label}`} aria-expanded={expanded} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-gray-400 transition hover:bg-gray-300/50 hover:text-gray-700">

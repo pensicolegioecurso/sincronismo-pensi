@@ -152,6 +152,68 @@ export const enviarNotificacaoPush = onDocumentCreated(
   }
 );
 
+export const notificarMensagemDireta = onDocumentCreated(
+  "direct_chats/{chatId}/messages/{messageId}",
+  async (event) => {
+    const message = event.data?.data();
+    const senderUid = String(message?.senderUid || "");
+    const text = String(message?.text || "").trim();
+    if (!senderUid || !text) return;
+
+    const chatRef = db.collection("direct_chats").doc(event.params.chatId);
+    const chatSnapshot = await chatRef.get();
+    if (!chatSnapshot.exists) return;
+
+    const chat = chatSnapshot.data();
+    const participants = Array.isArray(chat.participants) ? chat.participants : [];
+    if (chat.isReminderGroup || participants.length !== 2 || !participants.includes(senderUid)) return;
+
+    const recipientUid = participants.find((uid) => uid !== senderUid);
+    if (!recipientUid) return;
+
+    const senderName = String(message.senderName || chat.names?.[senderUid] || "Alguém").slice(0, 100);
+    const notificationRef = db
+      .collection("users")
+      .doc(recipientUid)
+      .collection("notifications")
+      .doc(`direct_${event.params.chatId}_${event.params.messageId}`);
+
+    await db.runTransaction(async (transaction) => {
+      const [currentChat, existingNotification] = await Promise.all([
+        transaction.get(chatRef),
+        transaction.get(notificationRef),
+      ]);
+      if (!currentChat.exists || existingNotification.exists) return;
+
+      const currentParticipants = currentChat.data().participants;
+      if (
+        !Array.isArray(currentParticipants)
+        || currentParticipants.length !== 2
+        || !currentParticipants.includes(senderUid)
+        || !currentParticipants.includes(recipientUid)
+      ) {
+        return;
+      }
+
+      transaction.update(chatRef, {
+        [`unreadCounts.${recipientUid}`]: FieldValue.increment(1),
+      });
+      transaction.create(notificationRef, {
+        type: "direct_message",
+        title: "Nova mensagem",
+        message: `Você tem uma nova mensagem de ${senderName}.`,
+        actorUid: senderUid,
+        actorName: senderName,
+        checkId: null,
+        sourceId: event.params.chatId,
+        sourceItemId: event.params.messageId,
+        createdAt: FieldValue.serverTimestamp(),
+        readAt: null,
+      });
+    });
+  }
+);
+
 function sha256(valor) {
   return createHash("sha256").update(String(valor || "")).digest("hex");
 }

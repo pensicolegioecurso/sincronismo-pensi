@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { addDoc, arrayRemove, arrayUnion, collection, doc, documentId, getDoc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, startAfter, updateDoc, where } from "firebase/firestore";
+import { addDoc, arrayRemove, arrayUnion, collection, doc, documentId, getDoc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, startAfter, updateDoc, where, writeBatch } from "firebase/firestore";
 import { ArrowLeft, MessageCircle, Send, X, Plus, Search } from "lucide-react";
 import { db } from "../../services/firebase";
 import { getCachedData, saveCachedData } from "../../services/cache/cacheService";
@@ -111,6 +111,7 @@ export default function DirectMessagesModal({ user, perfilAtivo, initialContact,
   const { calendarios } = useCalendario();
   const mensagensRef = useRef([]);
   const cacheMensagensMetaRef = useRef({});
+  const marcandoLidasRef = useRef(new Set());
   const scrollMensagensRef = useRef(null);
   const carregandoAntigasRef = useRef(false);
   const contatosRef = useRef([]);
@@ -513,6 +514,55 @@ export default function DirectMessagesModal({ user, perfilAtivo, initialContact,
   }).filter((conversa) => !(conversa.hiddenFor || []).includes(user?.uid) && (conversa.isReminder || conversa.isReminderGroup || contatos.some((contato) => contato.id === conversa.otherUid))), [conversas, user?.uid, contatos]);
   const conversasFiltradas = useMemo(() => listaConversas.filter((conversa) => normalizar(`${conversa.otherName} ${conversa.lastMessage || ""}`).includes(normalizar(buscaConversas))), [listaConversas, buscaConversas]);
 
+  useEffect(() => {
+    if (!initialContact?.chatId || conversaAtiva?.id === initialContact.chatId) return;
+    const conversa = listaConversas.find((item) => item.id === initialContact.chatId);
+    if (conversa) setConversaAtiva(conversa);
+  }, [initialContact?.chatId, conversaAtiva?.id, listaConversas]);
+
+  const mensagensNaoLidasAtivas = Number(
+    conversas.find((item) => item.id === conversaAtiva?.id)?.unreadCounts?.[user?.uid] || 0
+  );
+
+  useEffect(() => {
+    if (!user?.uid || !conversaAtiva?.id || mensagensNaoLidasAtivas <= 0) return;
+    const chatId = conversaAtiva.id;
+    if (marcandoLidasRef.current.has(chatId)) return;
+    marcandoLidasRef.current.add(chatId);
+
+    (async () => {
+      let quantidadeNaoLida = mensagensNaoLidasAtivas;
+      while (quantidadeNaoLida > 0) {
+        await updateDoc(doc(db, "direct_chats", chatId), {
+          [`unreadCounts.${user.uid}`]: 0,
+        });
+
+        const notificacoes = await getDocs(query(
+          collection(db, "users", user.uid, "notifications"),
+          where("sourceId", "==", chatId)
+        ));
+        const naoLidas = notificacoes.docs.filter((item) =>
+          item.data().type === "direct_message" && !item.data().readAt
+        );
+        for (let inicio = 0; inicio < naoLidas.length; inicio += 450) {
+          const batch = writeBatch(db);
+          naoLidas.slice(inicio, inicio + 450).forEach((item) => {
+            batch.update(item.ref, { readAt: serverTimestamp() });
+          });
+          await batch.commit();
+        }
+
+        const chatAtual = await getDoc(doc(db, "direct_chats", chatId));
+        quantidadeNaoLida = Number(chatAtual.data()?.unreadCounts?.[user.uid] || 0);
+      }
+    })().catch((error) => {
+      console.error("Erro ao marcar mensagens diretas como lidas:", error);
+      setErro("Não foi possível marcar as mensagens como lidas.");
+    }).finally(() => {
+      marcandoLidasRef.current.delete(chatId);
+    });
+  }, [conversaAtiva?.id, mensagensNaoLidasAtivas, user?.uid]);
+
   async function removerConversa(conversa, event) {
     event?.stopPropagation();
     if (!user?.uid || !conversa?.id) return;
@@ -538,22 +588,46 @@ export default function DirectMessagesModal({ user, perfilAtivo, initialContact,
     const mensagem = texto.trim();
     if (!mensagem || mensagem.length > 2000 || !conversaAtiva || !user?.uid || (!conversaAtiva.isReminderGroup && !contatos.some((contato) => contato.id === conversaAtiva.otherUid))) return;
     setTexto("");
+    let mensagemEnviada = false;
     try {
-      await addDoc(collection(db, "direct_chats", conversaAtiva.id, "messages"), {
+      const mensagemRef = await addDoc(collection(db, "direct_chats", conversaAtiva.id, "messages"), {
         senderUid: user.uid,
         senderName: user.nome || user.email || "Usuário",
         text: mensagem,
         createdAt: serverTimestamp(),
       });
-      await updateDoc(doc(db, "direct_chats", conversaAtiva.id), {
-        lastMessage: mensagem,
-        updatedAt: serverTimestamp(),
+      mensagemEnviada = true;
+      const mensagemLocal = {
+        id: mensagemRef.id,
+        senderUid: user.uid,
+        senderName: user.nome || user.email || "Usuário",
+        text: mensagem,
+        createdAt: new Date(),
+      };
+      const listaAtualizada = [...mensagensRef.current.filter((item) => item.id !== mensagemRef.id), mensagemLocal];
+      mensagensRef.current = listaAtualizada;
+      setMensagens(listaAtualizada);
+      requestAnimationFrame(() => {
+        if (scrollMensagensRef.current) scrollMensagensRef.current.scrollTop = scrollMensagensRef.current.scrollHeight;
       });
+
+      try {
+        await updateDoc(doc(db, "direct_chats", conversaAtiva.id), {
+          lastMessage: mensagem,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        console.error("Mensagem enviada, mas não foi possível atualizar a conversa:", error);
+        setErro("Mensagem enviada, mas não foi possível atualizar a conversa.");
+        return;
+      }
       setErro("");
     } catch (error) {
       console.error("Erro ao enviar mensagem direta:", error);
-      setTexto(mensagem);
-      setErro("Não foi possível enviar a mensagem.");
+      if (!mensagemEnviada) {
+        setTexto(mensagem);
+        setErro("Não foi possível enviar a mensagem.");
+      }
     }
   }
 
@@ -578,8 +652,15 @@ export default function DirectMessagesModal({ user, perfilAtivo, initialContact,
               <div key={conversa.id} className={`group flex items-center gap-1 rounded-xl px-2 transition ${conversaAtiva?.id === conversa.id ? "bg-white shadow-sm" : "hover:bg-white/70"}`}>
                 <button type="button" onClick={() => setConversaAtiva(conversa)} className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left">
                   <Avatar pessoa={contatosPorId.get(conversa.otherUid)} nome={conversa.otherName}/>
-                  <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-gray-900">{conversa.otherName}</span><span className="mt-1 block truncate text-xs text-gray-500">{conversa.lastMessage || "Comece a conversa"}</span></span>
-                  <span className="self-start pt-1 text-[10px] text-gray-400">{horaDaMensagem(conversa.updatedAt)}</span>
+                  <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-gray-900">{conversa.otherName}</span><span className={`mt-1 block truncate text-xs ${Number(conversa.unreadCounts?.[user?.uid] || 0) > 0 ? "font-semibold text-gray-900" : "text-gray-500"}`}>{conversa.lastMessage || "Comece a conversa"}</span></span>
+                  <span className="flex shrink-0 flex-col items-end gap-1 self-start pt-1">
+                    <span className="text-[10px] text-gray-400">{horaDaMensagem(conversa.updatedAt)}</span>
+                    {Number(conversa.unreadCounts?.[user?.uid] || 0) > 0 && (
+                      <span aria-label={`${conversa.unreadCounts[user.uid]} mensagens não lidas`} className="min-w-5 rounded-full bg-pensi-yellow px-1.5 py-0.5 text-center text-[10px] font-bold leading-4 text-gray-900">
+                        {conversa.unreadCounts[user.uid] > 99 ? "99+" : conversa.unreadCounts[user.uid]}
+                      </span>
+                    )}
+                  </span>
                 </button>
                 <button type="button" onClick={(event) => removerConversa(conversa, event)} title="Ocultar conversa" aria-label={`Ocultar conversa com ${conversa.otherName}`} className="rounded-full p-2 text-gray-400 hover:bg-gray-200/70 hover:text-gray-700"><X size={16}/></button>
               </div>
@@ -615,7 +696,21 @@ export default function DirectMessagesModal({ user, perfilAtivo, initialContact,
               </div>
               {erro && <p role="alert" className="px-4 pt-2 text-xs font-semibold text-rose-600">{erro}</p>}
               <form onSubmit={enviar} className="flex items-end gap-2 border-t border-gray-100 bg-white p-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
-                <textarea value={texto} onChange={(event) => setTexto(event.target.value)} maxLength={2000} rows={1} placeholder="Escreva uma mensagem..." aria-label="Escreva uma mensagem" className="max-h-32 min-h-11 min-w-0 flex-1 resize-y rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm outline-none transition placeholder:text-gray-400 focus:border-gray-400" />
+                <textarea
+                  value={texto}
+                  onChange={(event) => setTexto(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      event.currentTarget.form?.requestSubmit();
+                    }
+                  }}
+                  maxLength={2000}
+                  rows={1}
+                  placeholder="Escreva uma mensagem..."
+                  aria-label="Escreva uma mensagem"
+                  className="max-h-32 min-h-11 min-w-0 flex-1 resize-y rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm outline-none transition placeholder:text-gray-400 focus:border-gray-400"
+                />
                 <button type="submit" disabled={!texto.trim()} aria-label="Enviar mensagem" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-pensi-yellow text-black transition hover:brightness-95 disabled:opacity-50"><Send size={17} /></button>
               </form>
             </>

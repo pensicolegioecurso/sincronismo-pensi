@@ -43,8 +43,8 @@ Cloud Functions are not included in the Spark deployment configuration because p
 
 Comment creation is authorized directly by Firestore rules. Sending bulk reminders and deleting a conversation for all participants require server-side Functions and are unavailable on Spark; users can still hide a conversation for themselves.
 
-## Notificações push do PWA
+## Notificações push
 
-Para habilitar notificações no celular, configure a chave pública Web Push (VAPID) do Firebase como `VITE_FIREBASE_VAPID_KEY` no ambiente de build. O usuário ativa a permissão na tela **Notificações**; cada dispositivo autorizado recebe os avisos novos enquanto o app estiver fechado. Push via Cloud Functions requer o plano Blaze.
+Para habilitar notificações no celular ou em outro navegador compatível, configure a chave pública Web Push (VAPID) do Firebase como `VITE_FIREBASE_VAPID_KEY` no ambiente de build. O usuário ativa a permissão na tela **Notificações**; cada dispositivo autorizado recebe os avisos novos enquanto o app estiver fechado, incluindo mensagens diretas. Push via Cloud Functions requer o plano Blaze.
 
-Publique as regras e a função de envio com `firebase deploy --only firestore:rules,functions:enviarNotificacaoPush`. A instalação do PWA e a splash screen continuam usando o ícone configurado no manifesto, conforme o comportamento do sistema operacional; após iniciar a página, o app mostra o loading sem logo.
+Publique as regras e as funções de envio com `firebase deploy --only firestore:rules,functions:enviarNotificacaoPush,functions:notificarMensagemDireta`. A instalação do PWA e a splash screen continuam usando o ícone configurado no manifesto, conforme o comportamento do sistema operacional; após iniciar a página, o app mostra o loading sem logo.

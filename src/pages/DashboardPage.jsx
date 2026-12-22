@@ -21,7 +21,7 @@ import NotificationsBell from "../components/dashboard/NotificationsBell";
 import DashboardReportsView from "../components/dashboard/DashboardReportsView";
 import ChatPage from "../features/chat/ChatPage";
 import { Eye, FileSpreadsheet, FileText, Download, CalendarDays, Users, Building2, ClipboardCheck } from "lucide-react";
-import { arrayUnion, doc, updateDoc } from "firebase/firestore";
+import { arrayUnion, collection, doc, onSnapshot, query, updateDoc, where } from "firebase/firestore";
 import { db } from "../services/firebase";
 import { extrairUnidades } from "../utils/unidades";
 
@@ -73,6 +73,8 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
   const [maisInicial, setMaisInicial] = useState(null);
   const [solicitacoesPendentes, setSolicitacoesPendentes] = useState(0);
   const [notificacoesNaoLidas, setNotificacoesNaoLidas] = useState(0);
+  const [contagemDirects, setContagemDirects] = useState({ uid: null, count: 0 });
+  const directsNaoLidas = contagemDirects.uid === user?.uid ? contagemDirects.count : 0;
   const [notificacaoParaFeed, setNotificacaoParaFeed] = useState(null);
   const [abrirHistoricoSolicitacoes, setAbrirHistoricoSolicitacoes] = useState(false);
 
@@ -98,6 +100,23 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
   const atualizarContagemNotificacoes = useCallback((quantidade) => {
     setNotificacoesNaoLidas(quantidade);
   }, []);
+  useEffect(() => {
+    if (!user?.uid) return undefined;
+
+    return onSnapshot(
+      query(collection(db, "direct_chats"), where("participants", "array-contains", user.uid)),
+      (snapshot) => {
+        const total = snapshot.docs.reduce(
+          (quantidade, conversa) => quantidade + Number(conversa.data().unreadCounts?.[user.uid] || 0),
+          0
+        );
+        setContagemDirects({ uid: user.uid, count: total });
+      },
+      (error) => {
+        console.error("Erro ao atualizar o total de directs não lidos:", error);
+      }
+    );
+  }, [user?.uid]);
   const limparNotificacaoParaFeed = useCallback(() => {
     setNotificacaoParaFeed(null);
   }, []);
@@ -237,6 +256,8 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
     if (notificacao.type?.startsWith("affiliation_")) {
       setAbrirHistoricoSolicitacoes(true);
       setViewAtiva("perfil");
+    } else if (notificacao.type === "direct_message" && notificacao.sourceId) {
+      abrirDirects({ chatId: notificacao.sourceId });
     } else if (notificacao.checkId) {
       setNotificacaoParaFeed(notificacao);
       selecionarAba("feed");
@@ -272,6 +293,7 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
         requestCount={solicitacoesPendentes}
         onNotifications={() => setViewAtiva("notificacoes")}
         notificationCount={notificacoesNaoLidas}
+        directUnreadCount={directsNaoLidas}
         activeView={viewAtiva}
         profileOpen={viewAtiva === "perfil"}
         onAssistant={() => setViewAtiva("agente")}
@@ -452,6 +474,7 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
         onNotifications={() => setViewAtiva("notificacoes")}
         notificationCount={notificacoesNaoLidas}
         onDirects={() => abrirDirects()}
+        directUnreadCount={directsNaoLidas}
         directsActive={directOpen}
         activeView={viewAtiva}
         onAssistant={() => setViewAtiva("agente")}
