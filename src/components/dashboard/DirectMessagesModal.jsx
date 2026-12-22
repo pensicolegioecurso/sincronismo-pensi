@@ -679,14 +679,19 @@ export default function DirectMessagesModal({ user, perfilAtivo, initialContact,
               Authorization: `Bearer ${idToken}`,
               "Content-Type": "application/json",
             },
-            body: JSON.stringify({ chatId: conversaAtiva.id, messageId: mensagemId }),
+            body: JSON.stringify({
+              chatId: conversaAtiva.id,
+              messageId: mensagemId,
+              recipientUid: conversaAtiva.otherUid,
+            }),
           });
+          const responseData = await response.json().catch(() => null);
           if (!response.ok) {
-            throw new Error(`Falha HTTP ${response.status}.`);
+            throw new Error(responseData?.message || `Falha HTTP ${response.status}.`);
           }
         } catch (error) {
           console.error("Mensagem enviada, mas não foi possível enviar o push:", error);
-          setErro("Mensagem enviada, mas não foi possível avisar os dispositivos com o PWA.");
+          setErro(`Mensagem enviada, mas o push falhou: ${error.message || "erro inesperado."}`);
           return;
         }
       }

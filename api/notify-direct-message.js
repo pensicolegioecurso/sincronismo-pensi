@@ -57,42 +57,29 @@ export default async function handler(req, res) {
 
     const chatId = req.body?.chatId;
     const messageId = req.body?.messageId;
-    if (!idFirestoreValido(chatId) || !idFirestoreValido(messageId)) {
+    const recipientUid = req.body?.recipientUid;
+    if (
+      !idFirestoreValido(chatId)
+      || !idFirestoreValido(messageId)
+      || !idFirestoreValido(recipientUid)
+      || recipientUid === autenticado.uid
+    ) {
       return enviar(res, 400, { success: false, message: "Mensagem ou conversa inválida." });
     }
 
-    const [chatSnapshot, messageSnapshot] = await Promise.all([
-      firestoreGetDocument(config, "direct_chats", chatId),
-      firestoreGetDocument(config, `direct_chats/${chatId}/messages`, messageId),
-    ]);
-    if (!chatSnapshot.exists || !messageSnapshot.exists) {
-      return enviar(res, 404, { success: false, message: "Mensagem não encontrada." });
-    }
-
-    const participants = chatSnapshot.data.participants;
-    const message = messageSnapshot.data;
-    if (
-      chatSnapshot.data.isReminderGroup
-      || !Array.isArray(participants)
-      || participants.length !== 2
-      || !participants.includes(autenticado.uid)
-      || message.senderUid !== autenticado.uid
-    ) {
-      return enviar(res, 403, { success: false, message: "Sem permissão para enviar esta notificação." });
-    }
-
-    const recipientUid = participants.find((uid) => uid !== autenticado.uid);
     const notificationsPath = `users/${recipientUid}/notifications`;
     const notificationSnapshot = await firestoreGetDocument(config, notificationsPath, messageId);
     const notification = notificationSnapshot.data;
+    if (!notificationSnapshot.exists) {
+      return enviar(res, 404, { success: false, message: "Notificação da mensagem não encontrada." });
+    }
     if (
-      !notificationSnapshot.exists
-      || notification.type !== "direct_message"
+      notification.type !== "direct_message"
       || notification.actorUid !== autenticado.uid
       || notification.sourceId !== chatId
       || notification.sourceItemId !== messageId
     ) {
-      return enviar(res, 409, { success: false, message: "Notificação da mensagem não encontrada." });
+      return enviar(res, 403, { success: false, message: "Sem permissão para enviar esta notificação." });
     }
 
     const devices = await firestoreListSubcollection(config, `users/${recipientUid}`, "notificationDevices");
@@ -122,7 +109,7 @@ export default async function handler(req, res) {
       const accessToken = await getFirebaseAdminAccessToken(config);
       const url = `https://fcm.googleapis.com/v1/projects/${config.projectId}/messages:send`;
       const title = "Nova mensagem";
-      const body = `Você recebeu uma nova mensagem de ${String(message.senderName || "Alguém").slice(0, 100)}.`;
+      const body = `Você recebeu uma nova mensagem de ${String(notification.actorName || "Alguém").slice(0, 100)}.`;
       const results = await Promise.all(tokens.map(async (token) => {
         try {
           const response = await fetch(url, {

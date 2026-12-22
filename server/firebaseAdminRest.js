@@ -194,7 +194,8 @@ export function decodeFirestoreFields(fields) {
 }
 
 export function firestoreDocPath(projectId, collection, docId) {
-  return `projects/${projectId}/databases/(default)/documents/${collection}/${encodeURIComponent(docId)}`;
+  const encodedCollection = collection.split("/").map(encodeURIComponent).join("/");
+  return `projects/${projectId}/databases/(default)/documents/${encodedCollection}/${encodeURIComponent(docId)}`;
 }
 
 export async function firestoreGetDocument(config, collection, docId, transactionId) {
