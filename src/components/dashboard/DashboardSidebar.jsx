@@ -114,10 +114,10 @@ export default function DashboardSidebar({
     }] : []),
     ...(onAssistant ? [{
       id: "agente",
-      label: "Conversar com o agente",
+      label: "Conversar com o bot",
       grupo: "Navegação",
       Icon: Bot,
-      textoBusca: "conversar agente assistente",
+      textoBusca: "conversar bot assistente",
       selecionar: onAssistant,
     }] : []),
     ...(onDirects ? [{
@@ -294,7 +294,7 @@ export default function DashboardSidebar({
             )}
             {onRequests && <SidebarItem icon={UserRound} label="Solicitações" active={activeView === "solicitacoes"} onClick={onRequests} badge={requestCount} collapsed={isCollapsed} />}
             {onNotifications && <SidebarItem icon={Bell} label="Notificações" active={activeView === "notificacoes"} onClick={onNotifications} badge={notificationCount} collapsed={isCollapsed} />}
-            {onAssistant && <SidebarItem icon={Bot} label="Conversar com o agente" onClick={onAssistant} collapsed={isCollapsed} />}
+            {onAssistant && <SidebarItem icon={Bot} label="Conversar com o bot" onClick={onAssistant} collapsed={isCollapsed} />}
             {onDirects && <SidebarItem icon={MessageSquare} label="Directs" onClick={onDirects} badge={directUnreadCount} collapsed={isCollapsed} />}
             {onReports && <SidebarItem icon={FileText} label="Relatórios" active={activeView === "relatorios"} onClick={onReports} collapsed={isCollapsed} />}
           </div>
@@ -354,7 +354,7 @@ export default function DashboardSidebar({
               isCollapsed ? "justify-center p-2" : "gap-3 p-2"
             }`}
           >
-            <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F5C542] text-sm font-bold text-[#111]">
+            <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#111] text-sm font-bold text-white">
               {currentUser?.nome ? currentUser.nome.charAt(0).toUpperCase() : <UserCircle size={16} />}
               <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 border-2 border-[#F9FAFB] rounded-full"></span>
             </div>

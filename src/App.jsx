@@ -314,6 +314,7 @@ export default function App() {
     unidade: null,
     turma: null,
     perfil: null,
+    syncId: null,
   });
 
   const [perfilAtivo, setPerfilAtivoState] = useState(null);
@@ -326,7 +327,7 @@ export default function App() {
   );
 
   const navigate = useCallback(
-    (target, key, ano, unidade, turma, perfil) => {
+    (target, key, ano, unidade, turma, perfil, syncId) => {
       if (target === "calendar") {
         setCalendarContext({
           disciplinaKey: key,
@@ -334,6 +335,7 @@ export default function App() {
           unidade: unidade || null,
           turma: turma || null,
           perfil: perfil || null,
+          syncId: syncId || null,
         });
       }
 
@@ -728,6 +730,7 @@ export default function App() {
             unidadePreSelecionada={calendarContext.unidade}
             turmaPreSelecionada={calendarContext.turma}
             perfilAtivo={calendarContext.perfil}
+            sincronismoId={calendarContext.syncId}
             onBack={() => navigate(user ? telaDoCargo(perfilAtivo || user.cargo || user.cargos?.[0]) : "home")}
           />
         )}

@@ -3,22 +3,23 @@ export default function AuthGoogleButton({
   onClick,
   loading = false,
   label = "Entrar com o Google",
+  compact = false,
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={loading}
-      className="
+      className={`
         w-full flex items-center justify-center gap-3
         bg-white text-[#111111]
         border border-[#111111]
-        rounded-2xl px-5 py-4 mb-5
+        rounded-2xl px-5 ${compact ? "py-2.5 mb-3" : "py-4 mb-5"}
         text-[14px] font-bold
         hover:bg-gray-50
         transition-all duration-150
         disabled:opacity-60 disabled:cursor-not-allowed
-      "
+      `}
     >
       {loading ? (
         <span className="w-5 h-5 border-[2px] border-gray-400 border-t-transparent rounded-full animate-spin" />

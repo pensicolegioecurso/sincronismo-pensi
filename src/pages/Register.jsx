@@ -31,6 +31,7 @@ import AuthBackButton from "../components/auth/AuthBackButton";
 import AuthCard from "../components/auth/AuthCard";
 import AuthError from "../components/auth/AuthError";
 import AuthFormField from "../components/auth/AuthFormField";
+import AuthSidePanel from "../components/auth/AuthSidePanel";
 import AuthGoogleButton from "../components/auth/AuthGoogleButton";
 import AuthDivider from "../components/auth/AuthDivider";
 import RegisterProgress from "../components/register/RegisterProgress";
@@ -551,58 +552,37 @@ export default function Register({ onNavigate }) {
     }
   };
 
-  const EtapaIcone = (() => {
-    if (baseStep === 0) return ShieldCheck;
-    if (baseStep === 1) return User;
-    if (baseStep === 2) return BookOpen;
-    if (baseStep === 3) return MapPin;
-    if (subStep === "serie") return GraduationCap;
-    return Users;
-  })();
-
   const precisaTurnstileVisivel = baseStep === 0 || baseStep === 1 || (baseStep === 4 && subStep === "turma" && parIdx === pares.length - 1);
 
   return (
-    <main className={`relative min-h-screen flex items-center justify-center ${pwaMode ? "bg-white px-0 py-0" : "bg-white px-4 py-8 sm:bg-[#F1F2F4] sm:px-6 sm:py-12"}`}>
+    <main className={`relative min-h-screen flex items-center justify-center ${pwaMode ? "bg-white px-0 py-0" : "bg-white px-4 py-3 sm:bg-[#F1F2F4] sm:px-6 sm:py-4"}`}>
       {!pwaMode && <AuthBackButton
         onClick={voltar}
         label={currentStepNumber === 1 ? "Voltar" : "Voltar Etapa"}
       />}
 
-      <AuthCard pwaMode={pwaMode}>
-        <div className={`grid ${pwaMode ? "grid-cols-1" : "grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-start mt-4"}`}>
-
-          {/* Painel Lateral Esquerdo (Estilo Home) */}
-          <div className={`${pwaMode ? "hidden" : "flex flex-col items-center text-center h-full pt-2 order-1 lg:items-start lg:text-left lg:order-1"}`}>
-            {/* Ícone Solto e Grande */}
-            <div className="mb-4 sm:mb-6">
-              <EtapaIcone className="w-8 h-8 sm:w-10 sm:h-10 lg:w-14 lg:h-14 text-[#111111]" strokeWidth={2.5} />
+      <AuthCard maxWidth="max-w-[900px]" pwaMode={pwaMode} compact>
+        <div className={`grid grid-cols-1 ${pwaMode ? "" : "mt-2 md:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] md:items-stretch md:gap-8"}`}>
+          {!pwaMode && (
+            <div className="hidden md:block md:border-r md:border-gray-200 md:pr-8">
+              <AuthSidePanel
+                icon={ShieldCheck}
+                title="Crie sua conta"
+                lower
+                centerContent
+                description={baseStep === 0
+                  ? "Confirme seu CPF pré-cadastrado para liberar o acesso."
+                  : "Informe seus dados e selecione suas disciplinas e turmas."}
+              >
+                <RegisterProgress
+                  step={currentStepNumber}
+                  totalSteps={totalSteps}
+                  title={tituloEtapa}
+                />
+              </AuthSidePanel>
             </div>
-
-            <div className="flex flex-col items-center lg:items-start mb-4 sm:mb-6 lg:mb-8">
-              <h1 className="text-[40px] sm:text-[48px] font-black tracking-[-0.04em] leading-[0.9] text-[#111111] uppercase">
-                Crie sua
-              </h1>
-              <h1 className="mt-2 text-[40px] sm:text-[48px] font-black tracking-[-0.04em] leading-[0.9] text-[#111111] uppercase">
-                conta.
-              </h1>
-            </div>
-
-            <p className="text-[13px] sm:text-[15px] lg:text-[16px] font-medium leading-relaxed text-gray-500 max-w-[320px] mb-6 lg:mb-8">
-              {baseStep === 0
-                ? "Primeiro, confirme seu CPF pré-cadastrado pela administração para liberar seu acesso."
-                : "Leva menos de 2 minutos. Informe seus dados, escolha suas disciplinas e turmas, e comece a usar."}
-            </p>
-
-            <RegisterProgress
-              step={currentStepNumber}
-              totalSteps={totalSteps}
-              title={tituloEtapa}
-            />
-          </div>
-
-          {/* Coluna do Formulário com Divisória */}
-          <div className={`${pwaMode ? "order-1 w-full px-5 pb-8" : "order-2 lg:order-2 w-full max-w-md mx-auto lg:max-w-none lg:border-l border-gray-100 lg:pl-12"}`}>
+          )}
+          <div className={`${pwaMode ? "w-full px-5 pb-8" : "w-full max-w-[360px] mx-auto"}`}>
             {pwaMode && (
               <header className="-mx-5 px-5 pt-[max(32px,env(safe-area-inset-top))]">
                 <div className="mb-6 flex justify-center">
@@ -618,12 +598,27 @@ export default function Register({ onNavigate }) {
                 </div>
               </header>
             )}
-            <div className={pwaMode ? "mt-7" : ""}>
-              <AuthError>{erro}</AuthError>
+            <div className={pwaMode ? "mt-6" : "mb-4 md:hidden"}>
+              {!pwaMode && (
+                <h1 className="mb-1 text-xl font-bold tracking-tight text-[#111111]">Crie sua conta</h1>
+              )}
+              <p className="mb-3 text-xs leading-relaxed text-gray-500">
+                {baseStep === 0
+                  ? "Confirme seu CPF pré-cadastrado para liberar o acesso."
+                  : "Informe seus dados e selecione suas disciplinas e turmas."}
+              </p>
+              <RegisterProgress
+                step={currentStepNumber}
+                totalSteps={totalSteps}
+                title={tituloEtapa}
+              />
+            </div>
+            <div className={pwaMode ? "mt-5" : ""}>
+              <AuthError compact>{erro}</AuthError>
             </div>
 
             {precisaTurnstileVisivel && !pwaMode && (
-              <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
+              <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} compact />
             )}
 
             {baseStep > 0 && cpfVerificado && (
@@ -650,8 +645,9 @@ export default function Register({ onNavigate }) {
                   onClick={handleGoogleLogin}
                   loading={googleLoading}
                   label="Cadastrar com o Google"
+                  compact
                 />
-                <AuthDivider label="ou use seu e-mail" />
+                <AuthDivider label="ou use seu e-mail" compact />
               </>
             )}
 
@@ -659,14 +655,14 @@ export default function Register({ onNavigate }) {
               <RegisterGoogleBanner email={googleUser.email} />
             )}
 
-            <form onSubmit={handleFormSubmit} className="space-y-4">
+            <form onSubmit={handleFormSubmit} className="space-y-3">
               {baseStep === 0 && (
-                <div className="space-y-4">
-                  <div className="rounded-2xl border border-gray-300 bg-gray-100 px-4 py-3">
-                    <p className="text-[12px] font-bold text-[#111111]">
+                <div className="space-y-3">
+                  <div className="rounded-2xl border border-gray-300 bg-gray-100 px-3 py-2">
+                    <p className="text-[11px] font-bold text-[#111111]">
                       Etapa obrigatória de segurança
                     </p>
-                    <p className="text-[12px] text-gray-600 mt-0.5 leading-relaxed">
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-gray-600">
                       Apenas CPFs pré-cadastrados pela administração podem avançar para a criação de conta.
                     </p>
                   </div>
@@ -686,17 +682,18 @@ export default function Register({ onNavigate }) {
                     maxLength={14}
                     autoComplete="off"
                     required
+                    compact
                   />
                 </div>
               )}
 
               {baseStep === 1 && !googleUser && (
-                <div className="space-y-4">
-                  <AuthFormField id="register-nome" label="Nome completo" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Seu nome" icon={User} />
-                  <AuthFormField id="register-email" label="E-mail institucional" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nome@pensi.com.br" icon={Mail} />
+                <div className="space-y-3">
+                  <AuthFormField id="register-nome" label="Nome completo" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Seu nome" icon={User} compact />
+                  <AuthFormField id="register-email" label="E-mail institucional" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nome@pensi.com.br" icon={Mail} compact />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <AuthFormField id="register-senha" label="Senha" type={mostrarSenha ? "text" : "password"} value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="••••••••" icon={Lock} rightElement={<button type="button" onClick={() => setMostrarSenha(!mostrarSenha)} className="text-gray-400 hover:text-[#111111] transition-colors">{mostrarSenha ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button>} />
-                    <AuthFormField id="register-senha2" label="Repetir" type={mostrarSenha2 ? "text" : "password"} value={senha2} onChange={(e) => setSenha2(e.target.value)} placeholder="••••••••" icon={ShieldCheck} rightElement={<button type="button" onClick={() => setMostrarSenha2(!mostrarSenha2)} className="text-gray-400 hover:text-[#111111] transition-colors">{mostrarSenha2 ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button>} />
+                    <AuthFormField id="register-senha" label="Senha" type={mostrarSenha ? "text" : "password"} value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="••••••••" icon={Lock} rightElement={<button type="button" onClick={() => setMostrarSenha(!mostrarSenha)} className="text-gray-400 hover:text-[#111111] transition-colors">{mostrarSenha ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button>} compact />
+                    <AuthFormField id="register-senha2" label="Repetir" type={mostrarSenha2 ? "text" : "password"} value={senha2} onChange={(e) => setSenha2(e.target.value)} placeholder="••••••••" icon={ShieldCheck} rightElement={<button type="button" onClick={() => setMostrarSenha2(!mostrarSenha2)} className="text-gray-400 hover:text-[#111111] transition-colors">{mostrarSenha2 ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button>} compact />
                   </div>
                   <RegisterPasswordStrength senha={senha} />
                 </div>
@@ -755,14 +752,14 @@ export default function Register({ onNavigate }) {
               )}
 
               {pwaMode && precisaTurnstileVisivel && (
-                <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
+                <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} compact />
               )}
 
-              <div className="pt-4 space-y-3">
+              <div className="pt-3 space-y-2">
                 {baseStep === 4 && subStep === "turma" && parIdx === pares.length - 1 ? (
                   <>
                     <TermsConsentCheckbox checked={termosAceitos} onChange={setTermosAceitos} id="register-legal-consent" />
-                    <button type="submit" disabled={loading || !termosAceitos} className="w-full flex items-center justify-center gap-2 bg-[#111111] text-white rounded-full px-5 py-4 text-[14px] font-bold hover:bg-black transition-colors disabled:opacity-60">
+                    <button type="submit" disabled={loading || !termosAceitos} className="w-full flex items-center justify-center gap-2 bg-[#111111] text-white rounded-full px-5 py-3 text-[14px] font-bold hover:bg-black transition-colors disabled:opacity-60">
                       {loading ? <><span className="w-4 h-4 border-[2px] border-white border-t-transparent rounded-full animate-spin" /> Salvando...</> : <>Finalizar Cadastro <CheckCircle2 className="w-4 h-4" strokeWidth={2.5} /></>}
                     </button>
                   </>
@@ -770,7 +767,7 @@ export default function Register({ onNavigate }) {
                   <button
                     type="submit"
                     disabled={loading || (baseStep === 0 && cooldownSegundos > 0)}
-                    className="w-full flex items-center justify-center gap-2 bg-[#111111] text-white rounded-full px-5 py-4 text-[14px] font-bold hover:bg-black transition-colors disabled:opacity-60"
+                    className="w-full flex items-center justify-center gap-2 bg-[#111111] text-white rounded-full px-5 py-3 text-[14px] font-bold hover:bg-black transition-colors disabled:opacity-60"
                   >
                     {loading ? (
                       <>
@@ -799,8 +796,8 @@ export default function Register({ onNavigate }) {
             </form>
 
             {baseStep === 0 && !googleUser && !pwaMode && (
-              <div className="mt-6 text-center pt-5 border-t border-gray-100">
-                <p className="text-[13px] font-medium text-gray-500">
+              <div className="mt-4 text-center pt-3 border-t border-gray-100">
+                <p className="text-xs font-medium text-gray-500">
                   Já tem uma conta?{" "}
                   <button type="button" onClick={() => onNavigate("login")} className="font-bold text-[#111111] hover:text-pensi-yellow transition-colors">
                     Fazer login
@@ -808,7 +805,7 @@ export default function Register({ onNavigate }) {
                 </p>
               </div>
             )}
-            <AuthLegalLinks />
+            <AuthLegalLinks compact />
           </div>
         </div>
       </AuthCard>

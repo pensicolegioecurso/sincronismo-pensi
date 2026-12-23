@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  Apple,
   Bot,
   Download,
   Filter,
@@ -13,6 +12,20 @@ import {
   Users,
   X,
 } from "lucide-react";
+
+function AppleBrandIcon({ size = 20 }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <path d="M16.365 1.43c0 1.14-.416 2.213-1.11 3.03-.78.92-2.05 1.63-3.23 1.55-.15-1.1.44-2.28 1.14-3.07.78-.9 2.14-1.56 3.2-1.51zM20.7 16.67c-.59 1.34-.87 1.94-1.63 3.13-1.06 1.6-2.56 3.6-4.42 3.62-1.65.02-2.07-1.07-4.3-1.06-2.23.01-2.7 1.08-4.35 1.06-1.86-.02-3.28-1.83-4.34-3.43-2.97-4.48-3.28-9.73-1.45-12.52 1.3-1.99 3.36-3.15 5.3-3.15 1.97 0 3.21 1.08 4.84 1.08 1.58 0 2.54-1.08 4.82-1.08 1.72 0 3.55.94 4.86 2.56-4.27 2.34-3.58 8.44.67 9.79z" />
+    </svg>
+  );
+}
 
 const NAVEGADORES_POR_DISPOSITIVO = {
   android: [
@@ -31,6 +44,7 @@ const NAVEGADORES_POR_DISPOSITIVO = {
   ],
   computer: [
     { value: "chrome", label: "Google Chrome" },
+    { value: "operagx", label: "Opera GX" },
     { value: "edge", label: "Microsoft Edge" },
     { value: "safari", label: "Safari (Mac)" },
     { value: "firefox", label: "Firefox" },
@@ -40,7 +54,7 @@ const NAVEGADORES_POR_DISPOSITIVO = {
 
 const DISPOSITIVOS = [
   { value: "android", label: "Android", Icon: Bot },
-  { value: "iphone", label: "iPhone / iPad", Icon: Apple },
+  { value: "iphone", label: "iPhone / iPad", Icon: AppleBrandIcon },
   { value: "computer", label: "Computador", Icon: Laptop },
 ];
 
@@ -65,6 +79,7 @@ function detectarAmbienteInstalacao() {
   }
   if (/Edg\//i.test(userAgent)) return { dispositivo: "computer", navegador: "edge" };
   if (/Firefox\//i.test(userAgent)) return { dispositivo: "computer", navegador: "firefox" };
+  if (/OPR\//i.test(userAgent)) return { dispositivo: "computer", navegador: "operagx" };
   if (/Macintosh|Mac OS X/i.test(userAgent) && /Safari/i.test(userAgent) && !/(Chrome|Chromium|Edg|OPR)/i.test(userAgent)) {
     return { dispositivo: "computer", navegador: "safari" };
   }
@@ -182,7 +197,7 @@ export default function AppDownload() {
     ],
     androidChrome: [
       "Abra esta página no Google Chrome.",
-      "Toque no menu de três pontos no canto superior direito.",
+      "Toque no menu ⋮ no canto superior direito.",
       "Toque em Instalar app e confirme. Não escolha Criar atalho.",
     ],
     androidSamsung: [
@@ -193,12 +208,12 @@ export default function AppDownload() {
     ],
     androidEdge: [
       "Abra esta página no Microsoft Edge.",
-      "Toque no menu de três pontos.",
+      "Toque no menu ⋮.",
       "Escolha Adicionar ao telefone ou Instalar e confirme.",
       "Se nenhuma opção de instalação aparecer, use o Google Chrome.",
     ],
     androidFirefox: [
-      "Abra esta página no Firefox e toque no menu de três pontos.",
+      "Abra esta página no Firefox e toque no menu ⋮.",
       "Se aparecer Instalar app, escolha essa opção e confirme.",
       "Se aparecer somente Adicionar à tela inicial ou Criar atalho, não selecione; use o Google Chrome para instalar como app.",
     ],
@@ -209,13 +224,19 @@ export default function AppDownload() {
     ],
     desktopChrome: [
       "Abra esta página no Google Chrome.",
-      "Clique no ícone de instalação na barra de endereço. Se não aparecer, abra o menu de três pontos.",
+      "Clique no ícone de instalação na barra de endereço. Se não aparecer, abra o menu ⋮.",
       "Escolha Transmitir, salvar e compartilhar > Instalar página como app.",
       "Clique em Instalar.",
     ],
+    desktopOperagx: [
+      "Abra esta página no Opera GX.",
+      "Clique no ícone de instalação ao lado do endereço. Se não aparecer, abra o menu do Opera GX.",
+      "Escolha Instalar página como aplicativo e confirme.",
+      "Se a opção não estiver disponível, use o Google Chrome para instalar o app.",
+    ],
     desktopEdge: [
       "Abra esta página no Microsoft Edge.",
-      "Clique no ícone de aplicativos na barra de endereço ou abra o menu de três pontos.",
+      "Clique no ícone de aplicativos na barra de endereço ou abra o menu ⋮.",
       "Escolha Aplicativos > Instalar este site como um aplicativo.",
       "Clique em Instalar.",
     ],
@@ -227,13 +248,13 @@ export default function AppDownload() {
     ],
     desktopFirefox: [
       "O Firefox para computador não oferece instalação do Sincronismo como aplicativo.",
-      "Para instalar, abra este endereço no Google Chrome ou no Microsoft Edge e siga os passos correspondentes.",
+      "Para instalar, abra este endereço no Google Chrome, Opera GX ou Microsoft Edge e siga os passos correspondentes.",
       "Você também pode salvar esta página nos favoritos do Firefox.",
     ],
     desktopOther: [
       "Abra esta página no navegador escolhido e procure Instalar app no menu.",
       "Confirme a instalação se a opção estiver disponível.",
-      "Se não houver opção de instalação, use o Google Chrome ou o Microsoft Edge.",
+      "Se não houver opção de instalação, use o Google Chrome, Opera GX ou Microsoft Edge.",
     ],
   }[guiaInstalacao];
 
@@ -441,9 +462,8 @@ export default function AppDownload() {
             </select>
 
             <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">
-              <p className="font-bold">O Sincronismo não é um atalho: instale como aplicativo.</p>
-              <p className="mt-1">Depois de instalado, tem as mesmas funções do app distribuído por uma loja oficial, incluindo notificações quando disponíveis no dispositivo e autorizadas por você.</p>
-              <p className="mt-1">Como ainda não temos licença de publicação na Google Play Store nem na App Store da Apple, a instalação é feita diretamente pelo navegador.</p>
+              <p className="font-bold">Instale pelo navegador, não como atalho.</p>
+              <p className="mt-1">O app oferece os recursos do site; notificações dependem do suporte do dispositivo e da sua autorização. Não é necessário baixar pelas lojas.</p>
             </div>
 
             {installPrompt

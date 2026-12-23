@@ -3,7 +3,7 @@ import { obterDataAtual } from "../../config/dataAtual";
 
 export default function CalendarGrid({
   weeks, mesSelecionado, onDayClick, diaSelecionado,
-  isDiaLetivo, turmaSelecionada, serie, unidadeSelecionada, maxWeeks = 12, onLoadMore,
+  isDiaLetivo, turmaSelecionada, serie, unidadeSelecionada, maxWeeks = 12, onLoadMore, tituloDiaEditado = null,
 }) {
   if (!weeks.length) {
     return (
@@ -111,7 +111,7 @@ export default function CalendarGrid({
                     </div>
 
                     <div className={`text-[11px] font-bold leading-tight break-words ${isSelected ? "text-white" : letivo ? "text-gray-700" : "text-gray-400"}`}>
-                      {letivo ? (sem.dias[nomeDia] || "—") : "Exceção"}
+                      {letivo ? (isSelected && tituloDiaEditado !== null ? tituloDiaEditado || "—" : sem.dias[nomeDia] || "—") : "Exceção"}
                     </div>
 
                     {isSelected && (

@@ -5,20 +5,19 @@ import { BookOpen, FileSpreadsheet, MapPin, Upload } from "lucide-react";
 import { salvarSincronismo } from "../../../services/sincronismos";
 import { useMaterias } from "../../../hooks/useMaterias";
 import { useSegmentos } from "../../../hooks/useSegmentos";
-import { useTurmas } from "../../../hooks/useTurmas";
 import { useUnidades } from "../../../hooks/useUnidades";
 import { useBottomSheet } from "../../../hooks/useBottomSheet";
 import { permitirAcaoLocal } from "../../../utils/actionRateLimit";
 import BottomSheetHandle from "../BottomSheetHandle";
+import { obterDataAtual } from "../../../config/dataAtual";
 
-const SERIES = ["1º ano", "2º ano", "3º ano", "4º ano", "5º ano", "6º ano", "7º ano", "8º ano", "9º ano", "1ª Série", "2ª Série", "3ª Série"];
 const normalizar = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 const field = "min-h-12 w-full rounded-xl border border-gray-200 bg-[#f7f7f7] px-4 py-3 text-sm font-medium text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-gray-400 focus:bg-white focus:ring-2 focus:ring-gray-100";
 
 export default function SyncModal({ onClose, unidades = [], inline = false, embedded = false }) {
   const { closing, close } = useBottomSheet(onClose, 280, !inline);
   const [nome, setNome] = useState("");
-  const [ano, setAno] = useState("2027");
+  const [ano, setAno] = useState(() => String(obterDataAtual().getFullYear()));
   const [materia, setMateria] = useState("");
   const [guias, setGuias] = useState([]);
   const [modoUnidades, setModoUnidades] = useState("todas");
@@ -29,22 +28,13 @@ export default function SyncModal({ onClose, unidades = [], inline = false, embe
   const [salvando, setSalvando] = useState(false);
   const { materias, carregandoMaterias } = useMaterias();
   const { segmentos } = useSegmentos();
-  const { turmas: turmasCadastradas = [] } = useTurmas();
   const { todasUnidades: unidadesDoBanco } = useUnidades();
   const listaUnidades = unidadesDoBanco.length ? unidadesDoBanco : unidades;
-  const opcoesSegmento = useMemo(() => {
-    const segmentosBase = segmentos.length ? segmentos.map((item) => item.nome) : SERIES;
-    const segmentosDasTurmas = turmasCadastradas.map((turma) => turma.serie || turma.turma || turma.nome);
-    const unicos = new Map();
-    [...segmentosBase, ...segmentosDasTurmas]
+  const opcoesSegmento = useMemo(() =>
+    segmentos.map((item) => item.nome)
       .map((segmento) => String(segmento || "").trim())
-      .filter(Boolean)
-      .forEach((segmento) => {
-        const chave = normalizar(segmento);
-        if (!unicos.has(chave)) unicos.set(chave, segmento);
-      });
-    return [...unicos.values()];
-  }, [segmentos, turmasCadastradas]);
+      .filter(Boolean),
+  [segmentos]);
 
   async function lerArquivo(event) {
     const file = event.target.files?.[0];
@@ -70,8 +60,8 @@ export default function SyncModal({ onClose, unidades = [], inline = false, embe
   async function salvar(event) {
     event.preventDefault();
     setErro("");
-    if (!nome.trim() || !materia || !guias.length || guias.some((g) => !g.segmentos?.length) || !Number.isInteger(Number(ano)) || Number(ano) < 2026) {
-      setErro("Informe o nome, a matéria e atribua cada guia a pelo menos um segmento.");
+    if (!nome.trim() || !materia || !guias.length || !Number.isInteger(Number(ano)) || Number(ano) < 2026) {
+      setErro("Informe o nome, a matéria e o ano do sincronismo.");
       return;
     }
     if (modoUnidades === "uma" && !unidadeUnica) { setErro("Escolha a unidade deste sincronismo."); return; }
@@ -122,7 +112,7 @@ export default function SyncModal({ onClose, unidades = [], inline = false, embe
         </section>
 
         <label className="flex flex-col gap-3 border-b border-gray-200 pb-6 sm:flex-row sm:items-center"><span className="min-w-48"><span className="block text-sm font-semibold text-gray-900">Planilha de planejamento</span><span className="mt-1 block text-sm text-gray-500">Arquivo .xlsx ou .xls</span></span><input required type="file" accept=".xlsx,.xls" onChange={lerArquivo} className="min-w-0 flex-1 text-sm text-gray-700 file:mr-4 file:min-h-10 file:rounded-lg file:border-0 file:bg-gray-900 file:px-4 file:font-medium file:text-white hover:file:bg-gray-700" /></label>
-        {!!guias.length && <section className="space-y-4 border-b border-gray-200 pb-6"><div className="flex items-center gap-2"><FileSpreadsheet size={18} className="text-gray-700" /><h3 className="text-base font-semibold text-gray-900">Atribua segmentos às guias</h3></div><div className="max-h-72 divide-y divide-gray-200 overflow-y-auto">{guias.map((guia, index) => <div key={`${guia.nome}-${index}`} className="py-4 first:pt-0"><p className="mb-3 truncate text-sm font-semibold text-gray-900">{guia.nome}</p><div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2 lg:grid-cols-3">{opcoesSegmento.map((segmento) => { const marcado = guia.segmentos.includes(segmento); return <label key={segmento} className="flex min-h-10 cursor-pointer items-center gap-3 border-b border-gray-100 px-2 py-2 text-sm text-gray-700"><input type="checkbox" checked={marcado} onChange={() => setGuias((atuais) => atuais.map((item, i) => i === index ? { ...item, segmentos: marcado ? item.segmentos.filter((s) => s !== segmento) : [...item.segmentos, segmento] } : item))} className="h-4 w-4 accent-black" />{segmento}</label>; })}</div></div>)}</div></section>}
+        {!!guias.length && <section className="space-y-4 border-b border-gray-200 pb-6"><div className="flex items-center gap-2"><FileSpreadsheet size={18} className="text-gray-700" /><h3 className="text-base font-semibold text-gray-900">Atribua segmentos às guias <span className="font-normal text-gray-500">(opcional)</span></h3></div><p className="text-sm text-gray-500">Você pode deixar guias sem segmento para concluir depois.</p><div className="max-h-72 divide-y divide-gray-200 overflow-y-auto">{guias.map((guia, index) => <div key={`${guia.nome}-${index}`} className="py-4 first:pt-0"><p className="mb-3 truncate text-sm font-semibold text-gray-900">{guia.nome}</p><div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2 lg:grid-cols-3">{opcoesSegmento.map((segmento) => { const marcado = guia.segmentos.includes(segmento); return <label key={segmento} className="flex min-h-10 cursor-pointer items-center gap-3 border-b border-gray-100 px-2 py-2 text-sm text-gray-700"><input type="checkbox" checked={marcado} onChange={() => setGuias((atuais) => atuais.map((item, i) => i === index ? { ...item, segmentos: marcado ? item.segmentos.filter((s) => s !== segmento) : [...item.segmentos, segmento] } : item))} className="h-4 w-4 accent-black" />{segmento}</label>; })}</div></div>)}</div></section>}
         <div className="flex justify-end"><button type="submit" disabled={salvando} className="min-h-11 w-full rounded-xl bg-gray-900 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto">{salvando ? "Salvando…" : "Salvar sincronismo"}</button></div>
       </form>
     </div>

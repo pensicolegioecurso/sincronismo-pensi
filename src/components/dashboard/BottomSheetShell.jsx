@@ -13,6 +13,7 @@ export default function BottomSheetShell({
   children,
   footer,
   maxWidth = "max-w-xl",
+  minHeight = "",
   contentClassName = "px-5 py-5 sm:px-7",
   dismissible = true,
   open = true,
@@ -33,7 +34,7 @@ export default function BottomSheetShell({
           role="dialog"
           aria-modal="true"
           aria-label={title}
-          className={`bottom-sheet-panel flex max-h-[94dvh] w-full ${maxWidth} flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white font-sans shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`}
+          className={`bottom-sheet-panel flex max-h-[94dvh] w-full ${maxWidth} ${minHeight} flex-col overflow-hidden rounded-t-[28px] border border-gray-100 bg-white font-sans shadow-[0_-12px_40px_rgba(0,0,0,0.12)] ${closing ? "is-closing" : ""}`}
         >
           {dismissible && <BottomSheetHandle onClose={close} />}
           <header className="flex shrink-0 items-start gap-3 border-b border-gray-100 px-5 pb-4 pt-3 sm:px-7">

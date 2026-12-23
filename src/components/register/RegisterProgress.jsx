@@ -1,6 +1,6 @@
 export default function RegisterProgress({ step, totalSteps = 3, title }) {
   return (
-    <div className="mt-auto w-full max-w-[260px]">
+    <div className="w-full">
       <div className="flex items-center justify-between mb-2">
         <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider">
           Passo {step} de {totalSteps}

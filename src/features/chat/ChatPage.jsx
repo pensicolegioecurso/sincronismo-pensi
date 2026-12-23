@@ -23,9 +23,9 @@ export default function ChatPage({ onClose }) {
       
       {/* Header Fixo */}
       <header className="flex items-center justify-between px-6 py-4 shrink-0 border-b border-gray-100">
-        <div className="flex items-center gap-2 text-[15px] font-semibold text-gray-800">
+        <div className="flex items-center gap-2 text-[15px] font-medium text-gray-800">
           <Bot size={21} strokeWidth={1.8} />
-          <span>Assistente</span>
+          <span>Conversar com o bot</span>
         </div>
         {onClose && (
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 transition-colors" aria-label="Fechar">

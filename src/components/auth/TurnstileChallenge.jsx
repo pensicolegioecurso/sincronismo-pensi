@@ -36,7 +36,7 @@ function carregarTurnstile() {
   return scriptPromise;
 }
 
-export default function TurnstileChallenge({ onToken, resetKey = 0 }) {
+export default function TurnstileChallenge({ onToken, resetKey = 0, compact = false }) {
   const containerRef = useRef(null);
   const widgetIdRef = useRef(null);
   const onTokenRef = useRef(onToken);
@@ -91,7 +91,7 @@ export default function TurnstileChallenge({ onToken, resetKey = 0 }) {
     };
   }, [siteKey, resetKey]);
 
-  return <div className="my-5 w-full max-w-[300px]">
+  return <div className={`${compact ? "my-2" : "my-5"} w-full max-w-[300px]`}>
     {siteKey && <div ref={containerRef} className="min-h-[65px] w-full" />}
     {loadError && <p role="alert" className="mt-2 text-xs font-semibold text-rose-700">{loadError}</p>}
   </div>;

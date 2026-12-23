@@ -223,7 +223,7 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
   }, []);
 
   const alternarFavorito = async (uid) => {
-    if (!uid || !user?.uid || uid === user.uid) return;
+    if (!uid || !user?.uid) return;
     const estaFavorito = favoritos.includes(uid);
     setFavoritos((atuais) => estaFavorito ? atuais.filter((id) => id !== uid) : [...atuais, uid]);
     try {
@@ -581,7 +581,7 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
 
   return (
     <>
-    <div className="p-5 h-[740px]">
+    <div className="h-[740px] p-5">
       <div className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#111]">Feed</h1>

@@ -25,7 +25,11 @@ import CadastrarUsuario from "./users/CadastrarUsuario";
 import SyncModal from "./config/SyncModal";
 import MateriasModal from "./config/MateriasModal";
 import BottomSheetShell from "./BottomSheetShell";
-import { removerSincronismo } from "../../services/sincronismos";
+import {
+  atualizarSincronismo,
+  obterGuiasSincronismo,
+  removerSincronismo,
+} from "../../services/sincronismos";
 import { removerMateria } from "../../services/materias";
 import { MAIS_MENU_OPTIONS, obterMaisOpcoes } from "./maisOptions";
 
@@ -69,6 +73,15 @@ const btnPrimary =
 function normalizarNome(nome) {
   const v = nome.trim().replace(/\s+/g, " ").toLocaleLowerCase("pt-BR");
   return v.charAt(0).toLocaleUpperCase("pt-BR") + v.slice(1);
+}
+
+function normalizarSegmento(nome) {
+  return String(nome || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLocaleLowerCase("pt-BR");
 }
 
 function normalizarCargos(perfil) {
@@ -170,9 +183,10 @@ function Chip({ ativo, onClick, children }) {
   );
 }
 
-function ItemLista({ titulo, subtitulo, onClick, excluir, editar, desabilitado }) {
+function ItemLista({ titulo, subtitulo, onClick, excluir, editar, desabilitado, leading }) {
   return (
     <div className="group flex items-center gap-3 border-b border-gray-100 px-3 py-3 transition-colors last:border-b-0 hover:bg-gray-50">
+      {leading}
       <button
         type="button"
         onClick={onClick}
@@ -228,9 +242,8 @@ export default function MaisModal({
 }) {
   const { todas: turmas = [] } = useTurmas();
   const { todasUnidades = [], criarUnidade, excluirUnidade } = useUnidades();
-  const { segmentos, criarSegmento, excluirSegmento } = useSegmentos();
+  const { segmentos, criarSegmento, excluirSegmento, renomearSegmento } = useSegmentos();
   const { materias, carregandoMaterias } = useMaterias();
-
   const [perfilAtivo, setPerfilAtivo] = useState(null);
   const [perfilCarregando, setPerfilCarregando] = useState(true);
 
@@ -289,6 +302,8 @@ export default function MaisModal({
   const [sucesso, setSucesso] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [busca, setBusca] = useState("");
+  const [anoSincronismoFiltro, setAnoSincronismoFiltro] = useState("");
+  const [excecoesSelecionadas, setExcecoesSelecionadas] = useState(() => new Set());
   const [unidadeExpandida, setUnidadeExpandida] = useState(null);
   const [editor, setEditor] = useState(null);
   const [valoresEditor, setValoresEditor] = useState({});
@@ -498,6 +513,8 @@ export default function MaisModal({
   /* ---------- ações ---------- */
   const limpar = () => {
     setErro(""); setBusca(""); setCalSelId(null); setRegSel(null);
+    setEditor(null); setValoresEditor({});
+    setAnoSincronismoFiltro(""); setExcecoesSelecionadas(new Set());
     setCsvData([]); setCsvErros([]); setCsvIgnoradas([]); setNovoSegmento("");
   };
 
@@ -668,15 +685,40 @@ export default function MaisModal({
     } catch (e) { console.error(e); setErro("Erro ao adicionar exceção."); } finally { setSalvando(false); }
   };
 
-  const removerExcecao = async (id) => {
+  const removerExcecoes = async (ids, todas = false) => {
     if (!calSel) return;
-    const alvo = (calSel.excecoes || []).find((e) => e.id === id); if (!alvo) return;
     if (!podeTurma) { setErro("Você não tem permissão para remover exceções."); return; }
-    if (!adminNucleo) { const u = unidadeDaExcecao(alvo); if (u === null || !pertenceAoEscopo(u, unidadesPermitidas)) { setErro("Você só pode remover exceções das suas unidades."); return; } }
-    if (!(await confirmarAcao({ title: "Remover exceção?", message: "Remover esta exceção?", danger: true, confirmLabel: "Remover" }))) return;
-    try { await updateDoc(doc(db, "calendarios", calSel.id), { excecoes: (calSel.excecoes || []).filter((e) => e.id !== id) }); }
-    catch (e) { console.error(e); setErro("Erro ao remover exceção."); }
+    const autorizadas = excecoesVisiveis(calSel);
+    const idsAlvo = todas
+      ? autorizadas.map((item) => item.id)
+      : autorizadas.filter((item) => ids.includes(item.id)).map((item) => item.id);
+    if (!idsAlvo.length) return;
+    const mensagem = todas
+      ? `Excluir todas as ${idsAlvo.length} exceções deste calendário?`
+      : idsAlvo.length === 1
+        ? "Remover esta exceção?"
+        : `Remover as ${idsAlvo.length} exceções selecionadas?`;
+    if (!(await confirmarAcao({
+      title: todas ? "Excluir todas as exceções?" : idsAlvo.length === 1 ? "Remover exceção?" : "Remover exceções?",
+      message: mensagem,
+      danger: true,
+      confirmLabel: todas ? "Excluir todas" : "Remover",
+    }))) return;
+    setSalvando(true);
+    try {
+      const idsRemovidos = new Set(idsAlvo);
+      await updateDoc(doc(db, "calendarios", calSel.id), {
+        excecoes: (calSel.excecoes || []).filter((item) => !idsRemovidos.has(item.id)),
+      });
+      setExcecoesSelecionadas(new Set());
+    } catch (e) {
+      console.error("Erro ao remover exceções:", e);
+      setErro("Não foi possível remover as exceções.");
+    } finally {
+      setSalvando(false);
+    }
   };
+  const removerExcecao = (id) => removerExcecoes([id]);
 
   const excluirTurma = async (turma) => {
     setErro(""); if (!podeTurma) { setErro("Você não tem permissão para excluir turmas."); return; }
@@ -754,8 +796,8 @@ export default function MaisModal({
   const TITULOS = {
     materia: "Cadastrar matéria", "ver-sincronismo": "Conferir sincronismo", turma: "Nova turma", unidade: "Nova unidade", "turmas-excel": "Importar turmas",
     calendario: "Novo calendário", excecao: "Nova exceção", regional: "Atribuir unidades", segmento: "Novo segmento", sincronismo: "Novo sincronismo",
-    "r-sincronismo": "Remover sincronismo", "r-turma": "Remover/Editar turma", "r-unidade": "Remover/Editar unidade", "r-calendario": "Remover/Editar calendário",
-    "r-excecao": "Remover/Editar exceção", "r-usuario": "Remover usuário", "r-segmento": "Remover segmento", "r-materia": "Remover/Editar matéria",
+    "r-sincronismo": "Editar sincronismo", "r-turma": "Editar turma", "r-unidade": "Editar unidade", "r-calendario": "Editar calendário",
+    "r-excecao": "Editar exceção", "r-usuario": "Editar usuário", "r-segmento": "Editar segmento", "r-materia": "Editar matéria",
   };
   const DESCRICOES = {
     materia: "Cadastre uma matéria para usar nos sincronismos e planejamentos.",
@@ -795,6 +837,20 @@ export default function MaisModal({
   const filtra = (...partes) => !termo || normalizarBusca(partes.filter(Boolean).join(" ")).includes(termo);
 
   const excecoesVisiveis = (cal) => (cal?.excecoes || []).filter((e) => { if (adminNucleo) return true; const u = unidadeDaExcecao(e); return u !== null && pertenceAoEscopo(u, unidadesPermitidas); });
+  const excecoesFiltradas = calSel
+    ? excecoesVisiveis(calSel).filter((e) => filtra(e.motivo, unidadeDaExcecao(e), e.serie, e.turma, e.tipo, e.dataInicio, e.dataFim))
+    : [];
+  const anosSincronismos = [...new Set(sincronismos.map((item) => String(item.ano ?? "").trim()).filter(Boolean))]
+    .sort((a, b) => b.localeCompare(a, "pt-BR", { numeric: true }));
+  const sincronismosFiltrados = sincronismos.filter((item) => {
+    const ano = String(item.ano ?? "").trim();
+    const correspondeAoAno = !anoSincronismoFiltro
+      || (anoSincronismoFiltro === "sem-ano" ? !ano : ano === anoSincronismoFiltro);
+    return correspondeAoAno && filtra(item.nome, item.materiaNome, item.materia, item.ano);
+  });
+  const excecoesSelecionadasVisiveis = excecoesFiltradas.filter((item) => excecoesSelecionadas.has(item.id));
+  const todasExcecoesVisiveisSelecionadas = excecoesFiltradas.length > 0
+    && excecoesFiltradas.every((item) => excecoesSelecionadas.has(item.id));
 
   const listaCalendarios = (
     <div className="flex flex-col gap-2">
@@ -810,10 +866,93 @@ export default function MaisModal({
   const unidadesRemover = unidadesPermitidas.filter((u) => filtra(u));
 
   const abrirEditor = (titulo, campos, salvar) => { setValoresEditor(Object.fromEntries(campos.map((campo) => [campo.id, campo.value ?? ""]))); setEditor({ titulo, campos, salvar }); };
+  const abrirEditorSincronismo = async (item) => {
+    if (salvando) return;
+    setErro("");
+    setSalvando(true);
+    try {
+      const guias = await obterGuiasSincronismo(item.id);
+      const segmentosSalvos = [
+        ...(Array.isArray(item.segmentos) ? item.segmentos : []),
+        ...guias.flatMap((guia) => Array.isArray(guia.segmentos) ? guia.segmentos : (guia.segmento ? [guia.segmento] : [])),
+      ];
+      const segmentosBancoSnap = await getDocs(collection(db, "segmentos_db"));
+      const segmentosBanco = segmentosBancoSnap.docs
+        .map((segmentoDoc) => String(segmentoDoc.data().nome || "").trim())
+        .filter(Boolean)
+        .sort((a, b) => a.localeCompare(b, "pt-BR"));
+      const opcoes = [...new Map(
+        [...segmentosBanco, ...segmentosSalvos]
+          .map((segmento) => String(segmento || "").trim())
+          .filter(Boolean)
+          .map((segmento) => [normalizarSegmento(segmento), segmento])
+      ).values()];
+      const campos = [
+        { id: "nome", label: "Nome", value: item.nome },
+        { id: "ano", label: "Ano", value: item.ano },
+      ];
+      const unidadesSalvas = Array.isArray(item.unidades) ? item.unidades : [];
+      const unidadesExcluidas = Array.isArray(item.unidadesExcluidas) ? item.unidadesExcluidas : [];
+      const modoUnidades = item.todasUnidades === false
+        ? (unidadesSalvas.length === 1 ? "uma" : "selecionadas")
+        : (unidadesExcluidas.length === 1 ? "todasMenos" : "todas");
+      setValoresEditor(Object.fromEntries(campos.map((campo) => [campo.id, campo.value ?? ""])));
+      setEditor({
+        titulo: "sincronismo",
+        campos,
+        tipo: "sincronismo",
+        guias: guias.map((guia) => ({
+          ...guia,
+          segmentos: [...new Set(Array.isArray(guia.segmentos) ? guia.segmentos : (guia.segmento ? [guia.segmento] : []))],
+        })),
+        opcoesSegmento: opcoes,
+        unidades: {
+          modo: modoUnidades,
+          unidadeUnica: modoUnidades === "uma" ? unidadesSalvas[0] || "" : "",
+          unidadeExcluida: modoUnidades === "todasMenos" ? unidadesExcluidas[0] || "" : "",
+          selecionadas: modoUnidades === "selecionadas" ? unidadesSalvas : [],
+        },
+        salvar: async (valores, guiasAtualizadas, configuracaoUnidades) => {
+          const config = configuracaoUnidades || {};
+          if (config.modo === "uma" && !config.unidadeUnica) {
+            throw new Error("Selecione a unidade deste sincronismo.");
+          }
+          if (config.modo === "selecionadas" && !config.selecionadas?.length) {
+            throw new Error("Selecione pelo menos uma unidade.");
+          }
+          if (config.modo === "todasMenos" && !config.unidadeExcluida) {
+            throw new Error("Selecione a unidade que ficará de fora.");
+          }
+          const unidades = config.modo === "uma"
+            ? [config.unidadeUnica]
+            : config.modo === "selecionadas"
+              ? config.selecionadas
+              : [];
+          const meta = {
+            nome: valores.nome.trim(),
+            ano: String(valores.ano).trim(),
+            unidades,
+            unidadesExcluidas: config.modo === "todasMenos" ? [config.unidadeExcluida] : [],
+            todasUnidades: config.modo !== "uma" && config.modo !== "selecionadas",
+          };
+          if (!guiasAtualizadas.length) {
+            await updateDoc(doc(db, "sincronismos", item.id), meta);
+            return;
+          }
+          await atualizarSincronismo(item.id, meta, guiasAtualizadas);
+        },
+      });
+    } catch (error) {
+      console.error("Erro ao carregar as guias do sincronismo:", error);
+      setErro("Não foi possível carregar as guias do sincronismo.");
+    } finally {
+      setSalvando(false);
+    }
+  };
   const salvarEditor = async () => {
     if (!editor || salvando) return;
     setSalvando(true);
-    try { await editor.salvar(valoresEditor); setEditor(null); setSucesso("Alterações salvas."); setTimeout(() => setSucesso(""), 3500); }
+    try { await editor.salvar(valoresEditor, editor.guias, editor.unidades); setEditor(null); setSucesso("Alterações salvas."); setTimeout(() => setSucesso(""), 3500); }
     catch (error) { console.error("Erro ao editar registro:", error); setErro(error.message || "Não foi possível salvar as alterações."); }
     finally { setSalvando(false); }
   };
@@ -839,16 +978,18 @@ export default function MaisModal({
 
   if (tela) {
     const telaEspecial = ["sincronismo", "materia", "usuario"].includes(tela);
+    const editandoSincronismo = tela === "r-sincronismo" && editor?.tipo === "sincronismo";
 
     return (
       <BottomSheetShell
         title={TITULOS[tela]}
-        description={DESCRICOES[tela]}
+        description={editandoSincronismo ? "Atualize os dados e os segmentos das guias." : DESCRICOES[tela]}
         icon={iconeDaTela}
         onClose={onClose}
         onCloseButton={voltar}
         headerAction={acaoRelacionada && <AcaoRelacionada acao={acaoRelacionada} onClick={abrirTelaRelacionada} />}
-        maxWidth="max-w-xl"
+        maxWidth="max-w-4xl"
+        minHeight="min-h-[80dvh]"
       >
         <div className="space-y-6">
           {sucesso && <div className="mb-6 flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700"><CheckCircle2 size={16} /> {sucesso}</div>}
@@ -976,27 +1117,161 @@ export default function MaisModal({
 
             {tela === "r-materia" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar matéria..." className="flex-1 bg-transparent text-sm outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{carregandoMaterias ? <Vazio>Carregando matérias...</Vazio> : materias.filter((materia) => filtra(materia.nome, materia.key)).length === 0 ? <Vazio>Nenhuma matéria encontrada.</Vazio> : materias.filter((materia) => filtra(materia.nome, materia.key)).map((materia) => (<ItemLista key={materia.key} titulo={materia.nome} subtitulo="Matéria" editar={() => abrirEditor("matéria", [{ id: "nome", label: "Nome da matéria", value: materia.nome }], async (valores) => updateDoc(doc(db, "materias_db", materia.key), { nome: valores.nome.trim() }))} excluir={() => excluirMateria(materia)} desabilitado={salvando} />))}</div></div>)}
 
-            {tela === "r-segmento" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar série ou segmento..." className="flex-1 bg-transparent text-sm outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{segmentos.filter((s) => filtra(s.nome, s.id)).length === 0 ? <Vazio>Nenhum segmento cadastrado no banco.</Vazio> : segmentos.filter((s) => filtra(s.nome, s.id)).map((s) => (<ItemLista key={s.id} titulo={s.nome} subtitulo="Série / Segmento" editar={() => abrirEditor("segmento", [{ id: "nome", label: "Nome do segmento", value: s.nome }], async (v) => updateDoc(doc(db, "segmentos_db", s.id), { nome: v.nome.trim() }))} excluir={() => handleExcluirSegmento(s.id, s.nome)} />))}</div></div>)}
+            {tela === "r-segmento" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar série ou segmento..." className="flex-1 bg-transparent text-sm outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{segmentos.filter((s) => filtra(s.nome, s.id)).length === 0 ? <Vazio>Nenhum segmento cadastrado no banco.</Vazio> : segmentos.filter((s) => filtra(s.nome, s.id)).map((s) => (<ItemLista key={s.id} titulo={s.nome} subtitulo="Série / Segmento" editar={() => abrirEditor("segmento", [{ id: "nome", label: "Nome do segmento", value: s.nome }], async (v) => renomearSegmento(s.id, s.nome, v.nome))} excluir={() => handleExcluirSegmento(s.id, s.nome)} />))}</div></div>)}
 
-            {tela === "r-sincronismo" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar sincronismo..." className="flex-1 bg-transparent text-sm outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{sincronismos.filter((item) => filtra(item.nome, item.materiaNome, item.materia, item.ano)).length === 0 ? <Vazio>Nenhum sincronismo encontrado.</Vazio> : sincronismos.filter((item) => filtra(item.nome, item.materiaNome, item.materia, item.ano)).map((item) => (<ItemLista key={item.id} titulo={item.nome} subtitulo={`${item.materiaNome || item.materia} · ${item.ano}`} editar={() => abrirEditor("sincronismo", [{ id: "nome", label: "Nome", value: item.nome }, { id: "ano", label: "Ano", value: item.ano }], async (v) => updateDoc(doc(db, "sincronismos", item.id), { nome: v.nome.trim(), ano: String(v.ano).trim() }))} excluir={() => excluirSincronismo(item)} desabilitado={salvando} />))}</div></div>)}
+            {tela === "r-sincronismo" && !editandoSincronismo && (
+              <div className="space-y-5">
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
+                  <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3">
+                    <Search size={18} className="text-gray-400" />
+                    <input
+                      value={busca}
+                      onChange={(event) => setBusca(event.target.value)}
+                      placeholder="Buscar sincronismo..."
+                      className="flex-1 bg-transparent text-sm outline-none"
+                    />
+                  </div>
+                  <select
+                    value={anoSincronismoFiltro}
+                    onChange={(event) => setAnoSincronismoFiltro(event.target.value)}
+                    aria-label="Filtrar sincronismos por ano"
+                    className={field}
+                  >
+                    <option value="">Todos os anos</option>
+                    {anosSincronismos.map((ano) => <option key={ano} value={ano}>{ano}</option>)}
+                    {sincronismos.some((item) => !String(item.ano ?? "").trim()) && <option value="sem-ano">Sem ano</option>}
+                  </select>
+                </div>
+                <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
+                  {sincronismosFiltrados.length === 0
+                    ? <Vazio>Nenhum sincronismo encontrado.</Vazio>
+                    : sincronismosFiltrados.map((item) => (
+                        <ItemLista
+                          key={item.id}
+                          titulo={item.nome}
+                          subtitulo={`${item.materiaNome || item.materia} · ${item.ano}`}
+                          editar={() => abrirEditorSincronismo(item)}
+                          excluir={() => excluirSincronismo(item)}
+                          desabilitado={salvando}
+                        />
+                      ))}
+                </div>
+              </div>
+            )}
 
             {tela === "r-calendario" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar calendário..." className="flex-1 bg-transparent text-sm outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{calendarios.filter((c) => filtra(c.nome, c.inicio, c.fim)).length === 0 ? <Vazio>Nenhum calendário encontrado.</Vazio> : calendarios.filter((c) => filtra(c.nome, c.inicio, c.fim)).map((c) => (<ItemLista key={c.id} titulo={c.nome} subtitulo={`${fmt(c.inicio)} até ${fmt(c.fim)}`} editar={() => abrirEditor("calendário", [{ id: "nome", label: "Nome", value: c.nome }, { id: "inicio", label: "Data inicial", tipo: "date", value: c.inicio }, { id: "fim", label: "Data final", tipo: "date", value: c.fim }], async (v) => updateDoc(doc(db, "calendarios", c.id), { nome: v.nome.trim(), inicio: v.inicio, fim: v.fim }))} excluir={() => excluirCalendario(c)} />))}</div></div>)}
 
             {tela === "r-excecao" && !calSel && (<div className="space-y-5"><p className="mb-3 text-sm text-gray-500">Escolha o calendário:</p>{listaCalendarios}</div>)}
 
-            {tela === "r-excecao" && calSel && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por motivo, unidade, série ou turma..." className="flex-1 bg-transparent text-sm outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{excecoesVisiveis(calSel).filter((e) => filtra(e.motivo, unidadeDaExcecao(e), e.serie, e.turma, e.tipo, e.dataInicio, e.dataFim)).length === 0 ? <Vazio>Nenhuma exceção neste calendário.</Vazio> : excecoesVisiveis(calSel).filter((e) => filtra(e.motivo, unidadeDaExcecao(e), e.serie, e.turma, e.tipo, e.dataInicio, e.dataFim)).map((e) => (<ItemLista key={e.id} titulo={`${fmt(e.dataInicio)}${e.dataFim && e.dataFim !== e.dataInicio ? ` até ${fmt(e.dataFim)}` : ""}`} subtitulo={`${e.motivo} · ${unidadeDaExcecao(e) || "Todas as unidades"} · ${e.tipo === "todas" ? "Toda a unidade" : e.tipo === "serie" ? e.serie : e.turma}`} editar={() => abrirEditor("exceção", [{ id: "dataInicio", label: "Data inicial", tipo: "date", value: e.dataInicio }, { id: "dataFim", label: "Data final", tipo: "date", value: e.dataFim || e.dataInicio }, { id: "motivo", label: "Motivo", value: e.motivo }], async (v) => updateDoc(doc(db, "calendarios", calSel.id), { excecoes: (calSel.excecoes || []).map((item) => item === e ? { ...item, dataInicio: v.dataInicio, dataFim: v.dataFim, motivo: v.motivo.trim() } : item) }))} excluir={() => removerExcecao(e.id)} />))}</div></div>)}
+            {tela === "r-excecao" && calSel && (
+              <div className="space-y-5">
+                <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3">
+                  <Search size={18} className="text-gray-400" />
+                  <input
+                    value={busca}
+                    onChange={(event) => setBusca(event.target.value)}
+                    placeholder="Buscar por motivo, unidade, série ou turma..."
+                    className="flex-1 bg-transparent text-sm outline-none"
+                  />
+                </div>
+                {excecoesFiltradas.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700">
+                      <input
+                        type="checkbox"
+                        checked={todasExcecoesVisiveisSelecionadas}
+                        onChange={(event) => setExcecoesSelecionadas((atuais) => {
+                          const proximas = new Set(atuais);
+                          if (event.target.checked) excecoesFiltradas.forEach((item) => proximas.add(item.id));
+                          else excecoesFiltradas.forEach((item) => proximas.delete(item.id));
+                          return proximas;
+                        })}
+                        className="h-4 w-4 accent-black"
+                      />
+                      Selecionar todas as listadas
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => removerExcecoes(excecoesSelecionadasVisiveis.map((item) => item.id))}
+                        disabled={!excecoesSelecionadasVisiveis.length || salvando || !podeTurma}
+                        className="rounded-lg bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Excluir selecionadas ({excecoesSelecionadasVisiveis.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removerExcecoes([], true)}
+                        disabled={salvando || !podeTurma}
+                        className="rounded-lg border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Excluir todas
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <div className="max-h-[50vh] overflow-y-auto">
+                  {excecoesFiltradas.length === 0
+                    ? <Vazio>Nenhuma exceção neste calendário.</Vazio>
+                    : excecoesFiltradas.map((e) => (
+                      <ItemLista
+                        key={e.id}
+                        leading={(
+                          <input
+                            type="checkbox"
+                            checked={excecoesSelecionadas.has(e.id)}
+                            onChange={(event) => setExcecoesSelecionadas((atuais) => {
+                              const proximas = new Set(atuais);
+                              if (event.target.checked) proximas.add(e.id);
+                              else proximas.delete(e.id);
+                              return proximas;
+                            })}
+                            aria-label={`Selecionar exceção ${e.motivo}`}
+                            className="h-4 w-4 shrink-0 accent-black"
+                          />
+                        )}
+                        titulo={`${fmt(e.dataInicio)}${e.dataFim && e.dataFim !== e.dataInicio ? ` até ${fmt(e.dataFim)}` : ""}`}
+                        subtitulo={`${e.motivo} · ${unidadeDaExcecao(e) || "Todas as unidades"} · ${e.tipo === "todas" ? "Toda a unidade" : e.tipo === "serie" ? e.serie : e.turma}`}
+                        editar={() => abrirEditor("exceção", [
+                          { id: "dataInicio", label: "Data inicial", tipo: "date", value: e.dataInicio },
+                          { id: "dataFim", label: "Data final", tipo: "date", value: e.dataFim || e.dataInicio },
+                          { id: "motivo", label: "Motivo", value: e.motivo },
+                        ], async (v) => updateDoc(doc(db, "calendarios", calSel.id), {
+                          excecoes: (calSel.excecoes || []).map((item) => item === e
+                            ? { ...item, dataInicio: v.dataInicio, dataFim: v.dataFim, motivo: v.motivo.trim() }
+                            : item),
+                        }))}
+                        excluir={() => removerExcecao(e.id)}
+                        desabilitado={salvando}
+                      />
+                    ))}
+                </div>
+              </div>
+            )}
 
             {tela === "ver-sincronismo" && (
               <div className="w-full space-y-4">
-                <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-[#f7f7f7] px-4">
-                  <Search size={18} className="shrink-0 text-gray-400" />
-                  <input value={busca} onChange={(event) => setBusca(event.target.value)} placeholder="Buscar sincronismo..." className="min-h-12 w-full bg-transparent text-sm text-gray-900 outline-none placeholder:text-gray-400" />
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
+                  <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-[#f7f7f7] px-4">
+                    <Search size={18} className="shrink-0 text-gray-400" />
+                    <input value={busca} onChange={(event) => setBusca(event.target.value)} placeholder="Buscar sincronismo..." className="min-h-12 w-full bg-transparent text-sm text-gray-900 outline-none placeholder:text-gray-400" />
+                  </div>
+                  <select
+                    value={anoSincronismoFiltro}
+                    onChange={(event) => setAnoSincronismoFiltro(event.target.value)}
+                    aria-label="Filtrar sincronismos por ano"
+                    className={field}
+                  >
+                    <option value="">Todos os anos</option>
+                    {anosSincronismos.map((ano) => <option key={ano} value={ano}>{ano}</option>)}
+                    {sincronismos.some((item) => !String(item.ano ?? "").trim()) && <option value="sem-ano">Sem ano</option>}
+                  </select>
                 </div>
                 <div className="max-h-[55vh] divide-y divide-gray-200 overflow-y-auto">
-                  {sincronismos.filter((item) => filtra(item.nome, item.materiaNome, item.materia, item.ano)).length === 0
-                    ? <Vazio>{sincronismos.length ? "Nenhum sincronismo corresponde à busca." : "Nenhum sincronismo cadastrado."}</Vazio>
-                    : sincronismos.filter((item) => filtra(item.nome, item.materiaNome, item.materia, item.ano)).map((item) => (
-                      <button key={item.id} type="button" onClick={() => { onNavigate?.({ key: item.materia, ano: item.ano }); onClose(); }} className="flex min-h-[76px] w-full items-center gap-4 px-2 py-4 text-left transition-colors hover:bg-gray-50">
+                  {sincronismosFiltrados.length === 0
+                    ? <Vazio>{sincronismos.length ? "Nenhum sincronismo corresponde à busca ou ao ano." : "Nenhum sincronismo cadastrado."}</Vazio>
+                    : sincronismosFiltrados.map((item) => (
+                      <button key={item.id} type="button" onClick={() => { onNavigate?.({ key: item.materia, ano: item.ano, syncId: item.id }); onClose(); }} className="flex min-h-[76px] w-full items-center gap-4 px-2 py-4 text-left transition-colors hover:bg-gray-50">
                         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-700"><Eye size={18} /></span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-semibold text-gray-900">{item.nome}</span>
@@ -1036,7 +1311,166 @@ export default function MaisModal({
               </div>
             )}
 
-            {editor && (<section className="mt-6 space-y-4 border-t border-gray-200 pt-6"><div><h3 className="text-base font-bold text-gray-900">Editar {editor.titulo}</h3><p className="mt-1 text-xs text-gray-500">Atualize os campos e salve as alterações.</p></div>{editor.campos.map((campo) => (<label key={campo.id} className="block"><Label>{campo.label}</Label>{campo.tipo === "select" ? (<select value={valoresEditor[campo.id] ?? ""} onChange={(event) => setValoresEditor((atuais) => ({ ...atuais, [campo.id]: event.target.value }))} className={field}>{campo.opcoes.map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}</select>) : (<input type={campo.tipo || "text"} value={valoresEditor[campo.id] ?? ""} onChange={(event) => setValoresEditor((atuais) => ({ ...atuais, [campo.id]: event.target.value }))} className={field} />)}</label>))}<div className="flex justify-end gap-2"><button type="button" onClick={() => setEditor(null)} className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50">Cancelar</button><button type="button" onClick={salvarEditor} disabled={salvando} className={`${btnPrimary} w-auto px-5 py-2.5`}>{salvando ? "Salvando..." : "Salvar alterações"}</button></div></section>)}
+            {editor && (
+              <section className="mt-6 space-y-4 border-t border-gray-200 pt-6">
+                <div>
+                  <h3 className="text-base font-bold text-gray-900">Editar {editor.titulo}</h3>
+                  <p className="mt-1 text-xs text-gray-500">Atualize os campos e salve as alterações.</p>
+                </div>
+                {editor.campos.map((campo) => (
+                  <label key={campo.id} className="block">
+                    <Label>{campo.label}</Label>
+                    {campo.tipo === "select" ? (
+                      <select
+                        value={valoresEditor[campo.id] ?? ""}
+                        onChange={(event) => setValoresEditor((atuais) => ({ ...atuais, [campo.id]: event.target.value }))}
+                        className={field}
+                      >
+                        {campo.opcoes.map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}
+                      </select>
+                    ) : (
+                      <input
+                        type={campo.tipo || "text"}
+                        value={valoresEditor[campo.id] ?? ""}
+                        onChange={(event) => setValoresEditor((atuais) => ({ ...atuais, [campo.id]: event.target.value }))}
+                        className={field}
+                      />
+                    )}
+                  </label>
+                ))}
+                {editor.tipo === "sincronismo" && (
+                  <section className="space-y-4 rounded-xl border border-gray-200 p-4">
+                    <div>
+                      <h4 className="text-sm font-bold text-gray-900">Unidades disponíveis</h4>
+                      <p className="mt-1 text-xs text-gray-500">Escolha onde este sincronismo poderá ser consultado.</p>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {[
+                        ["todas", "Todas"],
+                        ["uma", "Somente uma"],
+                        ["selecionadas", "Escolher várias"],
+                        ["todasMenos", "Todas menos uma"],
+                      ].map(([valor, rotulo]) => (
+                        <label key={valor} className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border px-3 py-3 text-sm font-medium ${editor.unidades.modo === valor ? "border-gray-900 bg-gray-900 text-white" : "border-gray-200 bg-white text-gray-700"}`}>
+                          <input
+                            type="radio"
+                            name="modo-unidades-sincronismo"
+                            checked={editor.unidades.modo === valor}
+                            onChange={() => setEditor((atual) => ({
+                              ...atual,
+                              unidades: { ...atual.unidades, modo: valor },
+                            }))}
+                            className="accent-black"
+                          />
+                          {rotulo}
+                        </label>
+                      ))}
+                    </div>
+                    {editor.unidades.modo === "uma" && (
+                      <select
+                        value={editor.unidades.unidadeUnica}
+                        onChange={(event) => setEditor((atual) => ({
+                          ...atual,
+                          unidades: { ...atual.unidades, unidadeUnica: event.target.value },
+                        }))}
+                        className={field}
+                      >
+                        <option value="">Selecione a unidade</option>
+                        {todasUnidades.map((unidade) => <option key={unidade} value={unidade}>{unidade}</option>)}
+                      </select>
+                    )}
+                    {editor.unidades.modo === "todasMenos" && (
+                      <select
+                        value={editor.unidades.unidadeExcluida}
+                        onChange={(event) => setEditor((atual) => ({
+                          ...atual,
+                          unidades: { ...atual.unidades, unidadeExcluida: event.target.value },
+                        }))}
+                        className={field}
+                      >
+                        <option value="">Unidade que ficará de fora</option>
+                        {todasUnidades.map((unidade) => <option key={unidade} value={unidade}>{unidade}</option>)}
+                      </select>
+                    )}
+                    {editor.unidades.modo === "selecionadas" && (
+                      <div className="grid max-h-48 grid-cols-1 gap-x-6 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
+                        {todasUnidades.map((unidade) => {
+                          const marcado = editor.unidades.selecionadas.includes(unidade);
+                          return (
+                            <label key={unidade} className="flex min-h-11 cursor-pointer items-center gap-3 border-b border-gray-100 px-2 py-2 text-sm text-gray-700">
+                              <input
+                                type="checkbox"
+                                checked={marcado}
+                                onChange={() => setEditor((atual) => ({
+                                  ...atual,
+                                  unidades: {
+                                    ...atual.unidades,
+                                    selecionadas: marcado
+                                      ? atual.unidades.selecionadas.filter((nome) => nome !== unidade)
+                                      : [...atual.unidades.selecionadas, unidade],
+                                  },
+                                }))}
+                                className="h-4 w-4 accent-black"
+                              />
+                              {unidade}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                )}
+                {editor.tipo === "sincronismo" && (
+                  <section className="space-y-3 rounded-xl border border-gray-200 p-4">
+                    <div>
+                      <h4 className="text-sm font-bold text-gray-900">Segmentos por guia</h4>
+                      <p className="mt-1 text-xs text-gray-500">Marque para atribuir e desmarque para remover um segmento.</p>
+                    </div>
+                    {editor.guias.length === 0 ? (
+                      <p className="text-sm text-amber-800">Este sincronismo não possui guias cadastradas para editar segmentos.</p>
+                    ) : (
+                      <div className="max-h-[45vh] space-y-3 overflow-y-auto">
+                        {editor.guias.map((guia) => (
+                          <div key={guia.id} className="rounded-lg border border-gray-100 p-3">
+                            <p className="mb-2 truncate text-sm font-semibold text-gray-900">{guia.nome}</p>
+                            <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
+                              {editor.opcoesSegmento.map((segmento) => {
+                                const marcado = guia.segmentos.includes(segmento);
+                                return (
+                                  <label key={segmento} className="flex min-h-10 cursor-pointer items-center gap-2 border-b border-gray-100 px-2 py-2 text-sm text-gray-700">
+                                    <input
+                                      type="checkbox"
+                                      checked={marcado}
+                                      onChange={() => setEditor((atual) => ({
+                                        ...atual,
+                                        guias: atual.guias.map((item) => item.id !== guia.id
+                                          ? item
+                                          : {
+                                            ...item,
+                                            segmentos: marcado
+                                              ? item.segmentos.filter((nome) => nome !== segmento)
+                                              : [...item.segmentos, segmento],
+                                          }),
+                                      }))}
+                                      className="h-4 w-4 accent-black"
+                                    />
+                                    {segmento}
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setEditor(null)} className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50">Cancelar</button>
+                  <button type="button" onClick={salvarEditor} disabled={salvando} className={`${btnPrimary} w-auto px-5 py-2.5`}>{salvando ? "Salvando..." : "Salvar alterações"}</button>
+                </div>
+              </section>
+            )}
           </div>}
         </div>
       </BottomSheetShell>

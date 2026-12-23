@@ -14,6 +14,7 @@ export function useCalendarData(uid) {
   const [currentWeeks, setCurrentWeeks] = useState([]);
   const [currentAulas, setCurrentAulas] = useState({});
   const [currentCaps, setCurrentCaps] = useState({});
+  const [currentModulos, setCurrentModulos] = useState({});
   const [currentSemanas, setCurrentSemanas] = useState({});
   const [currentAulaIdx, setCurrentAulaIdx] = useState({});
   const [currentModelo, setCurrentModelo] = useState("aula");
@@ -83,27 +84,47 @@ export function useCalendarData(uid) {
     return candidatos.filter((item) => chaves.has(normalizarMateria(item.materia)) || chaves.has(normalizarMateria(item.materiaNome)));
   };
 
-  const fetchAbas = useCallback(async (disc, ano, key, unidadesUsuario = []) => {
-    const cacheKey = `${uid || "public"}:${ano}:${key}:${unidadesUsuario.join(",")}:unit-aware-v4`;
+  const fetchAbas = useCallback(async (disc, ano, key, unidadesUsuario = [], porGuia = false, sincronismoId = null) => {
+    const cacheKey = `${uid || "public"}:${ano}:${key}:${unidadesUsuario.join(",")}:unit-aware-v6:${porGuia ? "guide" : "segment"}:${sincronismoId || "all"}`;
     if (abasCacheRef.current.has(cacheKey)) return abasCacheRef.current.get(cacheKey);
     if (abasRequestsRef.current.has(cacheKey)) return abasRequestsRef.current.get(cacheKey);
     const request = (async () => {
       const persistentKey = `calplan:abas:${cacheKey}`;
       const salvo = uid ? await getCachedData(uid, persistentKey) : null;
       if (salvo) { abasCacheRef.current.set(cacheKey, salvo.data); return salvo.data; }
-      const sincronismos = await sincronismosDaMateria(ano, key, disc);
+      const sincronismos = (await sincronismosDaMateria(ano, key, disc))
+        .filter((item) => !sincronismoId || item.id === sincronismoId);
       let lista;
       if (sincronismos.length) {
         const guias = await Promise.all(sincronismos.map((sync) => guiasDoSincronismo(sync.id)));
-        lista = sincronismos.flatMap((sync, index) => guias[index].flatMap((guia) => (guia.segmentos || (guia.segmento ? [guia.segmento] : [])).map((segmento) => ({
-          id: JSON.stringify({ syncId: sync.id, guiaId: guia.id, segmento }),
-          segmento,
-          syncId: sync.id,
-          todasUnidades: sync.todasUnidades !== false,
-          unidades: Array.isArray(sync.unidades) ? sync.unidades : [],
-          unidadesExcluidas: Array.isArray(sync.unidadesExcluidas) ? sync.unidadesExcluidas : [],
-          rotulo: `${segmento} · ${sync.nome || "Sincronismo"} / ${guia.nome || "Guia"}`,
-        }))));
+        lista = sincronismos.flatMap((sync, index) => guias[index].flatMap((guia) => {
+          const segmentos = [...new Set((Array.isArray(guia.segmentos) ? guia.segmentos : (guia.segmento ? [guia.segmento] : []))
+            .map((segmento) => String(segmento || "").trim())
+            .filter(Boolean))];
+          if (!segmentos.length) return [];
+          const dadosGuia = {
+            syncId: sync.id,
+            guiaId: guia.id,
+            segmentos,
+            todasUnidades: sync.todasUnidades !== false,
+            unidades: Array.isArray(sync.unidades) ? sync.unidades : [],
+            unidadesExcluidas: Array.isArray(sync.unidadesExcluidas) ? sync.unidadesExcluidas : [],
+          };
+          if (porGuia) {
+            return [{
+              ...dadosGuia,
+              id: JSON.stringify({ syncId: sync.id, guiaId: guia.id }),
+              segmento: segmentos[0] || "",
+              rotulo: `${sync.nome || "Sincronismo"} / ${guia.nome || "Guia"}`,
+            }];
+          }
+          return segmentos.map((segmento) => ({
+            ...dadosGuia,
+            id: JSON.stringify({ syncId: sync.id, guiaId: guia.id, segmento }),
+            segmento,
+            rotulo: `${segmento} · ${sync.nome || "Sincronismo"} / ${guia.nome || "Guia"}`,
+          }));
+        }));
       } else if (disc.abas) lista = disc.abas;
       else {
         if (!disc.id) throw new Error("Não foi encontrado um sincronismo cadastrado para esta matéria e ano.");
@@ -182,12 +203,13 @@ export function useCalendarData(uid) {
   const processar = useCallback((rows) => {
     const modelo = detectarModelo(rows);
     setCurrentModelo(modelo);
-    if (modelo === "semana") processarModeloSemana(rows, setCurrentWeeks, setCurrentSemanas, setCurrentAulaIdx);
-    else processarModeloAula(rows, setCurrentWeeks, setCurrentAulas, setCurrentCaps);
+    setCurrentModulos({});
+    if (modelo === "semana") processarModeloSemana(rows, setCurrentWeeks, setCurrentSemanas, setCurrentAulaIdx, setCurrentModulos);
+    else processarModeloAula(rows, setCurrentWeeks, setCurrentAulas, setCurrentCaps, setCurrentModulos);
   }, []);
 
   return {
-    dadosCache, currentWeeks, currentAulas, currentCaps, currentSemanas,
+    dadosCache, currentWeeks, currentAulas, currentCaps, currentModulos, currentSemanas,
     currentAulaIdx, currentModelo, fetchAbas, carregarAba, processar,
   };
 }
@@ -249,9 +271,9 @@ function detectarColunas(rows) {
   Object.keys(padrao).forEach((k) => { if (col[k] === undefined) col[k] = padrao[k]; });
   return { col, headerRow, aulaHeaderRow };
 }
-function processarModeloAula(rows, setCurrentWeeks, setCurrentAulas, setCurrentCaps) {
+function processarModeloAula(rows, setCurrentWeeks, setCurrentAulas, setCurrentCaps, setCurrentModulos) {
   const { col, headerRow, aulaHeaderRow } = detectarColunas(rows);
-  const aulasMap = {}, capsMap = {};
+  const aulasMap = {}, capsMap = {}, modulosMap = {};
 
   for (let i = aulaHeaderRow + 1; i < rows.length; i++) {
     const r = rows[i]; if (!r) continue;
@@ -275,6 +297,8 @@ function processarModeloAula(rows, setCurrentWeeks, setCurrentAulas, setCurrentC
       (capsMap[c] = capsMap[c] || []).push(linha);
     });
   }
+
+  Object.assign(modulosMap, extrairModulosTabela(rows));
 
   const semanas = [], chavesUsadas = {};
   const temPeriodo = col.seg > 0;
@@ -308,6 +332,7 @@ function processarModeloAula(rows, setCurrentWeeks, setCurrentAulas, setCurrentC
   setCurrentWeeks(semanas);
   setCurrentAulas(aulasMap);
   setCurrentCaps(capsMap);
+  setCurrentModulos(modulosMap);
 }
 function extrairAulasDaDivisao(texto) {
   const aulas = [];
@@ -318,7 +343,7 @@ function extrairAulasDaDivisao(texto) {
   });
   return aulas;
 }
-function processarModeloSemana(rows, setCurrentWeeks, setCurrentSemanas, setCurrentAulaIdx) {
+function processarModeloSemana(rows, setCurrentWeeks, setCurrentSemanas, setCurrentAulaIdx, setCurrentModulos) {
   let headerRow = -1;
   for (let i = 0; i < Math.min(rows.length, 40); i++) {
     if ((rows[i] || []).some((c) => nh(c).startsWith("segunda"))) { headerRow = i; break; }
@@ -340,7 +365,8 @@ function processarModeloSemana(rows, setCurrentWeeks, setCurrentSemanas, setCurr
       if (j <= lim) return;
       const n = nh(c); if (!n) return;
       const set = (k, cond) => { if (cond && rc[k] === undefined) rc[k] = j; };
-      set("sem", n.startsWith("semana")); set("tema", n.startsWith("tema"));
+      set("sem", n.startsWith("semana") || n.startsWith("aula") || n === "sem" || n.startsWith("sem."));
+      set("tema", n.startsWith("tema"));
       set("mod", n.startsWith("modulo")); set("div", n.startsWith("divisao"));
       set("obj", n.startsWith("objetivo"));
       set("sala", n.startsWith("exercicio") && n.includes("sala"));
@@ -384,6 +410,7 @@ function processarModeloSemana(rows, setCurrentWeeks, setCurrentSemanas, setCurr
         nums.forEach((num) => {
           if (semanasMap[num]) return;
           semanasMap[num] = d;
+          (aulaIdx[num] = aulaIdx[num] || []).push(num);
           d.aulas.forEach((a) => { (aulaIdx[a.num] = aulaIdx[a.num] || []).push(num); });
         });
       }
@@ -392,4 +419,37 @@ function processarModeloSemana(rows, setCurrentWeeks, setCurrentSemanas, setCurr
   setCurrentWeeks(semanas);
   setCurrentSemanas(semanasMap);
   setCurrentAulaIdx(aulaIdx);
+  setCurrentModulos(extrairModulosTabela(rows));
+}
+
+function extrairModulosTabela(rows) {
+  const modulosMap = {};
+  for (let i = 0; i < rows.length; i += 1) {
+    const r = rows[i] || [];
+    const indiceModulo = r.findIndex((celula) => ehCabecalhoModulo(celula));
+    if (indiceModulo < 0) continue;
+
+    const indiceTema = r.findIndex((celula, index) => index > indiceModulo && /^tema\b/.test(norm(celula)));
+    const indiceConteudo = r.findIndex((celula, index) => index > indiceModulo && /^(conteudo|conteúdo|descricao|descrição|texto)\b/.test(norm(celula)));
+    const temaCol = indiceTema >= 0 ? indiceTema : indiceModulo + 1;
+    const conteudoCol = indiceConteudo >= 0 ? indiceConteudo : indiceModulo + 2;
+
+    for (let j = i + 1; j < rows.length; j += 1) {
+      const linha = rows[j] || [];
+      if (!linha.some((celula) => String(celula || "").trim())) break;
+      const numero = String(cel(linha, indiceModulo)).match(/\d+/)?.[0];
+      if (!numero) continue;
+      const tema = cel(linha, temaCol);
+      const conteudo = cel(linha, conteudoCol);
+      if (!tema && !conteudo) continue;
+      (modulosMap[numero] = modulosMap[numero] || []).push({ tema, conteudo });
+    }
+    break;
+  }
+  return modulosMap;
+}
+
+function ehCabecalhoModulo(celula) {
+  const valor = norm(celula).replace(/[^a-z0-9]+/g, "");
+  return valor === "m" || valor === "mod" || valor === "mods" || valor === "modulo" || valor === "modulos";
 }

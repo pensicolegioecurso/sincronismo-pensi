@@ -110,7 +110,7 @@ export default function MobileBottomNav({
               })}
 
               {onRequests && <SheetItem icon={UserRound} label="Solicitações" badge={requestCount} onClick={() => { setIsSheetOpen(false); onRequests(); }} />}
-              {onAssistant && <SheetItem icon={Bot} label="Conversar com o agente" onClick={() => { setIsSheetOpen(false); onAssistant(); }} />}
+              {onAssistant && <SheetItem icon={Bot} label="Conversar com o bot" onClick={() => { setIsSheetOpen(false); onAssistant(); }} />}
 
               {(items.length > 2 || onRequests || onAssistant || temAtalhos) && <div className="my-3 h-px w-full bg-gray-100" />}
 

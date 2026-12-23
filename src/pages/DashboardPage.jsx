@@ -23,7 +23,7 @@ import ChatPage from "../features/chat/ChatPage";
 import FeedbackModal from "../features/feedback/FeedbackModal";
 import FeedbackManagement from "../features/feedback/FeedbackManagement";
 import { obterDataConviteFeedback } from "../features/feedback/feedbackConfig";
-import { Eye, FileSpreadsheet, FileText, Download, CalendarDays, Users, Building2, ClipboardCheck } from "lucide-react";
+import { Eye, FileSpreadsheet, FileText, Download, CalendarDays, Users, Building2, ClipboardCheck, ArrowUp } from "lucide-react";
 import { arrayUnion, collection, doc, getDoc, onSnapshot, query, updateDoc, where } from "firebase/firestore";
 import { db } from "../services/firebase";
 import { limparNotificacoesPushDeMensagens } from "../services/pushNotifications";
@@ -234,7 +234,8 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
       card.ano || "2026",
       card.unidade,
       card.turma,
-      perfilAtivo
+      perfilAtivo,
+      card.syncId
     );
   };
 
@@ -398,10 +399,10 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
           isSidebarCollapsed ? "lg:pl-[72px]" : "lg:pl-[260px]"
         }`}
       >
-        <main className="flex h-[95dvh] max-h-full w-full min-h-0 flex-none flex-col overflow-hidden bg-white sm:rounded-xl sm:border sm:border-gray-200 sm:shadow-sm">
+        <main className="relative flex h-[95dvh] max-h-full w-full min-h-0 flex-none flex-col overflow-hidden bg-white sm:rounded-xl sm:border sm:border-gray-200 sm:shadow-sm">
           
           {/* AQUI É ONDE A MÁGICA ACONTECE: Renderiza o MaisView se viewAtiva === "mais" */}
-          <div ref={contentScrollRef} className="flex-1 overflow-y-auto w-full">
+          <div id="dashboard-content-scroll" ref={contentScrollRef} className="flex-1 overflow-y-auto w-full">
             <div className={`mx-auto w-full max-w-[1200px] px-4 py-8 sm:px-8 ${viewAtiva === "solicitacoes" || viewAtiva === "notificacoes" ? "" : "hidden"}`}>
               <AffiliationRequestsControl
                 user={user}
@@ -455,7 +456,7 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
                 />
               </div>
             ) : viewAtiva === "agente" ? (
-              <div className="h-[740px] w-full overflow-hidden">
+              <div className="h-full min-h-0 w-full overflow-hidden">
                 <ChatPage onClose={() => setViewAtiva("dashboard")} />
               </div>
             ) : viewAtiva === "mais" ? (
@@ -551,6 +552,16 @@ export default function DashboardPage({ onNavigate, perfilAtivo, perfisDisponive
               </div>
             )}
           </div>
+          {viewAtiva === "dashboard" && activeTab === "feed" && (
+            <button
+              type="button"
+              onClick={() => contentScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" })}
+              aria-label="Voltar ao topo do feed"
+              className="absolute bottom-5 right-5 z-[80] flex h-11 w-11 items-center justify-center rounded-full bg-[#111] text-white shadow-lg transition hover:bg-black"
+            >
+              <ArrowUp size={19} />
+            </button>
+          )}
         </main>
       </div>
 

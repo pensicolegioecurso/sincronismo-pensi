@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Mail, Users, BookOpen, UserPlus } from "lucide-react";
+import { LogIn, Users, BookOpen, UserPlus } from "lucide-react";
 import salta from "../../assets/home/salta.png";
 import agendaedu from "../../assets/home/agendaedu.png";
 import atlas from "../../assets/home/atlas.png";
@@ -87,8 +87,8 @@ export default function Hero({
             onClick={onLogin} 
             className="flex flex-1 items-center justify-center gap-3 bg-white border border-gray-200 text-gray-800 px-6 py-3.5 rounded-xl font-semibold text-[15px] hover:bg-gray-50 transition-colors shadow-sm"
           >
-            <Mail size={18} />
-            Entrar com e-mail
+            <LogIn size={18} />
+            Entrar na conta
           </button>
         </div>
 

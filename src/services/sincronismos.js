@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   query,
   setDoc,
@@ -91,6 +92,35 @@ export async function salvarSincronismo(meta, guias) {
   }
 }
 
+export async function atualizarSincronismo(sincronismoId, meta, guias) {
+  const guiasNormalizadas = guias.map((guia) => {
+    const segmentos = [...new Set((Array.isArray(guia.segmentos) ? guia.segmentos : []).filter(Boolean))];
+    return {
+      referencia: doc(db, "sincronismos", sincronismoId, "guias", guia.id),
+      dados: { segmento: segmentos[0] || "", segmentos },
+      segmentos,
+    };
+  });
+  const segmentosAtribuidos = [...new Set(guiasNormalizadas.flatMap((guia) => guia.segmentos))];
+  const atualizacoes = [
+    ...guiasNormalizadas.map(({ referencia, dados }) => ({ referencia, dados })),
+    {
+      referencia: doc(db, "sincronismos", sincronismoId),
+      dados: { ...meta, segmentos: segmentosAtribuidos },
+    },
+  ];
+
+  for (let inicio = 0; inicio < atualizacoes.length; inicio += MAX_OPERACOES_POR_LOTE) {
+    const batch = writeBatch(db);
+    atualizacoes
+      .slice(inicio, inicio + MAX_OPERACOES_POR_LOTE)
+      .forEach(({ referencia, dados }) => batch.update(referencia, dados));
+    await batch.commit();
+  }
+
+  await invalidarCachePorPrefixo("calplan:");
+}
+
 export async function carregarLinhasGuia(sincronismoId, guia) {
   if (Array.isArray(guia.rows)) return guia.rows;
   const partesSnap = await getDocs(collection(db, "sincronismos", sincronismoId, "guias", guia.id, "partes"));
@@ -100,6 +130,59 @@ export async function carregarLinhasGuia(sincronismoId, guia) {
     .map((parte) => parte.texto || "")
     .join("");
   return texto ? JSON.parse(texto) : [];
+}
+
+export async function carregarConteudoDiaSincronismo(sincronismoId, guiaId, data) {
+  const referencia = doc(db, "sincronismos", sincronismoId, "guias", guiaId, "conteudos_dias", data);
+  const snapshot = await getDoc(referencia);
+  if (!snapshot.exists()) return null;
+  const conteudo = snapshot.data();
+  return {
+    titulo: String(conteudo.titulo ?? ""),
+    ementa: String(conteudo.ementa ?? ""),
+    observacao: String(conteudo.observacao ?? ""),
+    campos: conteudo.campos && typeof conteudo.campos === "object" ? conteudo.campos : {},
+    caixinhas: Array.isArray(conteudo.caixinhas) ? conteudo.caixinhas : [],
+  };
+}
+
+function montarConteudoDia(conteudo) {
+  const payload = {
+    titulo: String(conteudo.titulo ?? ""),
+    ementa: String(conteudo.ementa ?? ""),
+    observacao: String(conteudo.observacao ?? ""),
+    campos: conteudo.campos && typeof conteudo.campos === "object" ? conteudo.campos : {},
+    caixinhas: (Array.isArray(conteudo.caixinhas) ? conteudo.caixinhas : [])
+      .filter((caixinha) => caixinha && (String(caixinha.titulo || "").trim() || String(caixinha.texto || "").trim()))
+      .map((caixinha) => ({
+        id: String(caixinha.id || ""),
+        titulo: String(caixinha.titulo || "").trim(),
+        texto: String(caixinha.texto || "").trim(),
+      })),
+  };
+  if (new TextEncoder().encode(JSON.stringify(payload)).length > MAX_TEXTO_POR_DOCUMENTO) {
+    throw new Error("O conteúdo deste dia excede o limite permitido.");
+  }
+  return payload;
+}
+
+export async function salvarConteudoDiaSincronismo(sincronismoId, guiaId, data, conteudo) {
+  const payload = montarConteudoDia(conteudo);
+  await setDoc(doc(db, "sincronismos", sincronismoId, "guias", guiaId, "conteudos_dias", data), payload);
+  return payload;
+}
+
+export async function salvarConteudoSemanaSincronismo(sincronismoId, guiaId, datas, conteudo) {
+  const payload = montarConteudoDia(conteudo);
+  const datasValidas = [...new Set((datas || []).map((data) => String(data || "").trim()).filter(Boolean))];
+  if (!datasValidas.length) throw new Error("Não foi possível identificar os dias desta semana.");
+
+  const batch = writeBatch(db);
+  datasValidas.forEach((data) => {
+    batch.set(doc(db, "sincronismos", sincronismoId, "guias", guiaId, "conteudos_dias", data), payload);
+  });
+  await batch.commit();
+  return payload;
 }
 
 export async function obterCatalogoSincronismos(uid) {

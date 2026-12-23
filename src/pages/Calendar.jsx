@@ -7,6 +7,11 @@ import { DISCIPLINAS_POR_ANO } from "../utils/disciplinas";
 import { obterDataAtual } from "../config/dataAtual";
 import { NOMES_MES } from "../utils/formatters";
 import { salvarCheck, editarCheck, excluirCheck, gerarIdCheck } from "../services/firestoreChecks";
+import {
+  carregarConteudoDiaSincronismo,
+  salvarConteudoDiaSincronismo,
+  salvarConteudoSemanaSincronismo,
+} from "../services/sincronismos";
 import { obterCatalogoSincronismos } from "../services/sincronismos";
 import Loading from "../components/Loading";
 import CalendarHeader from "../components/calendar/CalendarHeader";
@@ -81,10 +86,11 @@ function dataLocalString(data) {
 const chaveMateriaAno = (materia, ano) => JSON.stringify([String(ano), String(materia)]);
 const ABAS_VAZIAS = [];
 
-export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSelecionada, turmaPreSelecionada, perfilAtivo }) {
+export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSelecionada, turmaPreSelecionada, perfilAtivo, sincronismoId }) {
   const { user } = useAuth();
   const cargos = [...(Array.isArray(user?.cargos) ? user.cargos : []), user?.cargo].filter(Boolean).map((cargo) => String(cargo).toLowerCase());
   const perfilNormalizado = normalizar(perfilAtivo);
+  const podeEditarConteudo = cargos.some((cargo) => ["admin", "administrador", "nucleo"].includes(normalizar(cargo)));
   const modoConferencia = perfilNormalizado
     ? ["admin", "administrador", "nucleo", "regional"].includes(perfilNormalizado)
     : cargos.some((cargo) => normalizar(cargo) && ["admin", "administrador", "nucleo", "regional"].includes(normalizar(cargo)));
@@ -106,6 +112,9 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
   const abas = abasPorMateriaAno[chaveMateriaAtiva] || ABAS_VAZIAS;
   const [serie, setSerie] = useState("");
   const [turmaSelecionada, setTurmaSelecionada] = useState("");
+  const guiaSelecionada = abas.find((aba) => (aba.id || aba) === serie);
+  const sincronismoIdGuia = typeof guiaSelecionada === "object" ? guiaSelecionada?.syncId : "";
+  const guiaIdSelecionada = typeof guiaSelecionada === "object" ? guiaSelecionada?.guiaId : "";
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [mesIdx, setMesIdx] = useState(0);
@@ -114,6 +123,10 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
   const dataSelecionada = diaSelecionado
     ? dataLocalString(currentWeeks[diaSelecionado.weekIdx]?.datas?.[diaSelecionado.diaIdx])
     : null;
+  const [conteudoDia, setConteudoDia] = useState(null);
+  const [carregandoConteudoDia, setCarregandoConteudoDia] = useState(false);
+  const [salvandoConteudoDia, setSalvandoConteudoDia] = useState(false);
+  const [erroConteudoDia, setErroConteudoDia] = useState("");
   const { checksSet, checksDocumentos, setChecksSet, carregandoChecks, sincronizarCheckLocal, removerCheckLocal } = useChecksDoProfessor(user?.uid, dataSelecionada, !modoConferencia && Boolean(dataSelecionada));
   const checksAtivos = useMemo(() => {
     const descartados = new Set();
@@ -168,7 +181,7 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
           || DISCIPLINAS_POR_ANO["2026"]?.[par.materia]
           || { nome: par.materia };
         try {
-          const lista = await fetchAbas(materiaDisc, par.ano, par.materia, modoConferencia ? [] : unidadesUsuario);
+          const lista = await fetchAbas(materiaDisc, par.ano, par.materia, modoConferencia ? [] : unidadesUsuario, modoConferencia, sincronismoId);
           return [chave, lista || []];
         } catch (erro) {
           console.error(`Erro ao buscar guias de ${par.materia} (${par.ano}):`, erro);
@@ -192,7 +205,31 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
     setError(false);
     carregarAbasDoProfessor();
     return () => { ativo = false; };
-  }, [user, disciplinaKey, ano, fetchAbas, modoConferencia, unidadesUsuario]);
+  }, [user, disciplinaKey, ano, fetchAbas, modoConferencia, unidadesUsuario, sincronismoId]);
+
+  useEffect(() => {
+    let ativo = true;
+    if (!sincronismoIdGuia || !guiaIdSelecionada || !dataSelecionada) {
+      setConteudoDia(null);
+      setCarregandoConteudoDia(false);
+      setErroConteudoDia("");
+      return undefined;
+    }
+
+    setConteudoDia(null);
+    setCarregandoConteudoDia(true);
+    setErroConteudoDia("");
+    carregarConteudoDiaSincronismo(sincronismoIdGuia, guiaIdSelecionada, dataSelecionada)
+      .then((conteudo) => { if (ativo) setConteudoDia(conteudo); })
+      .catch((erro) => {
+        if (!ativo) return;
+        console.error("Erro ao carregar conteúdo personalizado do dia:", erro);
+        setErroConteudoDia("Não foi possível carregar as edições deste dia.");
+      })
+      .finally(() => { if (ativo) setCarregandoConteudoDia(false); });
+
+    return () => { ativo = false; };
+  }, [sincronismoIdGuia, guiaIdSelecionada, dataSelecionada]);
 
   const opcoesProfessor = useMemo(() => {
     if (!user || !Object.keys(abasPorMateriaAno).length) return [];
@@ -395,8 +432,6 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
   }, [opcoesDaUnidade, turmaSelecionada, disciplinaAtualKey, anoAtual]);
 
   const unidadeAtiva = modoConferencia ? (unidadePreSelecionada || "") : (unidadeSelecionada || opcaoSelecionada?.unidade || "");
-  const guiaSelecionada = abas.find((aba) => (aba.id || aba) === serie);
-
   const listaTurmasParaCheck = useMemo(() => {
     return Object.entries(turmasProfessorPorUnidade).flatMap(([unidade, turmas]) =>
       turmas.map((registroTurma) => ({
@@ -427,6 +462,8 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
   const diaAlvoSelecionado = diaSelecionado ? currentWeeks[diaSelecionado.weekIdx]?.datas?.[diaSelecionado.diaIdx] : null;
   const dataAlvoSelecionada = diaAlvoSelecionado ? `${diaAlvoSelecionado.getFullYear()}-${String(diaAlvoSelecionado.getMonth() + 1).padStart(2, "0")}-${String(diaAlvoSelecionado.getDate()).padStart(2, "0")}` : "";
   const alvosCheckSelecionados = obterAlvosCheck(dataAlvoSelecionada);
+  const tituloDiaOverride = typeof conteudoDia?.titulo === "string" ? conteudoDia.titulo : null;
+  const podeEditarConteudoDia = podeEditarConteudo && Boolean(sincronismoIdGuia && guiaIdSelecionada);
 
   async function handleCheck({ semanaIdx, diaNome, aulaIndex, tipo, aplicacoes }) {
     if (!user) return;
@@ -464,6 +501,35 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
       console.error("Erro ao editar check:", err);
       await informarUsuario("Não foi possível editar o registro. Tente novamente.", "Falha ao editar");
       return false;
+    }
+  }
+
+  async function handleSalvarConteudoDia(conteudo, alcance = "dia", datasSemana = []) {
+    if (!podeEditarConteudoDia || !dataSelecionada) return false;
+    setSalvandoConteudoDia(true);
+    setErroConteudoDia("");
+    try {
+      const salvo = alcance === "semana"
+        ? await salvarConteudoSemanaSincronismo(
+          sincronismoIdGuia,
+          guiaIdSelecionada,
+          datasSemana,
+          conteudo
+        )
+        : await salvarConteudoDiaSincronismo(
+          sincronismoIdGuia,
+          guiaIdSelecionada,
+          dataSelecionada,
+          conteudo
+        );
+      setConteudoDia(salvo);
+      return true;
+    } catch (erro) {
+      console.error("Erro ao salvar conteúdo personalizado do dia:", erro);
+      setErroConteudoDia(erro.message || "Não foi possível salvar as edições deste dia.");
+      return false;
+    } finally {
+      setSalvandoConteudoDia(false);
     }
   }
 
@@ -563,6 +629,7 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
                 unidadeSelecionada={unidadeAtiva}
                 maxWeeks={maxWeeks}
                 onLoadMore={() => setMaxWeeks((atual) => atual + 12)}
+                tituloDiaEditado={tituloDiaOverride}
               />
             </div>
           </div>
@@ -590,6 +657,12 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
               serie={serie}
               alvosCheck={alvosCheckSelecionados}
               podeRegistrarChecks={Boolean(user && !modoConferencia && opcaoSelecionada?.aba)}
+              podeEditarConteudoDia={podeEditarConteudoDia}
+              conteudoDia={conteudoDia}
+              carregandoConteudoDia={carregandoConteudoDia}
+              salvandoConteudoDia={salvandoConteudoDia}
+              erroConteudoDia={erroConteudoDia}
+              onSalvarConteudoDia={handleSalvarConteudoDia}
             />
           </aside>
         </div>

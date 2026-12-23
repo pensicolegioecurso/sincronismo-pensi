@@ -6,7 +6,7 @@ import AuthBackButton from "../components/auth/AuthBackButton";
 import AuthCard from "../components/auth/AuthCard";
 import AuthError from "../components/auth/AuthError";
 import AuthFormField from "../components/auth/AuthFormField";
-import RedefineSidePanel from "../components/redefine/RedefineSidePanel";
+import AuthSidePanel from "../components/auth/AuthSidePanel";
 import RedefineSuccess from "../components/redefine/RedefineSuccess";
 import TurnstileChallenge from "../components/auth/TurnstileChallenge";
 import AuthLegalLinks from "../components/auth/AuthLegalLinks";
@@ -61,19 +61,25 @@ export default function Redefine({ onNavigate }) {
   }
 
   return (
-    <main className={`relative isolate min-h-screen flex items-center justify-center ${pwaMode ? "bg-white px-0 py-0" : "bg-white px-4 py-8 sm:bg-[#F1F2F4] sm:px-6 sm:py-12"}`}>
+    <main className={`relative isolate min-h-screen flex items-center justify-center ${pwaMode ? "bg-white px-0 py-0" : "bg-white px-4 py-3 sm:bg-[#F1F2F4] sm:px-6 sm:py-4"}`}>
       {!pwaMode && <AuthBackButton onClick={() => onNavigate("login")} label="Voltar" />}
 
-      <AuthCard maxWidth="max-w-[900px]" pwaMode={pwaMode}>
-        <div className={`grid ${pwaMode ? "grid-cols-1" : "grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-center mt-4"}`}>
-          
-          {/* Painel Lateral Esquerdo (Estilo Home) */}
-          <div className={`${pwaMode ? "hidden" : "order-2 lg:order-1 flex flex-col items-start text-left h-full pt-2"}`}>
-            <RedefineSidePanel enviado={enviado} />
-          </div>
-
-          {/* Coluna do Formulário com Divisória */}
-          <div className={`${pwaMode ? "order-1 w-full px-5 pb-8" : "order-1 lg:order-2 w-full max-w-md mx-auto lg:max-w-none lg:border-l border-gray-100 lg:pl-12"}`}>
+      <AuthCard maxWidth="max-w-[900px]" pwaMode={pwaMode} compact>
+        <div className={`grid grid-cols-1 ${pwaMode ? "" : "mt-2 md:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] md:items-stretch md:gap-8"}`}>
+          {!pwaMode && (
+            <div className="hidden md:block md:border-r md:border-gray-200 md:pr-8">
+              <AuthSidePanel
+                icon={Mail}
+                title={enviado ? "Confira seu e-mail" : "Recupere sua senha"}
+                lower
+                centerContent
+                description={enviado
+                  ? "Enviamos as instruções para o endereço informado. Siga o link para criar uma nova senha."
+                  : "Informe seu e-mail institucional para receber um link seguro de redefinição."}
+              />
+            </div>
+          )}
+          <div className={`${pwaMode ? "w-full px-5 pb-8" : "w-full max-w-[360px] mx-auto"}`}>
             {pwaMode && (
               <header className="-mx-5 px-5 pt-[max(32px,env(safe-area-inset-top))]">
                 <div className="mb-6 flex justify-center">
@@ -96,8 +102,8 @@ export default function Redefine({ onNavigate }) {
               />
             ) : (
               <div className={pwaMode ? "mt-7" : ""}>
-                <AuthError>{erro}</AuthError>
-                <form onSubmit={handleSubmit} className="space-y-4">
+                <AuthError compact>{erro}</AuthError>
+                <form onSubmit={handleSubmit} className="space-y-3">
                   <AuthFormField
                     id="redefine-email"
                     label="E-mail institucional"
@@ -107,38 +113,41 @@ export default function Redefine({ onNavigate }) {
                     placeholder="nome@pensi.com.br"
                     icon={Mail}
                     required
+                    compact
                   />
 
                   {pwaMode && (
-                    <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
+                    <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} compact />
                   )}
 
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full flex items-center justify-center gap-2 bg-[#111111] text-white rounded-full px-5 py-4 mt-2 text-[14px] font-bold hover:bg-black transition-colors disabled:opacity-60"
-                  >
-                    {loading ? (
-                      <>
-                        <span className="w-4 h-4 border-[2px] border-[#111111] border-t-transparent rounded-full animate-spin" />
-                        Enviando...
-                      </>
-                    ) : (
-                      <>
-                        Enviar link
-                        <ArrowRight className="w-4 h-4" strokeWidth={2.5} />
-                      </>
-                    )}
-                  </button>
+                  <div className={pwaMode ? "" : "pt-2"}>
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="w-full flex items-center justify-center gap-2 bg-[#111111] text-white rounded-full px-5 py-3 text-[14px] font-bold hover:bg-black transition-colors disabled:opacity-60"
+                    >
+                      {loading ? (
+                        <>
+                          <span className="w-4 h-4 border-[2px] border-[#111111] border-t-transparent rounded-full animate-spin" />
+                          Enviando...
+                        </>
+                      ) : (
+                        <>
+                          Enviar link
+                          <ArrowRight className="w-4 h-4" strokeWidth={2.5} />
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </form>
 
                 {!pwaMode && (
-                  <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
+                  <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} compact />
                 )}
 
                 {!pwaMode && (
-                  <div className="mt-6 text-center pt-5 border-t border-gray-100">
-                    <p className="text-[13px] font-medium text-gray-500">
+                  <div className="mt-4 text-center pt-3 border-t border-gray-100">
+                    <p className="text-xs font-medium text-gray-500">
                       Lembrou sua senha?{" "}
                       <button
                         type="button"
@@ -152,7 +161,7 @@ export default function Redefine({ onNavigate }) {
                 )}
               </div>
             )}
-            <AuthLegalLinks />
+            <AuthLegalLinks compact />
           </div>
         </div>
       </AuthCard>

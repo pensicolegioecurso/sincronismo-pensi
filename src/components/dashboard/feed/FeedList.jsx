@@ -211,7 +211,7 @@ function FeedPost({ post, comentariosAbertos, toggleComentarios, user, perfil, f
   if (post.tipo?.startsWith("affiliation_")) {
     const aprovada = post.tipo === "affiliation_approved";
     return (
-      <article id={`feed-post-${post.id}`} className={`mb-4 flex items-start gap-3 rounded-2xl border bg-white p-5 shadow-sm sm:p-6 ${aprovada ? "border-emerald-100" : "border-rose-100"}`}>
+      <article id={`feed-post-${post.id}`} className={`flex items-start gap-3 rounded-2xl border bg-white p-5 shadow-sm sm:p-6 ${aprovada ? "border-emerald-100" : "border-rose-100"}`}>
         <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${aprovada ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
           {aprovada ? <CheckCircle2 size={19} /> : <CircleX size={19} />}
         </span>
@@ -227,11 +227,11 @@ function FeedPost({ post, comentariosAbertos, toggleComentarios, user, perfil, f
   }
 
   return (
-    <article id={`feed-post-${post.id}`} className="mb-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm transition hover:border-gray-300 hover:shadow-md sm:p-6">
+    <article id={`feed-post-${post.id}`} className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
       {/* Topo */}
       <div className="mb-4 flex items-start justify-between gap-4">
         <div className="flex items-center gap-3">
-          <button type="button" onClick={() => perfil && onProfileOpen?.(perfil)} disabled={!perfil} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-base font-bold text-gray-600 transition-colors hover:bg-gray-200">
+          <button type="button" onClick={() => perfil && onProfileOpen?.(perfil)} disabled={!perfil} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#111] text-base font-bold text-white">
             {inicialProf}
           </button>
           <div className="flex min-w-0 flex-col gap-0.5">
@@ -244,11 +244,19 @@ function FeedPost({ post, comentariosAbertos, toggleComentarios, user, perfil, f
             <span className="text-xs font-medium text-gray-400">{post.dataHoraFormatada}</span>
           </div>
         </div>
-
-        {/* Favorito */}
-        {post.professorUid && post.professorUid !== user?.uid && (
-          <button type="button" aria-label={favorito ? "Remover dos favoritos" : "Adicionar aos favoritos"} onClick={() => onToggleFavorito?.(post.professorUid)} className="rounded-full p-2 text-gray-400 transition-colors hover:bg-rose-50 hover:text-rose-500">
-            <Heart size={18} className={favorito ? "fill-rose-500 text-rose-500" : ""} />
+        {post.professorUid && (
+          <button
+            type="button"
+            onClick={() => onToggleFavorito?.(post.professorUid)}
+            aria-label={favorito ? "Remover professor dos favoritos" : "Favoritar professor"}
+            className={`flex shrink-0 items-center gap-2 rounded-full border px-3 py-2 text-xs font-semibold transition-colors ${
+              favorito
+                ? "border-rose-200 bg-rose-50 text-rose-700"
+                : "border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-950"
+            }`}
+          >
+            <Heart size={15} className={favorito ? "fill-rose-500 text-rose-500" : ""} />
+            <span className="hidden sm:inline">{favorito ? "Remover favorito" : "Favoritar professor"}</span>
           </button>
         )}
       </div>
@@ -294,7 +302,7 @@ function FeedPost({ post, comentariosAbertos, toggleComentarios, user, perfil, f
       )}
 
       {/* Rodapé: ações */}
-      <div className="flex items-center gap-4 border-t border-gray-100 pt-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-gray-100 pt-3">
         <button type="button" onClick={() => onToggleCurtida?.(post)} aria-pressed={curtido} className={`flex items-center gap-2 text-xs font-medium transition-colors ${curtido ? "text-rose-600" : "text-gray-500 hover:text-rose-600"}`}>
           <Heart size={15} className={curtido ? "fill-rose-500" : ""} /> Curtir{post.curtidoPor?.length ? ` · ${post.curtidoPor.length}` : ""}
         </button>
@@ -315,7 +323,7 @@ function FeedPost({ post, comentariosAbertos, toggleComentarios, user, perfil, f
 
 export default function FeedList({ carregando, posts, comentariosAbertos, toggleComentarios, user, perfis = {}, favoritos = [], onToggleFavorito, onProfileOpen, podeDecidirJustificativa, onDecidirJustificativa, onToggleCurtida }) {
   return (
-    <div className="w-full space-y-4">
+    <div className="w-full space-y-3">
       {carregando && (
         <div className="flex flex-col">
           <SkeletonPost />

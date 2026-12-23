@@ -178,6 +178,7 @@ export default defineConfig(({ mode }) => {
         injectManifest: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,webp}'],
           globIgnores: ['**/sw.js'],
+          maximumFileSizeToCacheInBytes: 2.5 * 1024 * 1024,
         },
       }),
     ],

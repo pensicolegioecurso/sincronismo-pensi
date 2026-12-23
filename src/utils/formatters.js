@@ -40,6 +40,12 @@ export function resolverReferencia(texto) {
   const n = nh(texto).replace(/[ªº°]/g, "");
   if (!n) return { tipo: null, nums: [] };
   const SEP = "(?:;|,|\\/|&|\\+|-|–|—|\\be\\b|\\ba\\b|\\bate\\b)";
+  const RE_SEMANA = new RegExp("\\b(?:semanas?|sem\\.?)\\s*(\\d+(?:\\s*" + SEP + "\\s*(?:aulas?\\s*|semanas?\\s*|sem\\.?\\s*)?\\d+)*)");
+  const semana = n.match(RE_SEMANA);
+  if (semana) {
+    return { tipo: "semana", nums: extrairNumerosReferencia(semana[1]) };
+  }
+
   const RE = new RegExp("^(aulas?|semanas?|sem\\.?)?\\s*(\\d+(?:\\s*" + SEP + "\\s*(?:aulas?\\s*|semanas?\\s*|sem\\.?\\s*)?\\d+)*)");
   const m = n.match(RE);
   if (!m) return { tipo: null, nums: [] };
@@ -48,7 +54,16 @@ export function resolverReferencia(texto) {
   else if (/\bsemanas?\b|\bsem\b/.test(n)) tipo = "semana";
   else if (/\baulas?\b/.test(n)) tipo = "aula";
 
-  const toks = String(m[2]).match(/\d+|-|–|—|\bate\b|\ba\b/g) || [];
+  return { tipo, nums: extrairNumerosReferencia(m[2]) };
+}
+
+export function ehMarcadorProva(texto) {
+  const valor = nh(texto);
+  return /(?:^|[^a-z0-9])p[a-z0-9]*(?:$|[^a-z0-9])/i.test(valor);
+}
+
+function extrairNumerosReferencia(referencia) {
+  const toks = String(referencia).match(/\d+|-|–|—|\bate\b|\ba\b/g) || [];
   const out = [];
   let prev = null, intervalo = false;
   toks.forEach((t) => {
@@ -60,7 +75,7 @@ export function resolverReferencia(texto) {
       out.push(v); prev = v; intervalo = false;
     } else intervalo = true;
   });
-  return { tipo, nums: [...new Set(out)] };
+  return [...new Set(out)];
 }
 
 export const extrairAulas = (texto) => {
@@ -69,7 +84,7 @@ export const extrairAulas = (texto) => {
   
   const n = nh(str);
   // Se for evento/recesso/prova, ignora contagem de aula
-  if (/prova|feriado|recesso|revisao|avaliacao|simulado/i.test(n)) return [];
+  if (/prova|feriado|recesso|revisao|avaliacao|simulado/i.test(n) || ehMarcadorProva(n)) return [];
 
   // Pega todos os números. Ex: "Aula 1 e 2" vira [1, 2]
   const matches = str.match(/\d+/g);

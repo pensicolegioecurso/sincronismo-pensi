@@ -474,6 +474,18 @@ service cloud.firestore {
             && request.resource.data.texto is string;
           allow update, delete: if podeGerenciarSincronismos();
         }
+
+        match /conteudos_dias/{diaId} {
+          allow read: if podeLerSincronismo();
+          allow create, update: if podeGerenciarSincronismos()
+            && request.resource.data.keys().hasAll(['titulo', 'ementa', 'observacao', 'campos', 'caixinhas'])
+            && request.resource.data.keys().hasOnly(['titulo', 'ementa', 'observacao', 'campos', 'caixinhas'])
+            && request.resource.data.titulo is string
+            && request.resource.data.ementa is string
+            && request.resource.data.observacao is string
+            && request.resource.data.campos is map
+            && request.resource.data.caixinhas is list;
+        }
       }
     }
 
