@@ -10,6 +10,7 @@ import { obterInicioVinculoTurma } from "../../utils/vinculosTurmaMateria";
 import { obterDataAtual, obterLimiteDePendencias } from "../../config/dataAtual";
 import { ChevronLeft, ChevronRight, Filter, Download, Info, ChevronDown } from "lucide-react";
 import { agruparUnidades, extrairUnidades, unidadeDentroDoEscopo } from "../../utils/unidades";
+import { obterAnoLetivoAtual, obterValorPorAno } from "../../utils/anoLetivo";
 
 import { ChatModal } from "../../features/chat/components/ChatModal";
 import { useChatModal } from "../../features/chat/hooks/useChatModal";
@@ -281,6 +282,11 @@ export default function AdminOverview({
         email: normalizarTexto(data.email || ""), cargo: data.cargo || "", unidade: data.unidade || "",
         criadoEm: converterData(data.criadoEm) || new Date(0), turmas: data.turmas || "",
         disciplinas: data.disciplinas || [], unidadesInativas: data.unidadesInativas || [],
+        disciplinasPorAno: data.disciplinasPorAno || {},
+        turmasPorAno: data.turmasPorAno || {},
+        unidadesPorAno: data.unidadesPorAno || {},
+        unidadesInativasPorAno: data.unidadesInativasPorAno || {},
+        turmasInativasPorAno: data.turmasInativasPorAno || {},
         disciplinasVinculadasEm: data.disciplinasVinculadasEm || {}, vinculosTurmaMateria: data.vinculosTurmaMateria || [],
         turmasInativas: data.turmasInativas || [], cargos: data.cargos || [], unidadesComando: data.unidadesComando || [],
       };
@@ -523,7 +529,10 @@ export default function AdminOverview({
       return false;
     }
 
-    let professoresVisiveis = users.filter((user) => (user.disciplinas || []).length > 0);
+    const anoLetivo = obterAnoLetivoAtual();
+    let professoresVisiveis = users.filter((user) =>
+      (obterValorPorAno(user.disciplinasPorAno, anoLetivo, user.disciplinas || []) || []).length > 0
+    );
 
     if (isDiretor || isRegional) {
       professoresVisiveis = professoresVisiveis.filter((user) => obterUnidadesDoCampo(user.unidade).some((unidade) => unidadeEstaNoEscopo(unidade, unidadesEscopoNormalizadas)));
@@ -642,6 +651,7 @@ export default function AdminOverview({
 
   const rankingProfessores = useMemo(() => {
     if (carregando) return [];
+    const anoLetivo = obterAnoLetivoAtual();
     const hoje = dataLocalString(obterDataAtual());
     const inicioMes = dataLocalString(new Date(mesFiltro.getFullYear(), mesFiltro.getMonth(), 1));
     const fimMes = dataLocalString(new Date(mesFiltro.getFullYear(), mesFiltro.getMonth() + 1, 0));
@@ -665,7 +675,8 @@ export default function AdminOverview({
     const mapaProfessores = new Map();
     const professores = users.filter((user) => {
       const cargos = [...(Array.isArray(user.cargos) ? user.cargos : []), user.cargo].filter(Boolean).map(normalizarTexto);
-      return cargos.includes("professor") || (Array.isArray(user.disciplinas) && user.disciplinas.length > 0);
+      const disciplinas = obterValorPorAno(user.disciplinasPorAno, anoLetivo, user.disciplinas || []);
+      return cargos.includes("professor") || (Array.isArray(disciplinas) && disciplinas.length > 0);
     });
 
     const usuariosPorUid = new Map();

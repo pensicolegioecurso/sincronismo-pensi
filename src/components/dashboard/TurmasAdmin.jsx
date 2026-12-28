@@ -39,6 +39,7 @@ import { removerSincronismo } from "../../services/sincronismos";
 import * as XLSX from "xlsx";
 import { useSegmentos } from "../../hooks/useSegmentos";
 import RemoveModal from "./config/RemoveModal";
+import { obterAnoLetivoAtual, obterAnosDisponiveis } from "../../utils/anoLetivo";
 
 const TURNOS = ["M", "T"];
 
@@ -178,13 +179,19 @@ export default function TurmasAdmin({
   acaoPendente,
   onAcaoConsumida,
 }) {
-  const { todas: turmas = [], carregando: carregandoTurmas } = useTurmas();
+  const anoAtual = obterAnoLetivoAtual();
+  const [anoLetivo, setAnoLetivo] = useState(anoAtual);
+  const anosDisponiveis = useMemo(
+    () => obterAnosDisponiveis(anoAtual),
+    [anoAtual]
+  );
+  const { todas: turmas = [], carregando: carregandoTurmas } = useTurmas({ anoLetivo });
 
   const {
     todasUnidades = [],
     criarUnidade,
     excluirUnidade,
-  } = useUnidades();
+  } = useUnidades({ anoLetivo });
 
   const cargos = useMemo(() => normalizarCargos(perfilAtivo), [perfilAtivo]);
 
@@ -265,7 +272,7 @@ export default function TurmasAdmin({
   const [csvData, setCsvData] = useState([]);
   const [csvErros, setCsvErros] = useState([]);
   const [csvIgnoradas, setCsvIgnoradas] = useState([]);
-  const { segmentos } = useSegmentos();
+  const { segmentos } = useSegmentos({ anoLetivo });
 
   const [calendarios, setCalendarios] = useState([]);
   const [sincronismos, setSincronismos] = useState([]);
@@ -533,6 +540,7 @@ export default function TurmasAdmin({
         turno: novaTurma.turno,
         turma: nomeTurma,
         ativo: true,
+        anoLetivo,
         criadoEm: serverTimestamp(),
       });
 
@@ -553,7 +561,12 @@ export default function TurmasAdmin({
       return;
     }
 
-    if (!(await confirmarAcao({ title: "Excluir turma?", message: `Excluir a turma "${turma.turma}"?`, danger: true, confirmLabel: "Excluir" }))) return;
+    if (!(await confirmarAcao({
+      title: `Excluir turma · ${anoLetivo}`,
+      message: `Excluir a turma "${turma.turma}" somente do ano letivo ${anoLetivo}?\n\nOs registros dos anos anteriores não serão alterados.`,
+      danger: true,
+      confirmLabel: "Excluir deste ano",
+    }))) return;
 
     try {
       await deleteDoc(doc(db, "turmas_escolares", turma.id));
@@ -577,7 +590,12 @@ export default function TurmasAdmin({
         ? `\n\n${turmasDaUnidade.length} turma(s) também serão excluídas.`
         : "");
 
-    if (!(await confirmarAcao({ title: "Excluir unidade?", message: mensagem, danger: true, confirmLabel: "Excluir" }))) return;
+    if (!(await confirmarAcao({
+      title: `Excluir unidade · ${anoLetivo}`,
+      message: `${mensagem}\n\nEsta ação afetará somente o ano letivo ${anoLetivo}. Os anos anteriores não serão alterados.`,
+      danger: true,
+      confirmLabel: "Excluir deste ano",
+    }))) return;
 
     setSalvando(true);
 
@@ -673,6 +691,7 @@ export default function TurmasAdmin({
       unidadesNovas.forEach((nome) => {
         batch.set(doc(collection(db, "unidades_db")), {
           nome,
+          anoLetivo,
           criadoEm: serverTimestamp(),
         });
       });
@@ -681,6 +700,7 @@ export default function TurmasAdmin({
         batch.set(doc(collection(db, "turmas_escolares")), {
           ...item,
           ativo: true,
+          anoLetivo,
           criadoEm: serverTimestamp(),
           atualizadoEm: serverTimestamp(),
         });
@@ -952,6 +972,24 @@ export default function TurmasAdmin({
 
       <ConfigHeader />
 
+      <section className="flex flex-col gap-3 rounded-2xl border-2 border-black bg-white p-4 shadow-[3px_3px_0_#000] sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-xs font-black uppercase">Ano letivo</p>
+          <p className="mt-1 text-[11px] text-gray-500">
+            Segmentos, unidades e matérias são importados automaticamente do ano anterior.
+            Turmas não são reaproveitadas: elas devem ser cadastradas em cada ano.
+          </p>
+        </div>
+        <select
+          value={anoLetivo}
+          onChange={(event) => setAnoLetivo(event.target.value)}
+          className={`${inputClass} sm:w-44`}
+          aria-label="Ano letivo"
+        >
+          {anosDisponiveis.map((ano) => <option key={ano} value={ano}>{ano}</option>)}
+        </select>
+      </section>
+
       {erro &&
         !modalUnidade &&
         !modalTurma &&
@@ -1040,6 +1078,7 @@ export default function TurmasAdmin({
           inputClass={inputClass}
           buttonClass={buttonClass}
           salvando={salvando}
+          anoLetivo={anoLetivo}
         />
       )}
 
@@ -1056,6 +1095,7 @@ export default function TurmasAdmin({
           inputClass={inputClass}
           buttonClass={buttonClass}
           salvando={salvando}
+          anoLetivo={anoLetivo}
         />
       )}
 

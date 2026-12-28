@@ -32,6 +32,7 @@ import {
 } from "../../services/sincronismos";
 import { removerMateria } from "../../services/materias";
 import { MAIS_MENU_OPTIONS, obterMaisOpcoes } from "./maisOptions";
+import { obterAnoLetivoAtual, obterAnosDisponiveis } from "../../utils/anoLetivo";
 
 const TURNOS = ["M", "T"];
 
@@ -240,10 +241,13 @@ function AcaoRelacionada({ acao, onClick }) {
 export default function MaisModal({
   onClose, onNavigate, onScreenChange, perfilAtivo: _perfilDoPai, unidadesEscopo, onUsuarioCadastrado, inline = false, initialTela = null, initialMode = "adicionar",
 }) {
-  const { todas: turmas = [] } = useTurmas();
-  const { todasUnidades = [], criarUnidade, excluirUnidade } = useUnidades();
-  const { segmentos, criarSegmento, excluirSegmento, renomearSegmento } = useSegmentos();
-  const { materias, carregandoMaterias } = useMaterias();
+  const anoAtual = obterAnoLetivoAtual();
+  const [anoLetivo, setAnoLetivo] = useState(anoAtual);
+  const anosDisponiveis = useMemo(() => obterAnosDisponiveis(anoAtual), [anoAtual]);
+  const { todas: turmas = [] } = useTurmas({ anoLetivo });
+  const { todasUnidades = [], criarUnidade, excluirUnidade } = useUnidades({ anoLetivo });
+  const { segmentos, criarSegmento, excluirSegmento, renomearSegmento } = useSegmentos({ anoLetivo });
+  const { materias, carregandoMaterias } = useMaterias({ anoLetivo });
   const [perfilAtivo, setPerfilAtivo] = useState(null);
   const [perfilCarregando, setPerfilCarregando] = useState(true);
 
@@ -558,7 +562,12 @@ export default function MaisModal({
 
   const handleExcluirSegmento = async (id, nome) => {
     setErro(""); if (!adminNucleo) { setErro("Apenas Admin e Núcleo podem excluir segmentos."); return; }
-    if (!(await confirmarAcao({ title: "Excluir segmento?", message: `Excluir o segmento "${nome}"?`, danger: true, confirmLabel: "Excluir" }))) return;
+    if (!(await confirmarAcao({
+      title: `Excluir segmento · ${anoLetivo}`,
+      message: `Excluir o segmento "${nome}" somente do ano letivo ${anoLetivo}?\n\nOs registros dos anos anteriores não serão alterados.`,
+      danger: true,
+      confirmLabel: "Excluir deste ano",
+    }))) return;
     try { await excluirSegmento(id); }
     catch (e) { console.error(e); setErro("Erro ao excluir segmento."); }
   };
@@ -573,7 +582,7 @@ export default function MaisModal({
     setSalvando(true);
     try {
       await addDoc(collection(db, "turmas_escolares"), {
-        unidade: novaTurma.unidade, serie: novaTurma.serie, turno: novaTurma.turno, turma: nome, ativo: true, criadoEm: serverTimestamp(),
+        unidade: novaTurma.unidade, serie: novaTurma.serie, turno: novaTurma.turno, turma: nome, ativo: true, anoLetivo, criadoEm: serverTimestamp(),
       });
       concluir("Turma cadastrada com sucesso.");
     } catch (e) { console.error(e); setErro("Erro ao cadastrar turma."); } finally { setSalvando(false); }
@@ -723,7 +732,12 @@ export default function MaisModal({
   const excluirTurma = async (turma) => {
     setErro(""); if (!podeTurma) { setErro("Você não tem permissão para excluir turmas."); return; }
     if (!pertenceAoEscopo(turma.unidade, unidadesPermitidas)) { setErro("Você não tem permissão para excluir turmas dessa unidade."); return; }
-    if (!(await confirmarAcao({ title: "Excluir turma?", message: `Excluir a turma "${turma.turma}"?`, danger: true, confirmLabel: "Excluir" }))) return;
+    if (!(await confirmarAcao({
+      title: `Excluir turma · ${anoLetivo}`,
+      message: `Excluir a turma "${turma.turma}" somente do ano letivo ${anoLetivo}?\n\nOs registros dos anos anteriores não serão alterados.`,
+      danger: true,
+      confirmLabel: "Excluir deste ano",
+    }))) return;
     try { await deleteDoc(doc(db, "turmas_escolares", turma.id)); }
     catch (e) { console.error(e); setErro("Não foi possível excluir a turma."); }
   };
@@ -731,8 +745,15 @@ export default function MaisModal({
   const excluirUnidadeCompleta = async (nome) => {
     setErro(""); if (!adminNucleo) { setErro("Você não tem permissão para excluir unidades."); return; }
     const daUnidade = turmas.filter((t) => t.unidade === nome);
-    const msg = `Deseja excluir a unidade "${nome}"?` + (daUnidade.length ? `\n\n${daUnidade.length} turma(s) também serão excluídas.` : "");
-    if (!(await confirmarAcao({ title: "Confirmar exclusão?", message: msg, danger: true, confirmLabel: "Excluir" }))) return;
+    const msg = `Excluir a unidade "${nome}" somente do ano letivo ${anoLetivo}?` +
+      (daUnidade.length ? `\n\n${daUnidade.length} turma(s) deste ano também serão excluídas.` : "") +
+      "\n\nOs registros dos anos anteriores não serão alterados.";
+    if (!(await confirmarAcao({
+      title: `Excluir unidade · ${anoLetivo}`,
+      message: msg,
+      danger: true,
+      confirmLabel: "Excluir deste ano",
+    }))) return;
     setSalvando(true);
     try {
       const batch = writeBatch(db);
@@ -755,9 +776,14 @@ export default function MaisModal({
   };
 
   const excluirMateria = async (materia) => {
-    if (!(await confirmarAcao({ title: "Remover matéria?", message: `Remover "${materia.nome}" e os sincronismos vinculados?`, danger: true, confirmLabel: "Remover" }))) return;
+    if (!(await confirmarAcao({
+      title: `Remover matéria · ${anoLetivo}`,
+      message: `Remover "${materia.nome}" e os sincronismos vinculados somente do ano letivo ${anoLetivo}?\n\nOs registros dos anos anteriores não serão alterados.`,
+      danger: true,
+      confirmLabel: "Remover deste ano",
+    }))) return;
     setSalvando(true); setErro("");
-    try { await removerMateria(materia); }
+    try { await removerMateria(materia, anoLetivo); }
     catch (e) { console.error(e); setErro("Não foi possível remover a matéria."); } finally { setSalvando(false); }
   };
 
@@ -865,7 +891,10 @@ export default function MaisModal({
   const usuariosRemover = usuarios.filter(usuarioNoEscopo).filter((u) => filtra(u.nome, u.email)).sort((a, b) => String(a.nome || "").localeCompare(String(b.nome || ""), "pt-BR"));
   const unidadesRemover = unidadesPermitidas.filter((u) => filtra(u));
 
-  const abrirEditor = (titulo, campos, salvar) => { setValoresEditor(Object.fromEntries(campos.map((campo) => [campo.id, campo.value ?? ""]))); setEditor({ titulo, campos, salvar }); };
+  const abrirEditor = (titulo, campos, salvar, anoAplicacao = null) => {
+    setValoresEditor(Object.fromEntries(campos.map((campo) => [campo.id, campo.value ?? ""])));
+    setEditor({ titulo, campos, salvar, anoAplicacao });
+  };
   const abrirEditorSincronismo = async (item) => {
     if (salvando) return;
     setErro("");
@@ -951,6 +980,11 @@ export default function MaisModal({
   };
   const salvarEditor = async () => {
     if (!editor || salvando) return;
+    if (editor.anoAplicacao && !(await confirmarAcao({
+      title: `Confirmar alteração · ${editor.anoAplicacao}`,
+      message: `Esta alteração será aplicada somente ao ano letivo ${editor.anoAplicacao}. Dados dos anos anteriores não serão alterados.`,
+      confirmLabel: "Confirmar alteração",
+    }))) return;
     setSalvando(true);
     try { await editor.salvar(valoresEditor, editor.guias, editor.unidades); setEditor(null); setSucesso("Alterações salvas."); setTimeout(() => setSucesso(""), 3500); }
     catch (error) { console.error("Erro ao editar registro:", error); setErro(error.message || "Não foi possível salvar as alterações."); }
@@ -979,6 +1013,7 @@ export default function MaisModal({
   if (tela) {
     const telaEspecial = ["sincronismo", "materia", "usuario"].includes(tela);
     const editandoSincronismo = tela === "r-sincronismo" && editor?.tipo === "sincronismo";
+    const telaComAno = ["materia", "r-materia", "turma", "r-turma", "unidade", "r-unidade", "segmento", "r-segmento"].includes(tela);
 
     return (
       <BottomSheetShell
@@ -995,9 +1030,18 @@ export default function MaisModal({
           {sucesso && <div className="mb-6 flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700"><CheckCircle2 size={16} /> {sucesso}</div>}
           {erro && <div className="mb-6 rounded-xl bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">{erro}</div>}
 
+          {telaComAno && (
+            <label className="block max-w-xs">
+              <Label>Ano letivo</Label>
+              <select value={anoLetivo} onChange={(event) => setAnoLetivo(event.target.value)} className={field}>
+                {anosDisponiveis.map((ano) => <option key={ano} value={ano}>{ano}</option>)}
+              </select>
+            </label>
+          )}
+
           {tela === "sincronismo" && <SyncModal inline embedded onClose={() => setTela(null)} />}
 
-          {tela === "materia" && <MateriasModal inline embedded onClose={() => setTela(null)} />}
+          {tela === "materia" && <MateriasModal inline embedded anoLetivo={anoLetivo} onClose={() => setTela(null)} />}
 
           {tela === "usuario" && (
             <CadastrarUsuario
@@ -1109,15 +1153,15 @@ export default function MaisModal({
               </div>
             )}
 
-            {tela === "r-turma" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar turma..." className="flex-1 bg-transparent text-[16px] outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{turmasRemover.map((t) => <ItemLista key={t.id} titulo={t.turma} subtitulo={`${t.unidade} · ${t.serie} · ${t.turno === "M" ? "Manhã" : "Tarde"}`} editar={() => abrirEditor("turma", [{ id: "turma", label: "Nome da turma", value: t.turma }, { id: "serie", label: "Série", value: t.serie }, { id: "turno", label: "Turno", tipo: "select", value: t.turno || "M", opcoes: [["M", "Manhã"], ["T", "Tarde"]] }], async (v) => updateDoc(doc(db, "turmas_escolares", t.id), { turma: v.turma.trim(), serie: v.serie.trim(), turno: v.turno }))} excluir={() => excluirTurma(t)} />)}{turmasRemover.length === 0 && <Vazio>Nada encontrado.</Vazio>}</div></div>)}
+            {tela === "r-turma" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar turma..." className="flex-1 bg-transparent text-[16px] outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{turmasRemover.map((t) => <ItemLista key={t.id} titulo={t.turma} subtitulo={`${t.unidade} · ${t.serie} · ${t.turno === "M" ? "Manhã" : "Tarde"}`} editar={() => abrirEditor("turma", [{ id: "turma", label: "Nome da turma", value: t.turma }, { id: "serie", label: "Série", value: t.serie }, { id: "turno", label: "Turno", tipo: "select", value: t.turno || "M", opcoes: [["M", "Manhã"], ["T", "Tarde"]] }], async (v) => updateDoc(doc(db, "turmas_escolares", t.id), { turma: v.turma.trim(), serie: v.serie.trim(), turno: v.turno }), anoLetivo)} excluir={() => excluirTurma(t)} />)}{turmasRemover.length === 0 && <Vazio>Nada encontrado.</Vazio>}</div></div>)}
 
             {tela === "r-usuario" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar usuário..." className="flex-1 bg-transparent text-[16px] outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{usuariosRemover.map((u) => <ItemLista key={u.id} titulo={u.nome || "Sem nome"} subtitulo={`${u.email || "—"}${unidadesDoUsuario(u).length ? ` · ${unidadesDoUsuario(u).join(", ")}` : ""}`} excluir={() => excluirUsuario(u)} />)}{usuariosRemover.length === 0 && <Vazio>Nenhum usuário encontrado.</Vazio>}{temMaisUsuarios && <div ref={sentinelaUsuariosRef} className="flex min-h-10 items-center justify-center py-3 text-xs text-gray-400">{carregandoMaisUsuarios ? "Carregando mais usuários..." : busca.trim() ? <button type="button" onClick={() => carregarPaginaUsuarios()} className="font-semibold underline">Buscar em mais usuários</button> : "Role para carregar mais usuários"}</div>}</div></div>)}
 
-            {tela === "r-unidade" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar unidade..." className="flex-1 bg-transparent text-[16px] outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{unidadesRemover.map((u) => { const registros = turmas.filter((t) => t.unidade === u); const unicos = [...new Map(registros.map((t) => [`${normalizarBusca(t.turma)}|${normalizarBusca(t.serie)}|${t.turno || ""}`, t])).values()]; const expandida = unidadeExpandida === u; return <div key={u} className="border-b border-gray-100"><ItemLista titulo={u} subtitulo={`${unicos.length} ${unicos.length === 1 ? "turma cadastrada" : "turmas cadastradas"}`} onClick={() => setUnidadeExpandida(expandida ? null : u)} excluir={() => excluirUnidadeCompleta(u)} desabilitado={salvando} />{expandida && <div className="mt-2 space-y-1 px-3 pb-2">{unicos.length ? unicos.map((t) => <ItemLista key={`${t.id}-${t.turma}`} titulo={t.turma} subtitulo={`${t.serie || "Série não informada"} · ${t.turno === "M" ? "Manhã" : t.turno === "T" ? "Tarde" : "Turno não informado"}${t.ativo === false ? " · Inativa" : ""}`} editar={() => abrirEditor("turma", [{ id: "turma", label: "Nome da turma", value: t.turma }, { id: "serie", label: "Série", value: t.serie }, { id: "turno", label: "Turno", tipo: "select", value: t.turno || "M", opcoes: [["M", "Manhã"], ["T", "Tarde"]] }], async (v) => updateDoc(doc(db, "turmas_escolares", t.id), { turma: v.turma.trim(), serie: v.serie.trim(), turno: v.turno }))} />) : <p className="text-xs text-gray-500">Nenhuma turma cadastrada no banco.</p>}</div>}</div>; })}{unidadesRemover.length === 0 && <Vazio>Nada encontrado.</Vazio>}</div></div>)}
+            {tela === "r-unidade" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar unidade..." className="flex-1 bg-transparent text-[16px] outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{unidadesRemover.map((u) => { const registros = turmas.filter((t) => t.unidade === u); const unicos = [...new Map(registros.map((t) => [`${normalizarBusca(t.turma)}|${normalizarBusca(t.serie)}|${t.turno || ""}`, t])).values()]; const expandida = unidadeExpandida === u; return <div key={u} className="border-b border-gray-100"><ItemLista titulo={u} subtitulo={`${unicos.length} ${unicos.length === 1 ? "turma cadastrada" : "turmas cadastradas"}`} onClick={() => setUnidadeExpandida(expandida ? null : u)} excluir={() => excluirUnidadeCompleta(u)} desabilitado={salvando} />{expandida && <div className="mt-2 space-y-1 px-3 pb-2">{unicos.length ? unicos.map((t) => <ItemLista key={`${t.id}-${t.turma}`} titulo={t.turma} subtitulo={`${t.serie || "Série não informada"} · ${t.turno === "M" ? "Manhã" : t.turno === "T" ? "Tarde" : "Turno não informado"}${t.ativo === false ? " · Inativa" : ""}`} editar={() => abrirEditor("turma", [{ id: "turma", label: "Nome da turma", value: t.turma }, { id: "serie", label: "Série", value: t.serie }, { id: "turno", label: "Turno", tipo: "select", value: t.turno || "M", opcoes: [["M", "Manhã"], ["T", "Tarde"]] }], async (v) => updateDoc(doc(db, "turmas_escolares", t.id), { turma: v.turma.trim(), serie: v.serie.trim(), turno: v.turno }), anoLetivo)} />) : <p className="text-xs text-gray-500">Nenhuma turma cadastrada no banco.</p>}</div>}</div>; })}{unidadesRemover.length === 0 && <Vazio>Nada encontrado.</Vazio>}</div></div>)}
 
-            {tela === "r-materia" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar matéria..." className="flex-1 bg-transparent text-sm outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{carregandoMaterias ? <Vazio>Carregando matérias...</Vazio> : materias.filter((materia) => filtra(materia.nome, materia.key)).length === 0 ? <Vazio>Nenhuma matéria encontrada.</Vazio> : materias.filter((materia) => filtra(materia.nome, materia.key)).map((materia) => (<ItemLista key={materia.key} titulo={materia.nome} subtitulo="Matéria" editar={() => abrirEditor("matéria", [{ id: "nome", label: "Nome da matéria", value: materia.nome }], async (valores) => updateDoc(doc(db, "materias_db", materia.key), { nome: valores.nome.trim() }))} excluir={() => excluirMateria(materia)} desabilitado={salvando} />))}</div></div>)}
+            {tela === "r-materia" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar matéria..." className="flex-1 bg-transparent text-sm outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{carregandoMaterias ? <Vazio>Carregando matérias...</Vazio> : materias.filter((materia) => filtra(materia.nome, materia.key)).length === 0 ? <Vazio>Nenhuma matéria encontrada.</Vazio> : materias.filter((materia) => filtra(materia.nome, materia.key)).map((materia) => (<ItemLista key={materia.key} titulo={materia.nome} subtitulo="Matéria" editar={() => abrirEditor("matéria", [{ id: "nome", label: "Nome da matéria", value: materia.nome }], async (valores) => updateDoc(doc(db, "materias_db", materia.id || materia.key), { nome: valores.nome.trim() }), anoLetivo)} excluir={() => excluirMateria(materia)} desabilitado={salvando} />))}</div></div>)}
 
-            {tela === "r-segmento" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar série ou segmento..." className="flex-1 bg-transparent text-sm outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{segmentos.filter((s) => filtra(s.nome, s.id)).length === 0 ? <Vazio>Nenhum segmento cadastrado no banco.</Vazio> : segmentos.filter((s) => filtra(s.nome, s.id)).map((s) => (<ItemLista key={s.id} titulo={s.nome} subtitulo="Série / Segmento" editar={() => abrirEditor("segmento", [{ id: "nome", label: "Nome do segmento", value: s.nome }], async (v) => renomearSegmento(s.id, s.nome, v.nome))} excluir={() => handleExcluirSegmento(s.id, s.nome)} />))}</div></div>)}
+            {tela === "r-segmento" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar série ou segmento..." className="flex-1 bg-transparent text-sm outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{segmentos.filter((s) => filtra(s.nome, s.id)).length === 0 ? <Vazio>Nenhum segmento cadastrado no banco.</Vazio> : segmentos.filter((s) => filtra(s.nome, s.id)).map((s) => (<ItemLista key={s.id} titulo={s.nome} subtitulo="Série / Segmento" editar={() => abrirEditor("segmento", [{ id: "nome", label: "Nome do segmento", value: s.nome }], async (v) => renomearSegmento(s.id, s.nome, v.nome), anoLetivo)} excluir={() => handleExcluirSegmento(s.id, s.nome)} />))}</div></div>)}
 
             {tela === "r-sincronismo" && !editandoSincronismo && (
               <div className="space-y-5">

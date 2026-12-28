@@ -14,6 +14,7 @@ import ProfileTabs from "./profile/ProfileTabs";
 import ProfileCheckList from "./profile/ProfileCheckList";
 import { formatarCPF, normalizarCPF, validarCPF } from "../../services/cpfService";
 import { atualizarIdentidadeUsuario, obterIdentidadeUsuario } from "../../services/userIdentity";
+import { obterAnoLetivoAtual, obterValorPorAno } from "../../utils/anoLetivo";
 
 function normalizarTexto(t) {
   return String(t || "")
@@ -98,9 +99,16 @@ export default function TeacherProfileModal({ user, perfilAtivo, unidadesEscopo,
   const turmasAtivasPorUnidade = useMemo(() => {
     if (!user) return {};
 
-    const mapa = parseTurmasPorUnidade(user.turmas || "");
-    const inativasU = new Set(user.unidadesInativas || []);
-    const inativasT = new Set(user.turmasInativas || []);
+    const anoLetivo = obterAnoLetivoAtual();
+    const mapa = parseTurmasPorUnidade(
+      obterValorPorAno(user.turmasPorAno, anoLetivo, user.turmas || "")
+    );
+    const inativasU = new Set(
+      obterValorPorAno(user.unidadesInativasPorAno, anoLetivo, user.unidadesInativas || [])
+    );
+    const inativasT = new Set(
+      obterValorPorAno(user.turmasInativasPorAno, anoLetivo, user.turmasInativas || [])
+    );
     const resultado = {};
 
     Object.entries(mapa).forEach(([uni, turmas]) => {

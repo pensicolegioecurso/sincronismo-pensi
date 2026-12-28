@@ -41,6 +41,7 @@ import {
   parseTurmasPorUnidade,
   chaveTurma,
 } from "./utils/turmas";
+import { obterAnoLetivoAtual, obterValorPorAno } from "./utils/anoLetivo";
 
 const CARGOS_VALIDOS = [
   "admin",
@@ -133,10 +134,17 @@ function telaDoCargo(cargo) {
 function professorTemTurmaAtiva(user) {
   if (!user) return false;
 
-  const mapa = parseTurmasPorUnidade(user.turmas || "");
+  const anoLetivo = obterAnoLetivoAtual();
+  const mapa = parseTurmasPorUnidade(
+    obterValorPorAno(user.turmasPorAno, anoLetivo, user.turmas || "")
+  );
 
-  const inativasU = new Set(user.unidadesInativas || []);
-  const inativasT = new Set(user.turmasInativas || []);
+  const inativasU = new Set(
+    obterValorPorAno(user.unidadesInativasPorAno, anoLetivo, user.unidadesInativas || [])
+  );
+  const inativasT = new Set(
+    obterValorPorAno(user.turmasInativasPorAno, anoLetivo, user.turmasInativas || [])
+  );
 
   return Object.entries(mapa).some(([uni, turmas]) => {
     if (inativasU.has(uni)) return false;

@@ -3,25 +3,32 @@ import { BookOpen } from "lucide-react";
 import Modal from "./Modal";
 import Field from "./Field";
 import { cadastrarMateria, popularBaseMaterias } from "../../../services/materias";
+import { obterAnoLetivoAtual, obterAnosDisponiveis } from "../../../utils/anoLetivo";
 
-export default function MateriasModal({ onClose, inline = false, embedded = false }) {
+export default function MateriasModal({
+  onClose,
+  inline = false,
+  embedded = false,
+  anoLetivo = obterAnoLetivoAtual(),
+  onAnoLetivoChange,
+}) {
   const [nome, setNome] = useState("");
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
 
   useEffect(() => {
-    popularBaseMaterias().catch((error) => {
+    popularBaseMaterias(anoLetivo).catch((error) => {
       console.error("Erro ao preparar catálogo de matérias:", error);
       setErro("Não foi possível carregar o catálogo de matérias.");
     });
-  }, []);
+  }, [anoLetivo]);
 
   async function salvar(event) {
     event.preventDefault();
     setErro("");
     setSalvando(true);
     try {
-      await cadastrarMateria(nome);
+      await cadastrarMateria(nome, anoLetivo);
       setNome("");
     } catch (error) {
       setErro(error.message || "Não foi possível cadastrar a matéria.");
@@ -38,7 +45,20 @@ export default function MateriasModal({ onClose, inline = false, embedded = fals
           ? "grid w-full items-end gap-4 md:grid-cols-[minmax(0,1fr)_auto]"
           : "space-y-4 rounded-2xl bg-gray-50 p-4"}
       >
-        {!embedded && <div className="flex items-center gap-2"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-gray-700"><BookOpen size={17} /></span><div><h3 className="text-xs font-semibold">Cadastrar matéria</h3><p className="text-[10px] text-gray-500">Aparecerá nas listas de cadastro e planejamento.</p></div></div>}
+        {onAnoLetivoChange && (
+          <Field label="Ano letivo">
+            <select
+              value={anoLetivo}
+              onChange={(event) => onAnoLetivoChange(event.target.value)}
+              className="min-h-12 w-full rounded-xl border border-gray-200 bg-[#f7f7f7] px-4 py-3 text-sm text-gray-900 outline-none"
+            >
+              {obterAnosDisponiveis().map((ano) =>
+                <option key={ano} value={ano}>{ano}</option>
+              )}
+            </select>
+          </Field>
+        )}
+        {!embedded && <div className="flex items-center gap-2"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-gray-700"><BookOpen size={17} /></span><div><h3 className="text-xs font-semibold">Cadastrar matéria · {anoLetivo}</h3><p className="text-[10px] text-gray-500">Aparecerá nas listas de cadastro e planejamento deste ano.</p></div></div>}
         <Field label="Nome da matéria">
           <input
             value={nome}

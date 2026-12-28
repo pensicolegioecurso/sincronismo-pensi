@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from "react";
 import { useAuth } from "../hooks/useAuth";
 import { useMaterias } from "../hooks/useMaterias";
 import { useDadosCadastroPublicos } from "../hooks/useDadosCadastroPublicos";
+import { obterAnoLetivoAtual } from "../utils/anoLetivo";
 import { validarEmailInstitucional } from "../utils/validators";
 import {
   formatarCPF,
@@ -68,6 +69,7 @@ function traduzirErro(error, padrao) {
 }
 
 export default function Register({ onNavigate }) {
+  const anoLetivo = obterAnoLetivoAtual();
   const pwaMode = estaNoModoPwa();
   const { register, atualizarPerfil, vincularCPF, aceitarTermos, user } = useAuth();
   const { materias } = useMaterias();
@@ -481,6 +483,11 @@ export default function Register({ onNavigate }) {
         unidade: unidades.join(","),
         series: [...todasSeries].join(","),
         turmas: turmasString,
+        disciplinasPorAno: { [anoLetivo]: disciplinas },
+        unidadesPorAno: { [anoLetivo]: unidades.join(",") },
+        turmasPorAno: { [anoLetivo]: turmasString },
+        unidadesInativasPorAno: { [anoLetivo]: [] },
+        turmasInativasPorAno: { [anoLetivo]: [] },
       };
       if (googleUser) {
         await validarTurnstile(turnstileToken);

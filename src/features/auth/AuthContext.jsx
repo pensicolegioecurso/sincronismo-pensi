@@ -129,6 +129,11 @@ export function AuthProvider({ children }) {
             turmasInativas: value?.turmasInativas || [],
             turmas: value?.turmas || "",
             disciplinas: value?.disciplinas || [],
+            disciplinasPorAno: value?.disciplinasPorAno || {},
+            turmasPorAno: value?.turmasPorAno || {},
+            unidadesPorAno: value?.unidadesPorAno || {},
+            unidadesInativasPorAno: value?.unidadesInativasPorAno || {},
+            turmasInativasPorAno: value?.turmasInativasPorAno || {},
             disciplinasVinculadasEm: value?.disciplinasVinculadasEm || {},
             vinculosTurmaMateria: value?.vinculosTurmaMateria || [],
           });

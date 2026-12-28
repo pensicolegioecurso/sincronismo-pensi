@@ -5,6 +5,7 @@ import {
   normalizarTurma,
   normalizarUnidade,
 } from "./turmas";
+import { obterAnoLetivoAtual, obterValorPorAno } from "./anoLetivo";
 
 export function obterUnidadesUsuario(valor) {
   if (Array.isArray(valor)) {
@@ -16,16 +17,36 @@ export function obterUnidadesUsuario(valor) {
     .filter(Boolean);
 }
 
-export function obterTurmasAtivas(user) {
+export function obterTurmasAtivas(user, anoLetivo = obterAnoLetivoAtual()) {
   if (!user) return {};
 
-  const mapa = parseTurmasPorUnidade(user.turmas || "");
-  const unidadesUsuario = obterUnidadesUsuario(user.unidade);
+  const mapa = parseTurmasPorUnidade(
+    obterValorPorAno(user.turmasPorAno, anoLetivo, user.turmas || "")
+  );
+  const unidadesUsuario = obterUnidadesUsuario(
+    obterValorPorAno(user.unidadesPorAno, anoLetivo, user.unidade)
+  );
   const unidadesPermitidas = new Set(unidadesUsuario.map(normalizarUnidade));
   const unidadesInativas = new Set(
-    (Array.isArray(user.unidadesInativas) ? user.unidadesInativas : []).map(normalizarUnidade)
+    (Array.isArray(obterValorPorAno(
+      user.unidadesInativasPorAno,
+      anoLetivo,
+      user.unidadesInativas || []
+    )) ? obterValorPorAno(
+      user.unidadesInativasPorAno,
+      anoLetivo,
+      user.unidadesInativas || []
+    ) : []).map(normalizarUnidade)
   );
-  const turmasInativas = Array.isArray(user.turmasInativas) ? user.turmasInativas : [];
+  const turmasInativas = Array.isArray(obterValorPorAno(
+    user.turmasInativasPorAno,
+    anoLetivo,
+    user.turmasInativas || []
+  )) ? obterValorPorAno(
+    user.turmasInativasPorAno,
+    anoLetivo,
+    user.turmasInativas || []
+  ) : [];
 
   const resultado = {};
 

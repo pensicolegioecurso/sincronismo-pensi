@@ -13,9 +13,10 @@ export default function ClassModal({
   inputClass,
   buttonClass,
   salvando,
+  anoLetivo,
 }) {
   return (
-    <Modal titulo="Cadastrar turma" onClose={onClose}>
+    <Modal titulo={`Cadastrar turma · ${anoLetivo}`} onClose={onClose}>
       <form onSubmit={adicionarTurma} className="space-y-4 p-5">
         {erro && (
           <p className="rounded-lg border-2 border-red-300 bg-red-50 p-2 text-xs font-bold text-red-700">

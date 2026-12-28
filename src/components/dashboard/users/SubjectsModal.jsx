@@ -1,21 +1,32 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BookOpen, Check, Search } from "lucide-react";
 import { useMaterias } from "../../../hooks/useMaterias";
 import ModalShell from "./ModalShell";
 import { useBottomSheetClose } from "../../../hooks/useBottomSheet";
 import { btnPrimary, btnSecondary, optionClass } from "./ui";
+import { obterAnoLetivoAtual, obterAnosDisponiveis, obterValorPorAno } from "../../../utils/anoLetivo";
 
-export default function SubjectsModal({ user, processando, onClose, onSave }) {
+export default function SubjectsModal({ user, anoLetivo, processando, onClose, onSave }) {
   const closeSheet = useBottomSheetClose(onClose);
-  const { materias } = useMaterias();
-  const [selecionadas, setSelecionadas] = useState(() => Array.isArray(user.disciplinas) ? user.disciplinas : []);
+  const anoAtual = obterAnoLetivoAtual();
+  const [anoSelecionado, setAnoSelecionado] = useState(anoLetivo || anoAtual);
+  const { materias } = useMaterias({ anoLetivo: anoSelecionado });
+  const [selecionadas, setSelecionadas] = useState(() => {
+    const valor = obterValorPorAno(user.disciplinasPorAno, anoSelecionado, user.disciplinas);
+    return Array.isArray(valor) ? valor : [];
+  });
   const [busca, setBusca] = useState("");
+  useEffect(() => {
+    const valor = obterValorPorAno(user.disciplinasPorAno, anoSelecionado, user.disciplinas);
+    setSelecionadas(Array.isArray(valor) ? valor : []);
+  }, [user, anoSelecionado]);
   const lista = useMemo(() => materias.filter((materia) =>
     `${materia.nome} ${materia.key}`.toLocaleLowerCase("pt-BR").includes(busca.trim().toLocaleLowerCase("pt-BR"))
   ), [materias, busca]);
 
-  return <ModalShell title="Matérias do professor" subtitle={user.nome} icon={BookOpen} maxWidth="max-w-xl" onClose={closeSheet}
-    footer={<div className="flex gap-2"><button type="button" onClick={closeSheet} className={`${btnSecondary} flex-1`}>Cancelar</button><button type="button" disabled={processando} onClick={async () => { if (await onSave(selecionadas)) closeSheet(); }} className={`${btnPrimary} flex-1`}>{processando ? "Salvando…" : <><Check size={15} strokeWidth={3}/> Salvar matérias</>}</button></div>}>
+  return <ModalShell title={`Matérias do professor · ${anoSelecionado}`} subtitle={user.nome} icon={BookOpen} maxWidth="max-w-xl" onClose={closeSheet}
+    footer={<div className="flex gap-2"><button type="button" onClick={closeSheet} className={`${btnSecondary} flex-1`}>Cancelar</button><button type="button" disabled={processando} onClick={async () => { if (await onSave(selecionadas, anoSelecionado)) closeSheet(); }} className={`${btnPrimary} flex-1`}>{processando ? "Salvando…" : <><Check size={15} strokeWidth={3}/> Salvar matérias</>}</button></div>}>
+    <label className="mb-4 block"><span className="mb-2 block text-xs font-bold uppercase text-gray-500">Ano letivo</span><select value={anoSelecionado} onChange={(event) => setAnoSelecionado(event.target.value)} className="min-h-12 w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm font-semibold outline-none">{obterAnosDisponiveis(anoAtual).map((ano) => <option key={ano} value={ano}>{ano}</option>)}</select></label>
     <p className="mb-4 text-xs leading-relaxed text-gray-500">Selecione as matérias às quais este professor terá acesso. Os calendários disponíveis também precisam corresponder às unidades e séries das turmas dele.</p>
     <label className="mb-3 flex items-center gap-2 rounded-2xl bg-gray-100 px-4 py-3"><Search size={16} className="text-gray-400"/><input value={busca} onChange={(event) => setBusca(event.target.value)} placeholder="Buscar matéria" className="w-full bg-transparent text-sm outline-none"/></label>
     <div className="max-h-[48vh] space-y-2 overflow-y-auto pr-1">

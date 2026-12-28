@@ -4,6 +4,7 @@ import { db } from "../services/firebase";
 import { useAuth } from "./useAuth";
 import { getCachedData } from "../services/cache/cacheService";
 import { subscribeCachedQuery } from "../services/cache/cacheSync";
+import { obterAnoLetivoAtual, filtrarRegistrosPorAno } from "../utils/anoLetivo";
 
 function normalizarLista(valor) {
   if (Array.isArray(valor)) return valor.map((item) => String(item).trim()).filter(Boolean);
@@ -20,11 +21,11 @@ function possuiCargo(perfil, cargos) {
 function mapearTurmas(snapshot) {
   return snapshot.docs.map((documento) => {
     const data = documento.data();
-    return { id: documento.id, unidade: data.unidade, serie: data.serie, turno: data.turno, turma: data.turma, ativo: data.ativo !== false };
+    return { id: documento.id, unidade: data.unidade, serie: data.serie, turno: data.turno, turma: data.turma, ativo: data.ativo !== false, anoLetivo: data.anoLetivo };
   }).sort((a, b) => [a.unidade, a.serie, a.turno, a.turma].join("|").localeCompare([b.unidade, b.serie, b.turno, b.turma].join("|"), "pt-BR"));
 }
 
-export function useTurmas({ somenteAtivas = false } = {}) {
+export function useTurmas({ somenteAtivas = false, anoLetivo = obterAnoLetivoAtual() } = {}) {
   const { user } = useAuth();
   const [todas, setTodas] = useState([]);
   const [dataScope, setDataScope] = useState("");
@@ -35,7 +36,7 @@ export function useTurmas({ somenteAtivas = false } = {}) {
   const regional = possuiCargo(user, ["regional"]);
   const direcao = possuiCargo(user, ["diretor", "direcao", "coordenador"]);
   const unidadesPermitidas = regional ? normalizarLista(user?.unidadesComando) : normalizarLista(user?.unidade);
-  const scopeKey = user?.uid ? `turmas_escolares:${JSON.stringify({ admin, nucleo, regional, direcao, unidadesPermitidas: unidadesPermitidas.slice().sort() })}` : "";
+  const scopeKey = user?.uid ? `turmas_escolares:${anoLetivo}:${JSON.stringify({ admin, nucleo, regional, direcao, unidadesPermitidas: unidadesPermitidas.slice().sort() })}` : "";
   const autorizado = admin || nucleo || ((regional || direcao) && unidadesPermitidas.length > 0);
 
   useEffect(() => {
@@ -53,7 +54,9 @@ export function useTurmas({ somenteAtivas = false } = {}) {
     const consulta = admin || nucleo
       ? ref
       : query(ref, where("unidade", "in", unidadesPermitidas.slice(0, 30)));
-    const stop = subscribeCachedQuery(user.uid, scopeKey, consulta, mapearTurmas, (lista) => {
+    const stop = subscribeCachedQuery(user.uid, scopeKey, consulta, (snapshot) => mapearTurmas({
+      docs: filtrarRegistrosPorAno(snapshot.docs, anoLetivo, (item) => item.data()),
+    }), (lista) => {
       gotSnapshot = true;
       if (active) { setTodas(lista); setDataScope(scopeKey); setCarregando(false); }
     }, (error) => {
@@ -64,7 +67,7 @@ export function useTurmas({ somenteAtivas = false } = {}) {
       if (active && !gotSnapshot && record) { setTodas(record.data); setDataScope(scopeKey); setCarregando(false); }
     }).catch((error) => console.warn("Erro ao abrir o cache de turmas:", error));
     return () => { active = false; stop(); };
-  }, [user?.uid, scopeKey, autorizado, admin, nucleo, regional, direcao, unidadesPermitidas.join("|")]);
+  }, [user?.uid, scopeKey, autorizado, admin, nucleo, regional, direcao, unidadesPermitidas.join("|"), anoLetivo]);
 
   const todasAutorizadas = dataScope === scopeKey ? todas : [];
   const turmas = useMemo(() => somenteAtivas ? todasAutorizadas.filter((turma) => turma.ativo) : todasAutorizadas, [todasAutorizadas, somenteAtivas]);

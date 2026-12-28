@@ -9,6 +9,7 @@ import { Mail, Lock, User, MapPin, CreditCard, CheckCircle2 } from "lucide-react
 import TurnstileChallenge from "../../auth/TurnstileChallenge";
 import { validarTurnstile } from "../../../services/turnstile";
 import { inputClass, labelClass, btnPrimary, btnSecondary, optionClass, chipClass, panelClass } from "./ui";
+import { obterAnoLetivoAtual } from "../../../utils/anoLetivo";
 
 const CARGOS_ATRIBUIVEIS = [
   { id: "diretor", label: "Diretor" },
@@ -58,6 +59,7 @@ function normalizarLista(valor) {
 }
 
 export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEscopo, setErro }) {
+  const anoLetivo = obterAnoLetivoAtual();
   const { materias } = useMaterias();
   const { todasUnidades } = useUnidades();
   const { getSeriesPorUnidades, getTurmasPorUnidadesESeries } = useTurmas({ somenteAtivas: true });
@@ -195,6 +197,11 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
         unidade: unidadesEfetivas.join(","),
         series: precisaDisciplinas ? [...todasSeries].join(",") : "",
         turmas: precisaDisciplinas ? turmasString : "",
+        disciplinasPorAno: { [anoLetivo]: precisaDisciplinas ? disciplinas : [] },
+        unidadesPorAno: { [anoLetivo]: unidadesEfetivas.join(",") },
+        turmasPorAno: { [anoLetivo]: precisaDisciplinas ? turmasString : "" },
+        unidadesInativasPorAno: { [anoLetivo]: [] },
+        turmasInativasPorAno: { [anoLetivo]: [] },
         unidadesComando: ehRegional ? unidadesEfetivas : [],
         unidadesInativas: [],
         turmasInativas: [],

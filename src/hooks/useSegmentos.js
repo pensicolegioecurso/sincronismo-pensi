@@ -13,6 +13,8 @@ import { useAuth } from "./useAuth";
 import { getCachedData } from "../services/cache/cacheService";
 import { subscribeCachedSnapshot } from "../services/cache/cacheSync";
 import { invalidarCachePorPrefixo } from "../services/cache/cacheService";
+import { garantirAnoLetivo } from "../services/anoLetivo";
+import { obterAnoLetivoAtual, filtrarRegistrosPorAno } from "../utils/anoLetivo";
 
 function normalizarSegmento(nome) {
   return String(nome || "")
@@ -30,29 +32,34 @@ function substituirSegmento(lista, antigo, novo) {
   return [...new Map(substituidos.map((item) => [normalizarSegmento(item), item])).values()];
 }
 
-export function useSegmentos() {
+export function useSegmentos({ anoLetivo = obterAnoLetivoAtual() } = {}) {
   const { user } = useAuth();
   const [segmentos, setSegmentos] = useState([]);
   const [cacheUid, setCacheUid] = useState(null);
+  const [cacheAno, setCacheAno] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState(null);
 
   useEffect(() => {
-    if (!user?.uid) { setSegmentos([]); setCacheUid(null); setCarregando(false); return undefined; }
+    if (!user?.uid) { setSegmentos([]); setCacheUid(null); setCacheAno(""); setCarregando(false); return undefined; }
     let active = true;
     let receivedSnapshot = false;
-    getCachedData(user.uid, "segmentos_db").then((record) => {
-      if (active && !receivedSnapshot && record) { setSegmentos(record.data); setCacheUid(user.uid); setCarregando(false); }
+    setCarregando(true);
+    const cacheKey = `segmentos_db:${anoLetivo}`;
+    getCachedData(user.uid, cacheKey).then((record) => {
+      if (active && !receivedSnapshot && record) { setSegmentos(record.data); setCacheUid(user.uid); setCacheAno(anoLetivo); setCarregando(false); }
     }).catch(() => {});
-    const unsub = subscribeCachedSnapshot(user.uid, "segmentos_db",
+    const unsub = subscribeCachedSnapshot(user.uid, cacheKey,
       collection(db, "segmentos_db"),
       (snap) => {
         if (!active) return;
         receivedSnapshot = true;
-        const lista = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const lista = filtrarRegistrosPorAno(snap.docs, anoLetivo, (d) => d.data())
+          .map((d) => ({ id: d.id, ...d.data() }));
         lista.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
         setSegmentos(lista);
         setCacheUid(user.uid);
+        setCacheAno(anoLetivo);
         setCarregando(false);
       },
       (e) => {
@@ -62,10 +69,13 @@ export function useSegmentos() {
         setCarregando(false);
       }
     );
+    garantirAnoLetivo("segmentos_db", anoLetivo).catch((error) => {
+      console.error("Erro ao preparar segmentos do ano letivo:", error);
+    });
     return () => { active = false; unsub(); };
-  }, [user?.uid]);
+  }, [user?.uid, anoLetivo]);
 
-  const segmentosVisiveis = cacheUid === user?.uid ? segmentos : [];
+  const segmentosVisiveis = cacheUid === user?.uid && cacheAno === anoLetivo ? segmentos : [];
 
   const criarSegmento = async (nome, unidades = []) => {
     if (!nome || !nome.trim()) throw new Error("Nome inválido");
@@ -79,11 +89,15 @@ export function useSegmentos() {
     await addDoc(collection(db, "segmentos_db"), {
       nome: nomeFormatado,
       unidades: [...new Set(unidades)].filter(Boolean),
+      anoLetivo,
       criadoEm: serverTimestamp(),
     });
   };
 
   const excluirSegmento = async (id) => {
+    await garantirAnoLetivo("segmentos_db", anoLetivo);
+    const segmento = segmentosVisiveis.find((item) => item.id === id);
+    if (!segmento || segmento.anoLetivo !== anoLetivo) return;
     await deleteDoc(doc(db, "segmentos_db", id));
   };
 
@@ -97,13 +111,15 @@ export function useSegmentos() {
     }
 
     const atualizacaoTurmas = (await getDocs(collection(db, "turmas_escolares"))).docs
-      .filter((item) => normalizarSegmento(item.data().serie) === normalizarSegmento(nomeAntigo))
+      .filter((item) => item.data().anoLetivo === anoLetivo
+        && normalizarSegmento(item.data().serie) === normalizarSegmento(nomeAntigo))
       .map((item) => ({ referencia: item.ref, dados: { serie: novoNome } }));
 
     const sincronismosSnap = await getDocs(collection(db, "sincronismos"));
     const atualizacoes = [...atualizacaoTurmas];
     for (const sincronismoDoc of sincronismosSnap.docs) {
       const dados = sincronismoDoc.data();
+      if (String(dados.ano || "") !== anoLetivo) continue;
       const segmentos = substituirSegmento(dados.segmentos, nomeAntigo, novoNome);
       if (segmentos.some((item) => item === novoNome)
         && dados.segmentos?.some((item) => normalizarSegmento(item) === normalizarSegmento(nomeAntigo))) {

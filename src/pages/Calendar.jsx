@@ -23,6 +23,7 @@ import { extrairSerieTurma, normalizarTurma, normalizarUnidade, segmentoAbrangeT
 import { obterAcessoMateriaNaTurma, professorPodeLecionarMateriaNaTurma } from "../utils/vinculosTurmaMateria";
 import { segmentosIguais, useTurmasDoProfessor } from "../hooks/useTurmasDoProfessor";
 import { confirmarAcao, informarUsuario } from "../components/ConfirmSheetProvider";
+import { obterAnoLetivoAtual, obterValorPorAno } from "../utils/anoLetivo";
 
 function normalizar(s) {
   return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/\s+/g, " ");
@@ -145,8 +146,14 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
 
   useEffect(() => {
     let ativo = true;
+    const anoLetivo = obterAnoLetivoAtual();
+    const disciplinasDoAno = obterValorPorAno(
+      user?.disciplinasPorAno,
+      anoLetivo,
+      user?.disciplinas || []
+    );
     const materiasDoUsuario = new Set([
-      ...(Array.isArray(user?.disciplinas) ? user.disciplinas : String(user?.disciplinas || "").split(",")),
+      ...(Array.isArray(disciplinasDoAno) ? disciplinasDoAno : String(disciplinasDoAno || "").split(",")),
       disciplinaKey,
     ].map((item) => String(item || "").trim()).filter(Boolean));
     const pares = new Map();

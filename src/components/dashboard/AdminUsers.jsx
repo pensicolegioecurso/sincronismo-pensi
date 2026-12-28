@@ -12,6 +12,7 @@ import { useCalendario } from "../../hooks/useCalendario";
 import { obterDataAtual, obterLimiteDePendencias, dataLocalString } from "../../config/dataAtual";
 import { parseTurmasPorUnidade } from "../../utils/turmas";
 import { obterInicioVinculoTurma } from "../../utils/vinculosTurmaMateria";
+import { obterAnoLetivoAtual } from "../../utils/anoLetivo";
 
 import UsersList from "./users/UsersList";
 import UsersFilters from "./users/UsersFilters";
@@ -23,7 +24,7 @@ import CadastrarUsuario from "./users/CadastrarUsuario";
 import TeacherProfileModal from "./TeacherProfileModal";
 import { ChatModal } from "../../features/chat/components/ChatModal";
 import { useChatModal } from "../../features/chat/hooks/useChatModal";
-import { informarUsuario } from "../ConfirmSheetProvider";
+import { confirmarAcao, informarUsuario } from "../ConfirmSheetProvider";
 import { useBottomSheet } from "../../hooks/useBottomSheet";
 import { useAuth } from "../../hooks/useAuth";
 import BottomSheetHandle from "./BottomSheetHandle";
@@ -131,6 +132,7 @@ export default function AdminUsers({
   onDirects,
   onReports,
 }) {
+  const anoLetivo = obterAnoLetivoAtual();
   const { user } = useAuth();
   const currentUser = propCurrentUser || user;
 
@@ -193,6 +195,11 @@ export default function AdminUsers({
       username: data.username || "",
       unidadesInativas: data.unidadesInativas || [], turmasInativas: data.turmasInativas || [],
       turmas: data.turmas || "", disciplinas: data.disciplinas || [], series: data.series || "",
+      disciplinasPorAno: data.disciplinasPorAno || {},
+      turmasPorAno: data.turmasPorAno || {},
+      unidadesPorAno: data.unidadesPorAno || {},
+      unidadesInativasPorAno: data.unidadesInativasPorAno || {},
+      turmasInativasPorAno: data.turmasInativasPorAno || {},
       disciplinasVinculadasEm: data.disciplinasVinculadasEm || {}, vinculosTurmaMateria: data.vinculosTurmaMateria || [],
       status: data.status || "Ativo", loginBloqueado: data.loginBloqueado === true,
       acessoBloqueado: data.acessoBloqueado === true, tentativasSenha: Number(data.tentativasSenha || 0),
@@ -634,11 +641,31 @@ export default function AdminUsers({
   const totalInativos = usersVisiveis.filter((u) => obterStatus(u) === "Inativo").length;
   const totalAtivos = usersVisiveis.length - totalInativos;
 
-  const confirmarMudancaStatus = async (unidadesInativas, turmasInativas) => {
+  const confirmarMudancaStatus = async (unidadesInativas, turmasInativas, anoSelecionado = anoLetivo) => {
+    if (!(await confirmarAcao({
+      title: `Confirmar alterações · ${anoSelecionado}`,
+      message: `Salvar estas alterações de unidades e turmas somente para o ano letivo ${anoSelecionado}.\n\nOs registros dos anos anteriores não serão alterados.`,
+      confirmLabel: "Salvar deste ano",
+    }))) return false;
     setProcessando(true);
     try {
-      await updateDoc(doc(db, "users", modalStatus.id), { unidadesInativas, turmasInativas });
-      setUsers((prev) => prev.map((u) => (u.id === modalStatus.id ? { ...u, unidadesInativas, turmasInativas } : u)));
+      const unidadesInativasPorAno = {
+        ...(modalStatus.unidadesInativasPorAno || {}),
+        [anoSelecionado]: unidadesInativas,
+      };
+      const turmasInativasPorAno = {
+        ...(modalStatus.turmasInativasPorAno || {}),
+        [anoSelecionado]: turmasInativas,
+      };
+      await updateDoc(doc(db, "users", modalStatus.id), {
+        unidadesInativas,
+        turmasInativas,
+        unidadesInativasPorAno,
+        turmasInativasPorAno,
+      });
+      setUsers((prev) => prev.map((u) => (u.id === modalStatus.id
+        ? { ...u, unidadesInativas, turmasInativas, unidadesInativasPorAno, turmasInativasPorAno }
+        : u)));
       return true;
     } catch {
       informarUsuario("Erro ao mudar status.", "Não foi possível salvar");
@@ -658,13 +685,27 @@ export default function AdminUsers({
     } finally { setProcessando(false); }
   };
 
-  const confirmarMaterias = async (disciplinas) => {
+  const confirmarMaterias = async (disciplinas, anoSelecionado = anoLetivo) => {
     if (!modalMaterias) return;
+    if (!(await confirmarAcao({
+      title: `Confirmar matérias · ${anoSelecionado}`,
+      message: `Salvar as matérias do professor somente para o ano letivo ${anoSelecionado}.\n\nOs registros dos anos anteriores não serão alterados.`,
+      confirmLabel: "Salvar deste ano",
+    }))) return false;
     setProcessando(true);
     try {
       const normalizadas = [...new Set(disciplinas.filter(Boolean))];
-      await updateDoc(doc(db, "users", modalMaterias.id), { disciplinas: normalizadas });
-      setUsers((prev) => prev.map((u) => u.id === modalMaterias.id ? { ...u, disciplinas: normalizadas } : u));
+      const disciplinasPorAno = {
+        ...(modalMaterias.disciplinasPorAno || {}),
+        [anoSelecionado]: normalizadas,
+      };
+      await updateDoc(doc(db, "users", modalMaterias.id), {
+        disciplinas: normalizadas,
+        disciplinasPorAno,
+      });
+      setUsers((prev) => prev.map((u) => u.id === modalMaterias.id
+        ? { ...u, disciplinas: normalizadas, disciplinasPorAno }
+        : u));
       return true;
     } catch (error) {
       console.error("Erro ao atualizar matérias do professor:", error);
@@ -685,11 +726,38 @@ export default function AdminUsers({
     } finally { setProcessando(false); }
   };
 
-  const adicionarUnidade = async (userId, novasUnidades, novaStringTurmas) => {
+  const adicionarUnidade = async (userId, novasUnidades, novaStringTurmas, anoSelecionado = anoLetivo) => {
+    if (!(await confirmarAcao({
+      title: `Confirmar vínculo · ${anoSelecionado}`,
+      message: `Vincular esta unidade/turma somente ao ano letivo ${anoSelecionado}.\n\nOs vínculos dos anos anteriores não serão alterados.`,
+      confirmLabel: "Vincular deste ano",
+    }))) return false;
     try {
-      await updateDoc(doc(db, "users", userId), { unidade: novasUnidades, turmas: novaStringTurmas });
-      setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, unidade: novasUnidades, turmas: novaStringTurmas } : u)));
-      setModalStatus((prev) => prev ? { ...prev, unidade: novasUnidades, turmas: novaStringTurmas } : prev);
+      const usuario = users.find((item) => item.id === userId);
+      const unidadesPorAno = {
+        ...(usuario?.unidadesPorAno || {}),
+        [anoSelecionado]: novasUnidades,
+      };
+      const turmasPorAno = {
+        ...(usuario?.turmasPorAno || {}),
+        [anoSelecionado]: novaStringTurmas,
+      };
+      await updateDoc(doc(db, "users", userId), {
+        unidade: novasUnidades,
+        turmas: novaStringTurmas,
+        unidadesPorAno,
+        turmasPorAno,
+      });
+      setUsers((prev) => prev.map((u) => (u.id === userId
+        ? { ...u, unidade: novasUnidades, turmas: novaStringTurmas, unidadesPorAno, turmasPorAno }
+        : u)));
+      setModalStatus((prev) => prev ? {
+        ...prev,
+        unidade: novasUnidades,
+        turmas: novaStringTurmas,
+        unidadesPorAno,
+        turmasPorAno,
+      } : prev);
       return true;
     } catch (error) {
       console.error("Erro ao vincular unidade ou turma ao usuário:", error);
@@ -823,6 +891,7 @@ export default function AdminUsers({
           onClose={() => setModalStatus(null)}
           onSave={confirmarMudancaStatus}
           onAddUnit={adicionarUnidade}
+          anoLetivo={anoLetivo}
         />
       )}
 
@@ -835,7 +904,7 @@ export default function AdminUsers({
         />
       )}
 
-      {modalMaterias && isAdminOrNucleo && <SubjectsModal user={modalMaterias} processando={processando} onClose={() => setModalMaterias(null)} onSave={confirmarMaterias}/>}
+      {modalMaterias && isAdminOrNucleo && <SubjectsModal user={modalMaterias} anoLetivo={anoLetivo} processando={processando} onClose={() => setModalMaterias(null)} onSave={confirmarMaterias}/>}
 
       {deleteUser && (
         <DeleteModal

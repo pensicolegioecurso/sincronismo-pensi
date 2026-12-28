@@ -8,6 +8,7 @@ import { useMaterias } from "../../hooks/useMaterias";
 import { useTurmasDoProfessor } from "../../hooks/useTurmasDoProfessor";
 import { segmentoAbrangeTurma, normalizarTurma } from "../../utils/turmas";
 import { professorPodeLecionarMateriaNaTurma } from "../../utils/vinculosTurmaMateria";
+import { obterAnoLetivoAtual, obterValorPorAno } from "../../utils/anoLetivo";
 import { collection, doc, getDoc, getDocs } from "firebase/firestore";
 import { db } from "../../services/firebase";
 import { proximaImagemDashboard } from "./dashboardImages";
@@ -29,9 +30,15 @@ export default function MaisProfessorModal({ onClose, onNavigate, onScreenChange
   );
   const professorComVinculosAprovados = useMemo(() => {
     if (!professor) return null;
-    const materiasDoPerfil = Array.isArray(professor.disciplinas)
-      ? professor.disciplinas
-      : String(professor.disciplinas || "").split(",");
+    const anoLetivo = obterAnoLetivoAtual();
+    const materiasDoAno = obterValorPorAno(
+      professor.disciplinasPorAno,
+      anoLetivo,
+      professor.disciplinas || []
+    );
+    const materiasDoPerfil = Array.isArray(materiasDoAno)
+      ? materiasDoAno
+      : String(materiasDoAno || "").split(",");
     const materiasDeTurma = (Array.isArray(professor.vinculosTurmaMateria) ? professor.vinculosTurmaMateria : [])
       .map((vinculo) => vinculo?.materiaKey);
     const materiasAprovadas = Object.keys(professor.disciplinasVinculadasEm || {});

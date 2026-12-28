@@ -1,9 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { GraduationCap, Plus, Building2, Check, LockKeyhole, Users } from "lucide-react";
 import { parseTurmasPorUnidade, chaveTurma, normalizarTurma, normalizarUnidade } from "../../../utils/turmas";
 import ModalShell from "./ModalShell";
 import { useBottomSheetClose } from "../../../hooks/useBottomSheet";
 import { btnPrimary, btnSecondary, inputClass, panelClass } from "./ui";
+import { obterValorPorAno } from "../../../utils/anoLetivo";
+import { obterAnoLetivoAtual, obterAnosDisponiveis } from "../../../utils/anoLetivo";
+import { useTurmas } from "../../../hooks/useTurmas";
+import { useUnidades } from "../../../hooks/useUnidades";
 
 export default function StatusModal({
   user,
@@ -16,14 +20,25 @@ export default function StatusModal({
   onClose,
   onSave,
   onAddUnit,
+  anoLetivo,
 }) {
   const closeSheet = useBottomSheetClose(onClose);
-  const [unidadesInativasTemp, setUnidadesInativasTemp] = useState([...(user.unidadesInativas || [])]);
-  const [turmasInativasTemp, setTurmasInativasTemp] = useState([...(user.turmasInativas || [])]);
+  const anoAtual = obterAnoLetivoAtual();
+  const [anoSelecionado, setAnoSelecionado] = useState(anoLetivo || anoAtual);
+  const { todas: todasTurmasDbAno = [] } = useTurmas({ anoLetivo: anoSelecionado });
+  const { todasUnidades: todasUnidadesAno = [] } = useUnidades({ anoLetivo: anoSelecionado });
+  const unidadesInativasAno = obterValorPorAno(user.unidadesInativasPorAno, anoSelecionado, user.unidadesInativas || []);
+  const turmasInativasAno = obterValorPorAno(user.turmasInativasPorAno, anoSelecionado, user.turmasInativas || []);
+  const [unidadesInativasTemp, setUnidadesInativasTemp] = useState([...(unidadesInativasAno || [])]);
+  const [turmasInativasTemp, setTurmasInativasTemp] = useState([...(turmasInativasAno || [])]);
   const [unidadeParaAdicionar, setUnidadeParaAdicionar] = useState("");
   const [turmasNovaUnidadeSelecionadas, setTurmasNovaUnidadeSelecionadas] = useState([]);
   const [turmaParaAdicionar, setTurmaParaAdicionar] = useState("");
   const [unidadeDaTurmaNova, setUnidadeDaTurmaNova] = useState("");
+  useEffect(() => {
+    setUnidadesInativasTemp([...(obterValorPorAno(user.unidadesInativasPorAno, anoSelecionado, user.unidadesInativas || []) || [])]);
+    setTurmasInativasTemp([...(obterValorPorAno(user.turmasInativasPorAno, anoSelecionado, user.turmasInativas || []) || [])]);
+  }, [user, anoSelecionado]);
 
   const cargosUsuario = (user.cargos || []).map((c) => String(c).toLowerCase().trim());
   const turmasHerdadas = cargosUsuario.some((c) => ["diretor", "coordenador", "regional"].includes(c));
@@ -31,8 +46,19 @@ export default function StatusModal({
   const podeAdicionarUnidade = ["admin", "nucleo", "diretor", "coordenador"].includes(perfilAtivo);
   const podeAdicionarTurma = ["admin", "nucleo"].includes(perfilAtivo) && !turmasHerdadas;
 
-  const turmasDoUsuario = parseTurmasPorUnidade(user.turmas);
-  const unidadesDoUser = (user.unidade || "").split(",").map((i) => i.trim()).filter(Boolean);
+  const turmasStringDoAno = obterValorPorAno(
+    user.turmasPorAno,
+    anoSelecionado,
+    user.turmas
+  );
+  const turmasDoUsuario = parseTurmasPorUnidade(turmasStringDoAno);
+  const unidadesStringDoAno = obterValorPorAno(
+    user.unidadesPorAno,
+    anoSelecionado,
+    user.unidade
+  );
+  const unidadesDoUser = String(unidadesStringDoAno)
+    .split(",").map((i) => i.trim()).filter(Boolean);
 
   const unidadesVisiveis = unidadesDoUser.filter((u) =>
     ehRegional ? (unidadesEscopo || []).includes(u) : true
@@ -51,16 +77,16 @@ export default function StatusModal({
     unidadesVisiveis.map((unidade) => [
       unidade,
       [...new Set(turmasHerdadas
-        ? todasTurmasDb
+        ? todasTurmasDbAno
           .filter((item) => item.ativo !== false && normalizarUnidade(item.unidade) === normalizarUnidade(unidade))
           .map((item) => item.turma)
         : turmasDoUsuarioNaUnidade(unidade))],
     ])
   );
 
-  const unidadesDisponiveis = todasUnidades.filter((u) => !unidadesDoUser.includes(u));
+  const unidadesDisponiveis = todasUnidadesAno.filter((u) => !unidadesDoUser.includes(u));
 
-  const turmasDisponiveis = todasTurmasDb.filter(
+  const turmasDisponiveis = todasTurmasDbAno.filter(
     (i) =>
       i.ativo !== false &&
       normalizarUnidade(i.unidade) === normalizarUnidade(unidadeDaTurmaNova) &&
@@ -79,7 +105,7 @@ export default function StatusModal({
 
   const adicionarUnidade = async () => {
     if (!unidadeParaAdicionar) return;
-    const mapa = parseTurmasPorUnidade(user.turmas);
+    const mapa = parseTurmasPorUnidade(turmasStringDoAno);
     const novasUnidades = [...unidadesDoUser, unidadeParaAdicionar].join(",");
 
     const chaveUnidade = Object.keys(mapa).find(
@@ -87,7 +113,7 @@ export default function StatusModal({
     ) || unidadeParaAdicionar;
     mapa[chaveUnidade] = [...new Set([...(mapa[chaveUnidade] || []), ...turmasNovaUnidadeSelecionadas])];
 
-    const salvo = await onAddUnit(user.id, novasUnidades, mapaParaString(mapa));
+    const salvo = await onAddUnit(user.id, novasUnidades, mapaParaString(mapa), anoSelecionado);
     if (!salvo) return;
     setUnidadeParaAdicionar("");
     setTurmasNovaUnidadeSelecionadas([]);
@@ -95,13 +121,13 @@ export default function StatusModal({
 
   const adicionarTurma = async () => {
     if (!turmaParaAdicionar || !unidadeDaTurmaNova) return;
-    const mapa = parseTurmasPorUnidade(user.turmas);
+    const mapa = parseTurmasPorUnidade(turmasStringDoAno);
     const chaveUnidade = Object.keys(mapa).find(
       (nome) => normalizarUnidade(nome) === normalizarUnidade(unidadeDaTurmaNova)
     ) || unidadeDaTurmaNova;
     mapa[chaveUnidade] = [...new Set([...(mapa[chaveUnidade] || []), turmaParaAdicionar])];
 
-    const salvo = await onAddUnit(user.id, user.unidade, mapaParaString(mapa));
+    const salvo = await onAddUnit(user.id, unidadesStringDoAno, mapaParaString(mapa), anoSelecionado);
     if (!salvo) return;
     setTurmaParaAdicionar("");
   };
@@ -129,7 +155,7 @@ export default function StatusModal({
 
   return (
     <ModalShell
-      title="Acessos e permissões"
+      title={`Acessos e permissões · ${anoSelecionado}`}
       subtitle={user.nome}
       icon={Users}
       maxWidth="max-w-xl"
@@ -145,7 +171,7 @@ export default function StatusModal({
             </button>
             <button
               type="button"
-              onClick={async () => { if (await onSave(unidadesInativasTemp, turmasInativasTemp)) closeSheet(); }}
+              onClick={async () => { if (await onSave(unidadesInativasTemp, turmasInativasTemp, anoSelecionado)) closeSheet(); }}
               disabled={processando}
               className={`${btnPrimary} flex-1 sm:flex-none`}
             >
@@ -156,6 +182,12 @@ export default function StatusModal({
       }
     >
       <div className="space-y-5 py-5">
+        <label className="block">
+          <span className="mb-2 block text-xs font-bold uppercase text-gray-500">Ano letivo</span>
+          <select value={anoSelecionado} onChange={(event) => setAnoSelecionado(event.target.value)} className={`${inputClass} w-full`}>
+            {obterAnosDisponiveis(anoAtual).map((ano) => <option key={ano} value={ano}>{ano}</option>)}
+          </select>
+        </label>
         {/* Cargos */}
         <section className="rounded-2xl border border-gray-200 bg-gray-50/70 p-4 sm:p-5">
           <h3 className="mb-3 text-sm font-semibold text-gray-900">Cargos do usuário</h3>
@@ -225,7 +257,7 @@ export default function StatusModal({
                 ))}
               </select>
             </div>
-            {unidadeParaAdicionar && !turmasHerdadas && <div className="mt-3 space-y-2"><p className="text-[10px] font-bold text-gray-600">Selecione manualmente as turmas que serão vinculadas. Você também pode vincular a unidade sem selecionar turmas.</p><div className="max-h-40 space-y-1 overflow-y-auto rounded-xl bg-white p-2">{todasTurmasDb.filter((item) => item.ativo !== false && normalizarUnidade(item.unidade) === normalizarUnidade(unidadeParaAdicionar)).map((item) => <label key={item.id} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-gray-50"><input type="checkbox" checked={turmasNovaUnidadeSelecionadas.includes(item.turma)} onChange={() => setTurmasNovaUnidadeSelecionadas((atual) => atual.includes(item.turma) ? atual.filter((nome) => nome !== item.turma) : [...atual, item.turma])} className="accent-black"/><span>{item.turma}</span><span className="ml-auto text-gray-400">{item.serie} · {item.turno}</span></label>)}{!todasTurmasDb.some((item) => item.ativo !== false && normalizarUnidade(item.unidade) === normalizarUnidade(unidadeParaAdicionar)) && <p className="p-2 text-xs text-gray-500">Nenhuma turma ativa cadastrada nesta unidade.</p>}</div><button type="button" onClick={adicionarUnidade} disabled={!unidadeParaAdicionar} className={btnPrimary}><Plus size={15} /> Vincular unidade e {turmasNovaUnidadeSelecionadas.length} turma(s)</button></div>}
+            {unidadeParaAdicionar && !turmasHerdadas && <div className="mt-3 space-y-2"><p className="text-[10px] font-bold text-gray-600">Selecione manualmente as turmas que serão vinculadas. Você também pode vincular a unidade sem selecionar turmas.</p><div className="max-h-40 space-y-1 overflow-y-auto rounded-xl bg-white p-2">{todasTurmasDbAno.filter((item) => item.ativo !== false && normalizarUnidade(item.unidade) === normalizarUnidade(unidadeParaAdicionar)).map((item) => <label key={item.id} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-gray-50"><input type="checkbox" checked={turmasNovaUnidadeSelecionadas.includes(item.turma)} onChange={() => setTurmasNovaUnidadeSelecionadas((atual) => atual.includes(item.turma) ? atual.filter((nome) => nome !== item.turma) : [...atual, item.turma])} className="accent-black"/><span>{item.turma}</span><span className="ml-auto text-gray-400">{item.serie} · {item.turno}</span></label>)}{!todasTurmasDbAno.some((item) => item.ativo !== false && normalizarUnidade(item.unidade) === normalizarUnidade(unidadeParaAdicionar)) && <p className="p-2 text-xs text-gray-500">Nenhuma turma ativa cadastrada nesta unidade.</p>}</div><button type="button" onClick={adicionarUnidade} disabled={!unidadeParaAdicionar} className={btnPrimary}><Plus size={15} /> Vincular unidade e {turmasNovaUnidadeSelecionadas.length} turma(s)</button></div>}
           </section>
         )}
 

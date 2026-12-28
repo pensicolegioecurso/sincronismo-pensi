@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { collection, onSnapshot } from "firebase/firestore";
 import { db } from "../services/firebase";
+import { obterAnoLetivoAtual, filtrarRegistrosPorAno } from "../utils/anoLetivo";
 
 function normalizarLista(valor) {
   if (Array.isArray(valor)) return valor.map((item) => String(item).trim()).filter(Boolean);
@@ -12,7 +13,7 @@ function normalizarTexto(valor) {
   return String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
-export function useDadosCadastroPublicos() {
+export function useDadosCadastroPublicos({ anoLetivo = obterAnoLetivoAtual() } = {}) {
   const [unidades, setUnidades] = useState([]);
   const [segmentos, setSegmentos] = useState([]);
   const [turmas, setTurmas] = useState([]);
@@ -21,9 +22,13 @@ export function useDadosCadastroPublicos() {
 
   useEffect(() => {
     let ativo = true;
+    setCarregando(true);
+    setUnidades([]);
+    setSegmentos([]);
+    setTurmas([]);
     const carregarApi = async () => {
       try {
-        const response = await fetch("/api/register-options", { cache: "no-store" });
+        const response = await fetch(`/api/register-options?anoLetivo=${encodeURIComponent(anoLetivo)}&anoAtual=${encodeURIComponent(obterAnoLetivoAtual())}`, { cache: "no-store" });
         const dados = await response.json();
         if (!response.ok || !dados?.success) throw new Error(dados?.message || "Falha ao carregar opções.");
         if (!ativo) return;
@@ -49,15 +54,21 @@ export function useDadosCadastroPublicos() {
     };
 
     const cancelarUnidades = onSnapshot(collection(db, "unidades_db"), (snap) => {
-      setUnidades(snap.docs.map((doc) => String(doc.data().nome || "").trim()).filter(Boolean).sort((a, b) => a.localeCompare(b, "pt-BR")));
+      setUnidades(filtrarRegistrosPorAno(snap.docs, anoLetivo, (doc) => doc.data())
+        .map((doc) => String(doc.data().nome || "").trim())
+        .filter(Boolean)
+        .sort((a, b) => a.localeCompare(b, "pt-BR")));
       finalizar("unidades");
     }, tratarErro);
     const cancelarSegmentos = onSnapshot(collection(db, "segmentos_db"), (snap) => {
-      setSegmentos(snap.docs.map((doc) => ({ id: doc.id, ...doc.data() })).sort((a, b) => String(a.nome || "").localeCompare(String(b.nome || ""), "pt-BR")));
+      setSegmentos(filtrarRegistrosPorAno(snap.docs, anoLetivo, (doc) => doc.data())
+        .map((doc) => ({ id: doc.id, ...doc.data() }))
+        .sort((a, b) => String(a.nome || "").localeCompare(String(b.nome || ""), "pt-BR")));
       finalizar("segmentos");
     }, tratarErro);
     const cancelarTurmas = onSnapshot(collection(db, "turmas_escolares"), (snap) => {
-      setTurmas(snap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+      setTurmas(filtrarRegistrosPorAno(snap.docs, anoLetivo, (doc) => doc.data())
+        .map((doc) => ({ id: doc.id, ...doc.data() })));
       finalizar("turmas");
     }, tratarErro);
 
@@ -67,7 +78,7 @@ export function useDadosCadastroPublicos() {
       cancelarSegmentos();
       cancelarTurmas();
     };
-  }, []);
+  }, [anoLetivo]);
 
   const getSeriesPorUnidades = useMemo(() => (unidadesSelecionadas) => {
     if (!unidadesSelecionadas?.length) return [];
