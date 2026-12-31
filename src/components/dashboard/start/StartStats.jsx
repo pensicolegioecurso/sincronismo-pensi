@@ -20,7 +20,7 @@ const TABS = [
   { id: "za", label: "Z-A" },
 ];
 
-function ListaCard({ titulo, itens, itemIcone, visivel, onAlternar, carregando }) {
+function ListaCard({ titulo, itens, itemIcone, carregando }) {
   const [abaAtiva, setAbaAtiva] = useState("padrao");
   const [expandidos, setExpandidos] = useState({});
 
@@ -39,13 +39,10 @@ function ListaCard({ titulo, itens, itemIcone, visivel, onAlternar, carregando }
           <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gray-100 text-gray-600">{itemIcone}</span>
           {titulo}
         </h2>
-        <button type="button" onClick={onAlternar} className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-bold text-gray-600 shadow-sm hover:bg-gray-50" aria-pressed={visivel} title={visivel ? "Ocultar dados" : "Exibir dados"}>
-          <Eye size={14} /> {visivel ? "Ocultar" : "Exibir"}
-        </button>
       </div>
       <div className="rounded-2xl border border-gray-200 bg-white p-2 sm:p-4">
 
-      {(!visivel || carregando) ? (
+      {carregando ? (
         <div className="space-y-3 px-3 py-4">
           {[0, 1, 2, 3].map((item) => <div key={item} className="flex items-center justify-between border-b border-gray-50 p-3 last:border-0"><div className="flex items-center gap-3"><div className="h-8 w-8 rounded-full border border-gray-200" /><div className="space-y-2"><div className="h-3 w-32 rounded bg-gray-100" /><div className="h-2 w-20 rounded bg-gray-50" /></div></div><div className="h-3 w-16 rounded bg-gray-100" /></div>)}
         </div>
@@ -134,6 +131,7 @@ export default function StartStats({
   porUnidade = [],
   secoesVisiveis = {},
   onAlternarSecao,
+  tourDemo = false,
 }) {
   const totalGeral = stats.concluidas + stats.pendentes + stats.justificadas;
   const percentualConcluidas = totalGeral > 0 ? Math.round((stats.concluidas / totalGeral) * 100) : 0;
@@ -150,7 +148,7 @@ export default function StartStats({
         <div className="mb-4 flex items-center justify-between px-1">
           <h2 className="text-lg font-bold text-gray-900">Resumo do período</h2>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => onAlternarSecao?.("resumo")} className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-bold text-gray-600 shadow-sm hover:bg-gray-50" aria-pressed={Boolean(secoesVisiveis.resumo)} title={secoesVisiveis.resumo ? "Ocultar dados" : "Exibir dados"}>
+            <button type="button" data-tour-target={tourDemo ? "overview-eye" : undefined} onClick={() => onAlternarSecao?.("resumo")} className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-bold text-gray-600 shadow-sm hover:bg-gray-50" aria-pressed={Boolean(secoesVisiveis.resumo)} title={secoesVisiveis.resumo ? "Ocultar dados" : "Exibir dados"}>
               <Eye size={14} /> {secoesVisiveis.resumo ? "Ocultar" : "Exibir"}
             </button>
           </div>
@@ -197,25 +195,47 @@ export default function StartStats({
         </div>
       </div>
 
-      {/* CARD TURMAS */}
-      <ListaCard 
-        titulo="Minhas Turmas" 
-        itens={porTurma} 
-        itemIcone={<BookOpen size={14} className="text-gray-500" />} 
-        visivel={Boolean(secoesVisiveis.turmas)}
-        onAlternar={() => onAlternarSecao?.("turmas")}
-        carregando={carregando}
-      />
+      <div className="mb-3 flex flex-wrap justify-end gap-x-4 gap-y-2">
+        <label htmlFor="exibir-minhas-turmas" className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-gray-500 hover:text-gray-800">
+          <input
+            id="exibir-minhas-turmas"
+            type="checkbox"
+            checked={Boolean(secoesVisiveis.turmas)}
+            onChange={() => onAlternarSecao?.("turmas")}
+            data-tour-target={tourDemo ? "overview-my-classes" : undefined}
+            className="h-3.5 w-3.5 accent-black"
+          />
+          Minhas turmas
+        </label>
+        <label htmlFor="exibir-minhas-unidades" className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-gray-500 hover:text-gray-800">
+          <input
+            id="exibir-minhas-unidades"
+            type="checkbox"
+            checked={Boolean(secoesVisiveis.unidades)}
+            onChange={() => onAlternarSecao?.("unidades")}
+            data-tour-target={tourDemo ? "overview-my-units" : undefined}
+            className="h-3.5 w-3.5 accent-black"
+          />
+          Minhas unidades
+        </label>
+      </div>
 
-      {/* CARD UNIDADES */}
-      <ListaCard 
-        titulo="Minhas Unidades" 
-        itens={porUnidade} 
-        itemIcone={<Building2 size={14} className="text-gray-500" />} 
-        visivel={Boolean(secoesVisiveis.unidades)}
-        onAlternar={() => onAlternarSecao?.("unidades")}
-        carregando={carregando}
-      />
+      {secoesVisiveis.turmas && (
+        <ListaCard
+          titulo="Minhas Turmas"
+          itens={porTurma}
+          itemIcone={<BookOpen size={14} className="text-gray-500" />}
+          carregando={carregando}
+        />
+      )}
+      {secoesVisiveis.unidades && (
+        <ListaCard
+          titulo="Minhas Unidades"
+          itens={porUnidade}
+          itemIcone={<Building2 size={14} className="text-gray-500" />}
+          carregando={carregando}
+        />
+      )}
     </section>
   );
 }

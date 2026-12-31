@@ -5,10 +5,11 @@ import { ArrowLeft, MessageCircle, Send, X, Plus, Search } from "lucide-react";
 import { auth, db } from "../../services/firebase";
 import { getCachedData, saveCachedData } from "../../services/cache/cacheService";
 import { deleteCacheRecord, listCache } from "../../services/cache/cacheDB";
-import { subscribeCachedQuery } from "../../services/cache/cacheSync";
+import { loadCachedQueryOnce } from "../../services/cache/cacheSync";
 import { useCalendario } from "../../hooks/useCalendario";
 import { obterDataAtual, obterLimiteDePendencias, dataLocalString } from "../../config/dataAtual";
 import { parseTurmasPorUnidade } from "../../utils/turmas";
+import { classificarStatusCheck } from "../../utils/classDaySummary";
 import { useBottomSheet } from "../../hooks/useBottomSheet";
 
 function idDaConversa(a, b) {
@@ -281,20 +282,15 @@ export default function DirectMessagesModal({ user, perfilAtivo, initialContact,
   useEffect(() => {
     if (!ehAdmin && cargoAtual !== "nucleo") return undefined;
     let ativo = true;
-    let recebeuSnapshot = false;
     const chaveChecks = `checks:gestao:${cargoAtual}`;
     const escopo = `${user?.uid}:${chaveChecks}`;
-    const stop = subscribeCachedQuery(user.uid, chaveChecks, collection(db, "checks"), (snapshot) => snapshot.docs.map((item) => ({ id: item.id, ...item.data() })), (lista) => {
-      recebeuSnapshot = true;
+    loadCachedQueryOnce(user.uid, chaveChecks, collection(db, "checks"), (snapshot) => snapshot.docs.map((item) => ({ id: item.id, ...item.data() })), (lista) => {
       if (ativo) { setChecksPendentes(lista); setChecksCacheScope(escopo); }
     }, (error) => {
       console.error("Falha ao sincronizar Checks para avisos:", error);
       if (ativo) setErro("Falha ao carregar checks para avisos de pendências.");
     });
-    getCachedData(user.uid, chaveChecks).then((record) => {
-      if (ativo && !recebeuSnapshot && record) { setChecksPendentes(record.data); setChecksCacheScope(escopo); }
-    }).catch(() => {});
-    return () => { ativo = false; stop(); };
+    return () => { ativo = false; };
   }, [ehAdmin, cargoAtual, user?.uid]);
 
   const checksAutorizados = checksCacheScope === `${user?.uid}:checks:gestao:${cargoAtual}` ? checksPendentes : [];
@@ -324,9 +320,8 @@ export default function DirectMessagesModal({ user, perfilAtivo, initialContact,
         if (dia >= cadastro && dia <= limite && data.getDay() !== 0 && data.getDay() !== 6) {
           for (const unidade of unidades) {
             const temCheck = checksAutorizados.some((check) => {
-              const status = normalizar(check.status);
               const tipo = normalizar(check.tipo);
-              const ehValido = status === "pendente" || status === "justificado" || tipo === "justificativa" || ["concluido", "concluida", "realizado", "realizada", "feito", "feita"].includes(status);
+              const ehValido = classificarStatusCheck(check) !== null;
               if (!ehValido || (tipo === "justificativa" && check.decisaoJustificativa !== "aprovada") || !check.dataReal || check.dataReal !== dia || normalizar(check.unidade) !== normalizar(unidade)) return false;
               return check.professorUid ? check.professorUid === professor.id : normalizar(check.professorEmail) === normalizar(professor.email);
             });

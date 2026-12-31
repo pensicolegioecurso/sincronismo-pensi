@@ -72,18 +72,31 @@ export default function Register({ onNavigate }) {
   const anoLetivo = obterAnoLetivoAtual();
   const pwaMode = estaNoModoPwa();
   const { register, atualizarPerfil, vincularCPF, aceitarTermos, user } = useAuth();
-  const { materias } = useMaterias();
   const {
     unidades: unidadesDisponiveis,
-    carregando: carregandoDadosCadastro,
-    getSeriesPorUnidades,
+    carregandoUnidades,
+    unidadesCarregadas,
+    carregarUnidades,
+    carregarSegmentos,
+    carregarMateriasSegmentos,
+    carregarTurmas,
+    getMateriasSegmentosPorUnidade,
+    getSegmentosPorMateriaEUnidade,
     getTurmasPorUnidadesESeries,
+    carregandoSegmentosDaUnidade,
+    temSegmentosCarregadosDaUnidade,
+    carregandoMateriasSegmentosDaUnidade,
+    temMateriasSegmentosCarregadasDaUnidade,
+    carregandoTurmasDaUnidade,
+    temTurmasCarregadasDaUnidade,
+    obterErro: obterErroDadosCadastro,
   } = useDadosCadastroPublicos();
 
-  // Passo 0 = Validação obrigatória de CPF; 1 = Dados/Google; 2 = Disciplinas; 3 = Unidades; 4 = Séries/Turmas
+  // Passo 0 = Validação obrigatória de CPF; 1 = Dados/Google; 2 = Unidades; 3 = Matérias; 4 = Séries/Turmas
   const [baseStep, setBaseStep] = useState(0);
   const [parIdx, setParIdx] = useState(0);
   const [subStep, setSubStep] = useState(null);
+  const { materias, carregandoMaterias } = useMaterias({ enabled: baseStep === 3, anoLetivo });
 
   const [cpf, setCpf] = useState("");
   const [cpfTicket, setCpfTicket] = useState(null);
@@ -98,7 +111,7 @@ export default function Register({ onNavigate }) {
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [mostrarSenha2, setMostrarSenha2] = useState(false);
 
-  const [disciplinas, setDisciplinas] = useState([]);
+  const [disciplinasPorUnidade, setDisciplinasPorUnidade] = useState({});
   const [unidades, setUnidades] = useState([]);
   const [selecoesPorPar, setSelecoesPorPar] = useState({});
 
@@ -211,13 +224,17 @@ export default function Register({ onNavigate }) {
 
   const pares = useMemo(() => {
     const lista = [];
-    disciplinas.forEach((d) => {
-      unidades.forEach((u) => {
-        lista.push({ disciplina: d, unidade: u });
+    unidades.forEach((unidade) => {
+      (disciplinasPorUnidade[unidade] || []).forEach((disciplina) => {
+        lista.push({ disciplina, unidade });
       });
     });
     return lista;
-  }, [disciplinas, unidades]);
+  }, [disciplinasPorUnidade, unidades]);
+
+  const disciplinas = useMemo(() => [...new Set(
+    unidades.flatMap((unidade) => disciplinasPorUnidade[unidade] || [])
+  )], [disciplinasPorUnidade, unidades]);
 
   useEffect(() => {
     setSelecoesPorPar((prev) => {
@@ -234,6 +251,18 @@ export default function Register({ onNavigate }) {
     setList((prev) =>
       prev.includes(item) ? prev.filter((v) => v !== item) : [...prev, item]
     );
+  };
+
+  const toggleDisciplina = (unidade, disciplina) => {
+    setDisciplinasPorUnidade((atual) => {
+      const disciplinasDaUnidade = atual[unidade] || [];
+      return {
+        ...atual,
+        [unidade]: disciplinasDaUnidade.includes(disciplina)
+          ? disciplinasDaUnidade.filter((item) => item !== disciplina)
+          : [...disciplinasDaUnidade, disciplina],
+      };
+    });
   };
 
   const currentStepNumber = (() => {
@@ -258,10 +287,20 @@ export default function Register({ onNavigate }) {
     ? selecoesPorPar[chaveParAtual] || { series: [], turmas: [] }
     : { series: [], turmas: [] };
 
+  useEffect(() => {
+    if (baseStep === 2) void carregarUnidades();
+  }, [baseStep, carregarUnidades]);
+
+  useEffect(() => {
+    if (baseStep === 4 && subStep === "turma" && parAtual) {
+      void carregarTurmas(parAtual.unidade, selecaoAtual.series);
+    }
+  }, [baseStep, subStep, parAtual, selecaoAtual.series, carregarTurmas]);
+
   const seriesDoParAtual = useMemo(() => {
     if (!parAtual) return [];
-    return getSeriesPorUnidades([parAtual.unidade]);
-  }, [parAtual, getSeriesPorUnidades]);
+    return getSegmentosPorMateriaEUnidade(parAtual.disciplina, parAtual.unidade);
+  }, [parAtual, getSegmentosPorMateriaEUnidade]);
 
   const turmasDoParAtual = useMemo(() => {
     if (!parAtual) return [];
@@ -275,9 +314,7 @@ export default function Register({ onNavigate }) {
       const novasSeries = atual.series.includes(serie)
         ? atual.series.filter((s) => s !== serie)
         : [...atual.series, serie];
-      const turmasValidas = getTurmasPorUnidadesESeries([parAtual.unidade], novasSeries).map((t) => t.turma);
-      const novasTurmas = atual.turmas.filter((t) => turmasValidas.includes(t));
-      return { ...prev, [chaveParAtual]: { series: novasSeries, turmas: novasTurmas } };
+      return { ...prev, [chaveParAtual]: { series: novasSeries, turmas: atual.turmas } };
     });
   };
 
@@ -295,8 +332,8 @@ export default function Register({ onNavigate }) {
   const tituloEtapa = (() => {
     if (baseStep === 0) return "Validação de CPF";
     if (baseStep === 1) return "Seus dados";
-    if (baseStep === 2) return "Disciplinas";
-    if (baseStep === 3) return "Unidades";
+    if (baseStep === 2) return "Unidades";
+    if (baseStep === 3) return "Disciplinas por unidade";
     if (subStep === "serie") return `Séries — ${parAtual?.unidade || ""}`;
     return `Turmas — ${parAtual?.unidade || ""}`;
   })();
@@ -405,12 +442,18 @@ export default function Register({ onNavigate }) {
       return;
     }
     if (baseStep === 2) {
-      if (disciplinas.length === 0) { setErro("Selecione ao menos uma disciplina."); return; }
+      if (unidades.length === 0) { setErro("Selecione ao menos uma unidade."); return; }
       setBaseStep(3);
       return;
     }
     if (baseStep === 3) {
-      if (unidades.length === 0) { setErro("Selecione ao menos uma unidade."); return; }
+      const unidadeSemDisciplina = unidades.find((unidade) =>
+        !(disciplinasPorUnidade[unidade] || []).length
+      );
+      if (unidadeSemDisciplina) {
+        setErro(`Selecione ao menos uma matéria aplicável em ${unidadeSemDisciplina}.`);
+        return;
+      }
       setParIdx(0); setSubStep("serie"); setBaseStep(4);
       return;
     }
@@ -658,7 +701,7 @@ export default function Register({ onNavigate }) {
               </>
             )}
 
-            {googleUser && baseStep >= 1 && baseStep <= 2 && (
+            {googleUser && baseStep >= 1 && baseStep <= 3 && (
               <RegisterGoogleBanner email={googleUser.email} />
             )}
 
@@ -709,23 +752,91 @@ export default function Register({ onNavigate }) {
               {baseStep === 2 && (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-3 mb-2">
-                    <p className="text-[13px] text-gray-500 font-medium">Marque todas as disciplinas que você leciona.</p>
-                    <RegisterCountBadge count={disciplinas.length} singular="selecionada" plural="selecionadas" />
+                    <p className="text-[13px] text-gray-500 font-medium">Marque as unidades em que você leciona.</p>
+                    <RegisterCountBadge count={unidades.length} singular="selecionada" plural="selecionadas" />
                   </div>
-                  <RegisterSelectionGroup titulo="Disciplinas" icon={BookOpen} items={disciplinasLista.map(([key, nomeItem]) => ({ value: key, label: nomeItem }))} selecionados={disciplinas} onToggle={(item) => toggleItem(setDisciplinas, item)} altura="max-h-[320px]" />
+                  {obterErroDadosCadastro("unidades") ? (
+                    <p role="alert" className="text-sm text-rose-700">
+                      {obterErroDadosCadastro("unidades")}{" "}
+                      <button type="button" onClick={() => void carregarUnidades()} className="font-semibold underline">Tentar novamente</button>
+                    </p>
+                  ) : carregandoUnidades || !unidadesCarregadas ? (
+                    <p className="text-sm text-gray-500">Carregando unidades...</p>
+                  ) : (
+                    <RegisterSelectionGroup
+                      titulo="Unidades"
+                      icon={MapPin}
+                      items={unidadesDisponiveis.map((unidade) => ({ value: unidade, label: unidade }))}
+                      selecionados={unidades}
+                      onToggle={(item) => toggleItem(setUnidades, item)}
+                      altura="max-h-[320px]"
+                    />
+                  )}
                 </div>
               )}
 
               {baseStep === 3 && (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-3 mb-2">
-                    <p className="text-[13px] text-gray-500 font-medium">Marque todas as unidades em que você leciona.</p>
-                    <RegisterCountBadge count={unidades.length} singular="selecionada" plural="selecionadas" />
+                    <p className="text-[13px] text-gray-500 font-medium">Escolha as matérias aplicáveis a cada unidade.</p>
+                    <RegisterCountBadge
+                      count={unidades.reduce((total, unidade) => total + (disciplinasPorUnidade[unidade]?.length || 0), 0)}
+                      singular="selecionada"
+                      plural="selecionadas"
+                    />
                   </div>
-                  {carregandoDadosCadastro ? (
-                    <p className="text-sm text-gray-500">Carregando unidades...</p>
+                  {carregandoMaterias ? (
+                    <p className="text-sm text-gray-500">Carregando matérias...</p>
                   ) : (
-                    <RegisterSelectionGroup titulo="Unidades" icon={MapPin} items={unidadesDisponiveis.map((u) => ({ value: u, label: u }))} selecionados={unidades} onToggle={(item) => toggleItem(setUnidades, item)} altura="max-h-[320px]" />
+                    unidades.map((unidade) => {
+                      const opcoes = getMateriasSegmentosPorUnidade(unidade)
+                        .map((item) => item.materia)
+                        .filter((key) => Object.prototype.hasOwnProperty.call(nomeDisciplina, key))
+                        .map((key) => ({ value: key, label: nomeDisciplina[key] }));
+                      const erroMaterias = obterErroDadosCadastro("materias", unidade);
+                      const carregandoOpcoes = carregandoMateriasSegmentosDaUnidade(unidade);
+
+                      return (
+                        <section key={unidade} className="space-y-3 rounded-2xl border border-gray-200 p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-semibold text-gray-900">{unidade}</p>
+                            <RegisterCountBadge
+                              count={(disciplinasPorUnidade[unidade] || []).length}
+                              singular="matéria"
+                              plural="matérias"
+                            />
+                          </div>
+                          {erroMaterias ? (
+                            <p role="alert" className="text-sm text-rose-700">
+                              {erroMaterias}{" "}
+                              <button type="button" onClick={() => void carregarMateriasSegmentos(unidade)} className="font-semibold underline">Tentar novamente</button>
+                            </p>
+                          ) : carregandoOpcoes ? (
+                            <p className="text-sm text-gray-500">Carregando matérias aplicáveis...</p>
+                          ) : !temMateriasSegmentosCarregadasDaUnidade(unidade) ? (
+                            <button
+                              type="button"
+                              onClick={() => void carregarMateriasSegmentos(unidade)}
+                              className="min-h-11 w-full rounded-xl border border-gray-300 px-4 py-3 text-sm font-semibold text-gray-800 hover:bg-gray-50"
+                            >
+                              Carregar matérias desta unidade
+                            </button>
+                          ) : opcoes.length ? (
+                            <RegisterSelectionGroup
+                              titulo="Matérias"
+                              icon={BookOpen}
+                              items={opcoes}
+                              selecionados={disciplinasPorUnidade[unidade] || []}
+                              onToggle={(materia) => toggleDisciplina(unidade, materia)}
+                            />
+                          ) : (
+                            <p className="text-sm text-gray-500">
+                              Nenhuma matéria possui segmento disponível nesta unidade.
+                            </p>
+                          )}
+                        </section>
+                      );
+                    })
                   )}
                 </div>
               )}
@@ -738,7 +849,26 @@ export default function Register({ onNavigate }) {
                     </p>
                     <RegisterCountBadge count={selecaoAtual.series.length} singular="selecionada" plural="selecionadas" />
                   </div>
-                  <RegisterSelectionGroup titulo="Séries" icon={GraduationCap} items={seriesDoParAtual.map((s) => ({ value: s, label: s }))} selecionados={selecaoAtual.series} onToggle={toggleSerieDoPar} altura="max-h-[320px]" />
+                    {obterErroDadosCadastro("segmentos", parAtual.unidade) ? (
+                      <p role="alert" className="text-sm text-rose-700">
+                        {obterErroDadosCadastro("segmentos", parAtual.unidade)}{" "}
+                        <button type="button" onClick={() => void carregarSegmentos(parAtual.unidade)} className="font-semibold underline">Tentar novamente</button>
+                      </p>
+                    ) : !temSegmentosCarregadosDaUnidade(parAtual.unidade) && !carregandoSegmentosDaUnidade(parAtual.unidade) ? (
+                      <button
+                        type="button"
+                        onClick={() => void carregarSegmentos(parAtual.unidade)}
+                        className="min-h-11 w-full rounded-xl border border-gray-300 px-4 py-3 text-sm font-semibold text-gray-800 hover:bg-gray-50"
+                      >
+                        Carregar séries desta unidade
+                      </button>
+                    ) : carregandoSegmentosDaUnidade(parAtual.unidade) || !temSegmentosCarregadosDaUnidade(parAtual.unidade) ? (
+                      <p className="text-sm text-gray-500">Carregando segmentos desta unidade...</p>
+                    ) : seriesDoParAtual.length ? (
+                      <RegisterSelectionGroup titulo="Séries" icon={GraduationCap} items={seriesDoParAtual.map((s) => ({ value: s, label: s }))} selecionados={selecaoAtual.series} onToggle={toggleSerieDoPar} altura="max-h-[320px]" />
+                    ) : (
+                      <p className="text-sm text-gray-500">Nenhum segmento está vinculado a esta matéria nesta unidade.</p>
+                    )}
                 </div>
               )}
 
@@ -750,7 +880,15 @@ export default function Register({ onNavigate }) {
                     </p>
                     <RegisterCountBadge count={selecaoAtual.turmas.length} singular="selecionada" plural="selecionadas" />
                   </div>
-                  {turmasDoParAtual.length === 0 ? (
+                  {obterErroDadosCadastro("turmas", parAtual.unidade, selecaoAtual.series) ? (
+                    <p role="alert" className="text-sm text-rose-700">
+                      {obterErroDadosCadastro("turmas", parAtual.unidade, selecaoAtual.series)}{" "}
+                      <button type="button" onClick={() => void carregarTurmas(parAtual.unidade, selecaoAtual.series)} className="font-semibold underline">Tentar novamente</button>
+                    </p>
+                  ) : carregandoTurmasDaUnidade(parAtual.unidade, selecaoAtual.series)
+                    || !temTurmasCarregadasDaUnidade(parAtual.unidade, selecaoAtual.series) ? (
+                    <p className="text-sm text-gray-500">Carregando todas as turmas desta unidade...</p>
+                  ) : turmasDoParAtual.length === 0 ? (
                     <p className="text-sm text-gray-500 italic">Nenhuma turma encontrada. Volte e ajuste as séries.</p>
                   ) : (
                     <RegisterSelectionGroup titulo="Turmas" icon={Users} items={turmasDoParAtual.map((t) => ({ value: t.turma, label: t.turma }))} selecionados={selecaoAtual.turmas} onToggle={toggleTurmaDoPar} altura="max-h-[320px]" />

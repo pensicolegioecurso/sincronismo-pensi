@@ -1,5 +1,6 @@
 import { clearCache, listCache } from "./cacheDB";
 import { stopCachedSubscriptions } from "./cacheSync";
+import { emitCacheCleared } from "./cacheService";
 
 export async function getCacheSummary(uid) {
   const records = await listCache(uid);
@@ -14,10 +15,14 @@ export async function getCacheSummary(uid) {
 export async function clearUserCache(uid) {
   if (!uid) throw new Error("UID necessário para limpar o cache da conta.");
   stopCachedSubscriptions(uid);
-  return clearCache(uid);
+  const resultado = await clearCache(uid);
+  emitCacheCleared(uid);
+  return resultado;
 }
 
 export async function clearAllCache() {
   stopCachedSubscriptions();
-  return clearCache();
+  const resultado = await clearCache();
+  emitCacheCleared();
+  return resultado;
 }

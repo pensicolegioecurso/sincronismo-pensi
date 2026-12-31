@@ -355,6 +355,24 @@ service cloud.firestore {
       }
     }
 
+    match /unit_assignments/{assignmentId} {
+      allow get, list: if isPensiUser()
+        && (
+          request.auth.uid == resource.data.uid
+          || (ehGestor() && pertenceAoEscopo(resource.data.unidade))
+        );
+
+      allow create, update: if isPensiUser()
+        && request.resource.data.uid == request.auth.uid
+        && unidadesDoUsuarioLista().hasAny([request.resource.data.unidade]);
+
+      allow create, update: if ehGestor()
+        && pertenceAoEscopo(request.resource.data.unidade);
+
+      allow delete: if isPensiUser() && request.auth.uid == resource.data.uid;
+      allow delete: if ehGestor() && pertenceAoEscopo(resource.data.unidade);
+    }
+
     // ==========================================
     // SOLICITAÇÕES DE VÍNCULO DE PROFESSORES
     // ==========================================
@@ -1041,8 +1059,8 @@ service cloud.firestore {
       }
 
       allow get: if isPensiUser()
-        && (request.auth.uid == feedbackUid || isNucleo());
-      allow list: if isPensiUser() && isNucleo();
+        && (request.auth.uid == feedbackUid || isNucleo() || isAdmin());
+      allow list: if isPensiUser() && (isNucleo() || isAdmin());
       allow create: if isPensiUser() && feedbackDoUsuarioValido();
       allow update: if isPensiUser()
         && feedbackDoUsuarioValido()

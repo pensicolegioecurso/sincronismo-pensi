@@ -10,6 +10,8 @@ import Reports from "./pages/Reports";
 import Header from "./components/home/Header";
 import ProfileModal from "./components/ProfileModal";
 import DashboardPage from "./pages/DashboardPage";
+import DashboardTour from "./components/dashboard/DashboardTour";
+import { obterEtapasTour } from "./components/dashboard/dashboardTourSteps";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import Redefine from "./pages/Redefine";
@@ -30,7 +32,7 @@ import {
   signInWithPopup,
   signOut,
 } from "firebase/auth";
-import { doc, getDoc } from "firebase/firestore";
+import { doc, getDoc, updateDoc } from "firebase/firestore";
 import { auth, db } from "./services/firebase";
 import {
   obterResultadoGoogleRedirect,
@@ -163,6 +165,7 @@ export default function App() {
     aceitarTermos,
     perfilIncompleto,
     primeiroAcessoPendente,
+    cpfPendente,
   } = useAuth();
 
   const [screen, setScreen] = useState(() => {
@@ -178,6 +181,10 @@ export default function App() {
 
   const [profileOpen, setProfileOpen] = useState(false);
   const [transitioningRole, setTransitioningRole] = useState(false);
+  const [tourActive, setTourActive] = useState(false);
+  const [tourStep, setTourStep] = useState(0);
+  const [tourInteractions, setTourInteractions] = useState({});
+  const [tourFinishedRoles, setTourFinishedRoles] = useState(() => new Set());
 
   useEffect(() => {
     if (!googleRedirectPendente) return undefined;
@@ -364,6 +371,69 @@ export default function App() {
     []
   );
 
+  const iniciarTour = () => {
+    if (!perfilAtivo) return;
+    setTourActive(true);
+    setTourStep(0);
+    setTourInteractions({});
+    const telaInicial = telaDoCargo(perfilAtivo);
+    if (screen !== telaInicial) navigate(telaInicial);
+  };
+
+  const registrarInteracaoTour = (interacao) => {
+    setTourInteractions((atuais) => ({ ...atuais, [interacao]: true }));
+  };
+
+  const concluirTour = async () => {
+    if (!user?.uid || !perfilAtivo) throw new Error("Não foi possível identificar sua conta e seu perfil.");
+    const roleKey = String(perfilAtivo).toLowerCase();
+    const toursConcluidosPorCargo = {
+      ...(user.toursConcluidosPorCargo || {}),
+      [roleKey]: true,
+    };
+    const cargos = [...new Set([
+      ...(Array.isArray(user.cargos) ? user.cargos : []),
+      user.cargo,
+      roleKey,
+    ].filter(Boolean).map((cargo) => String(cargo).toLowerCase()))];
+    const todosOsPerfisVisitados = cargos.every((cargo) => toursConcluidosPorCargo[cargo]);
+    const atualizacao = { toursConcluidosPorCargo };
+    if (user.tourInicialPendente === true) {
+      atualizacao.tourInicialPendente = !todosOsPerfisVisitados;
+    }
+
+    await updateDoc(doc(db, "users", user.uid), atualizacao);
+    setTourFinishedRoles((finished) => new Set([...finished, `${user.uid}:${roleKey}`]));
+    setTourActive(false);
+    setTourStep(0);
+    setTourInteractions({});
+    const telaInicial = telaDoCargo(perfilAtivo);
+    if (screen !== telaInicial) navigate(telaInicial);
+  };
+
+  const continuarTour = async () => {
+    setTourActive(true);
+    const etapas = obterEtapasTour(perfilAtivo);
+    const proximoStep = tourStep + 1;
+    if (proximoStep >= etapas.length) {
+      await concluirTour();
+      return;
+    }
+
+    setTourStep(proximoStep);
+    if (etapas[proximoStep]?.view === "calendar") {
+      navigate("calendar", "matematica", "2027", "Unidade Aurora", "7º ano A", perfilAtivo, "tour-demo");
+      return;
+    }
+    const telaInicial = telaDoCargo(perfilAtivo);
+    if (screen !== telaInicial) navigate(telaInicial);
+  };
+
+  const voltarInicioTour = () => {
+    setTourStep(1);
+    navigate(telaDoCargo(perfilAtivo));
+  };
+
   useEffect(() => {
     const handlePopState = () => {
       const path = window.location.pathname.replace(/^\/+|\/+$/g, "");
@@ -411,6 +481,18 @@ export default function App() {
   ].filter(Boolean).map((c) => String(c).toLowerCase()))].filter((c) =>
     CARGOS_VALIDOS.includes(c)
   );
+  const tourRoleKey = String(perfilAtivo || "").toLowerCase();
+  const homeTourScreen = perfilAtivo ? telaDoCargo(perfilAtivo) : "";
+  const tourAutoPending = Boolean(
+    user?.uid
+    && perfilAtivo
+    && screen === homeTourScreen
+    && user.tourInicialPendente === true
+    && !user.toursConcluidosPorCargo?.[tourRoleKey]
+    && !tourFinishedRoles.has(`${user.uid}:${tourRoleKey}`)
+  );
+  const tourVisible = tourActive || tourAutoPending;
+  const tourEtapa = obterEtapasTour(perfilAtivo)[tourStep];
 
   const temMultiplosCargos = cargosValidos.length > 1;
 
@@ -596,8 +678,7 @@ export default function App() {
     !googleRedirectError &&
     user &&
     !perfilIncompleto &&
-    user.origem === "cadastro-proprio" &&
-    user.cpfVinculado !== true
+    cpfPendente
   ) {
     return <VincularCPF />;
   }
@@ -711,6 +792,10 @@ export default function App() {
             perfilAtivo={perfilAtivo}
             perfisDisponiveis={cargosValidos}
             onSwitchProfile={() => setPerfilAtivoState(null)}
+            tourActive={tourVisible}
+            tourView={tourEtapa?.view}
+            onStartTour={iniciarTour}
+            onTourInteraction={registrarInteracaoTour}
           />
         )}
 
@@ -739,7 +824,9 @@ export default function App() {
             turmaPreSelecionada={calendarContext.turma}
             perfilAtivo={calendarContext.perfil}
             sincronismoId={calendarContext.syncId}
-            onBack={() => navigate(user ? telaDoCargo(perfilAtivo || user.cargo || user.cargos?.[0]) : "home")}
+            tourDemo={tourVisible && tourEtapa?.view === "calendar"}
+            onTourInteraction={registrarInteracaoTour}
+            onBack={tourVisible ? voltarInicioTour : () => navigate(user ? telaDoCargo(perfilAtivo || user.cargo || user.cargos?.[0]) : "home")}
           />
         )}
 
@@ -753,6 +840,10 @@ export default function App() {
             perfilAtivo={perfilAtivo}
             perfisDisponiveis={cargosValidos}
             onSwitchProfile={() => setPerfilAtivoState(null)}
+            tourActive={tourVisible}
+            tourView={tourEtapa?.view}
+            onStartTour={iniciarTour}
+            onTourInteraction={registrarInteracaoTour}
           />
         )}
 
@@ -762,6 +853,10 @@ export default function App() {
             perfilAtivo={perfilAtivo}
             perfisDisponiveis={cargosValidos}
             onSwitchProfile={() => setPerfilAtivoState(null)}
+            tourActive={tourVisible}
+            tourView={tourEtapa?.view}
+            onStartTour={iniciarTour}
+            onTourInteraction={registrarInteracaoTour}
           />
         )}
 
@@ -794,6 +889,15 @@ export default function App() {
         open={profileOpen}
         onClose={() => setProfileOpen(false)}
       />
+      {tourVisible && (
+        <DashboardTour
+          role={perfilAtivo}
+          step={tourStep}
+          interactions={tourInteractions}
+          onContinue={continuarTour}
+          onSkip={concluirTour}
+        />
+      )}
     </div>
   );
 }

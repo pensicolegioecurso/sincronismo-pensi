@@ -19,7 +19,7 @@ export default function RegisterSelectionGroup({ titulo, icon: Icon, items, sele
                 selecionado ? "bg-pensi-yellow border-pensi-yellow text-[#111111]" : "bg-white border-gray-200 text-gray-600 hover:border-pensi-yellow"
               }`}
             >
-              <span className="truncate">{label}</span>
+              <span className="min-w-0 flex-1 whitespace-normal break-words">{label}</span>
               <span className={`w-4 h-4 shrink-0 flex items-center justify-center border rounded-md ${selecionado ? "bg-[#111111] border-[#111111]" : "bg-white border-gray-300"}`}>
                 {selecionado && <Check className="w-3 h-3 text-white" strokeWidth={3} />}
               </span>

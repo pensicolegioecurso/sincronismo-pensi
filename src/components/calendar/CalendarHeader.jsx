@@ -5,8 +5,9 @@ export default function CalendarHeader({
   user, abas, opcoesProfessor,
   opcoesDaUnidade = opcoesProfessor, unidadesProfessor = [], unidadeSelecionada = "", setUnidadeSelecionada, onUnidadeChange,
   turmaSelecionada, setTurmaSelecionada, onTurmaChange,
+  materiasProfessor = [], materiaSelecionada = "", onMateriaChange,
   serie, setSerie,
-  mostrarSeletor, unicaOpcao, modoConferencia = false,
+  mostrarSeletor, unicaOpcao, modoConferencia = false, tourDemo = false,
 }) {
   return (
     <div className="sticky top-6 z-40 max-w-[1200px] mx-auto px-4 sm:px-6 pt-2">
@@ -34,9 +35,25 @@ export default function CalendarHeader({
 
         {/* Seletores de Turma / Unidade */}
         <div className="flex items-center gap-2">
+          {user && !modoConferencia && materiasProfessor.length > 1 && (
+            <div className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-2">
+              <select
+                value={materiaSelecionada}
+                onChange={(event) => onMateriaChange?.(event.target.value)}
+                aria-label="Matéria do calendário"
+                className="max-w-40 bg-transparent font-semibold text-[#111] text-[13px] focus:outline-none cursor-pointer"
+              >
+                {materiasProfessor.map((materia) => (
+                  <option key={materia.id} value={materia.id}>
+                    {materia.nome} · {materia.ano}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           {user && !modoConferencia && unidadesProfessor.length > 1 && (
             <div className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-2">
-              <select value={unidadeSelecionada} onChange={(e) => (onUnidadeChange || setUnidadeSelecionada)(e.target.value)} className="max-w-36 bg-transparent font-semibold text-[#111] text-[13px] focus:outline-none cursor-pointer">
+              <select data-tour-target={tourDemo ? "calendar-unit" : undefined} value={unidadeSelecionada} onChange={(e) => (onUnidadeChange || setUnidadeSelecionada)(e.target.value)} className="max-w-36 bg-transparent font-semibold text-[#111] text-[13px] focus:outline-none cursor-pointer">
                 {unidadesProfessor.map((unidade) => <option key={unidade} value={unidade}>{unidade}</option>)}
               </select>
             </div>
@@ -44,6 +61,7 @@ export default function CalendarHeader({
           {mostrarSeletor && (
             <div className="bg-[#111] rounded-xl px-3 py-2 shadow-sm">
               <select
+                data-tour-target={tourDemo && unidadeSelecionada ? "calendar-class" : undefined}
                 value={user && !modoConferencia ? turmaSelecionada : serie}
                 onChange={(e) => {
                   if (user && !modoConferencia) {

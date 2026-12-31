@@ -1,15 +1,15 @@
 import { useMemo, useState } from "react";
 import {
-  Trophy, Medal, Users, CheckCircle2, TrendingUp, Filter, ChevronDown, Eye
+  Trophy, Medal, Users, CheckCircle2, TrendingUp, Filter, ChevronDown
 } from "lucide-react";
 
 function normalizarTexto(valor) {
   return String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 }
 
-export default function OverviewTeacherRanking({ professores = [], unidades = [], visivel = false, onAlternarVisibilidade, carregando = false }) {
+export default function OverviewTeacherRanking({ professores = [], unidades = [], carregando = false }) {
   const [unidadeSelecionada, setUnidadeSelecionada] = useState("todas");
-  const [ordenacao, setOrdenacao] = useState("concluidas");
+  const [ordenacao, setOrdenacao] = useState("az");
   const [mostrarFiltroUnidade, setMostrarFiltroUnidade] = useState(false);
 
   const ranking = useMemo(() => {
@@ -68,22 +68,11 @@ export default function OverviewTeacherRanking({ professores = [], unidades = []
             <Trophy size={18} className="text-gray-500" />
             <h2 className="text-base font-bold text-gray-900">Top 10 professores</h2>
           </div>
-          <div className="flex items-center gap-3">
-            <span className="rounded-lg bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-600">
-              {!visivel ? "•• professores" : carregando ? "— professores" : `${totalProfessores} professores`}
-            </span>
-            <button 
-              type="button" 
-              onClick={onAlternarVisibilidade} 
-              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-600 shadow-sm hover:bg-gray-50 transition-colors" 
-              aria-pressed={visivel}
-            >
-              <Eye size={14} /> {visivel ? "Ocultar" : "Exibir"}
-            </button>
-          </div>
+          <span className="rounded-lg bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-600">
+            {carregando ? "— professores" : `${totalProfessores} professores`}
+          </span>
         </div>
 
-        {/* Filtros e Ordenação */}
         <div className="border-b border-gray-100 px-5 py-3 flex flex-wrap items-center gap-3 bg-gray-50/50">
           <div className="flex items-center gap-2 text-gray-500">
             <Filter size={14} />
@@ -137,7 +126,7 @@ export default function OverviewTeacherRanking({ professores = [], unidades = []
         </div>
 
         <div className="px-5">
-          {!visivel || carregando ? (
+          {carregando ? (
             <div className="divide-y divide-gray-100" aria-label="Carregue o ranking para exibir os dados">
               {Array.from({ length: 5 }, (_, index) => (
                 <div key={`ranking-placeholder-${index}`} className="flex animate-pulse items-center gap-3 py-5">
@@ -201,7 +190,7 @@ export default function OverviewTeacherRanking({ professores = [], unidades = []
           )}
         </div>
 
-        {visivel && ranking.length > 0 && (
+        {ranking.length > 0 && (
           <div className="flex items-center justify-between border-t border-gray-100 bg-gray-50 px-5 py-3">
             <div className="flex items-center gap-1.5">
               <TrendingUp size={14} className="text-gray-500" />

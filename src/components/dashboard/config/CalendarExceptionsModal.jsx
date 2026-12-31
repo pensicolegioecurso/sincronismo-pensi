@@ -17,6 +17,8 @@ export default function CalendarExceptionsModal({
   unidadeCalendario,
   SERIES_DISPONIVEIS,
   turmas = [],
+  carregandoTurmas = false,
+  erroTurmas = "",
   inputClass,
   buttonClass,
   salvando,
@@ -194,11 +196,15 @@ export default function CalendarExceptionsModal({
                   ))}
                 </select>
 
-                {turmasOrdenadas.length === 0 && (
+                {carregandoTurmas ? (
+                  <p className="mt-1 text-[10px] font-semibold text-gray-500">Carregando turmas desta unidade…</p>
+                ) : erroTurmas ? (
+                  <p className="mt-1 text-[10px] font-semibold text-red-600">{erroTurmas}</p>
+                ) : turmasOrdenadas.length === 0 ? (
                   <p className="mt-1 text-[10px] font-semibold text-red-600">
                     Nenhuma turma encontrada para esta unidade.
                   </p>
-                )}
+                ) : null}
               </Field>
             )}
 
@@ -207,7 +213,7 @@ export default function CalendarExceptionsModal({
               disabled={
                 salvando ||
                 (excecao.tipo === "turma" &&
-                  turmasOrdenadas.length === 0)
+                  (carregandoTurmas || Boolean(erroTurmas) || turmasOrdenadas.length === 0))
               }
               className={`${buttonClass} w-full bg-pensi-yellow`}
             >

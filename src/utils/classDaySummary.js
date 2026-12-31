@@ -8,7 +8,7 @@ function normalizarTexto(valor) {
     .toLowerCase();
 }
 
-function statusDoCheck(check) {
+export function classificarStatusCheck(check) {
   if (!check) return null;
 
   const tipo = normalizarTexto(check.tipo);
@@ -17,7 +17,10 @@ function statusDoCheck(check) {
 
   if (["cancelado", "cancelada"].includes(status)) return null;
   if ((tipo === "justificativa" && decisao === "aprovada") || status === "justificado") return "justificadas";
-  if (tipo !== "justificativa" && ["concluido", "concluida", "realizado", "realizada", "feito", "feita"].includes(status)) {
+  if (tipo !== "justificativa" && (
+    ["concluido", "concluida", "realizado", "realizada", "feito", "feita", "check", "checked", "ok"].includes(status)
+    || !status
+  )) {
     return "concluidas";
   }
   return "pendentes";
@@ -50,6 +53,7 @@ export function calcularResumoPorTurma({
   pertenceAoPeriodo,
   isDiaLetivo,
   inicioVinculoTurma,
+  incluirSemDados = false,
 }) {
   const total = { concluidas: 0, pendentes: 0, justificadas: 0 };
   const unidades = new Map();
@@ -74,6 +78,13 @@ export function calcularResumoPorTurma({
   });
 
   Object.entries(turmasPorUnidade || {}).forEach(([unidade, turmas]) => {
+    if (incluirSemDados) {
+      const chaveUnidade = normalizarUnidade(unidade);
+      if (!unidades.has(chaveUnidade)) {
+        unidades.set(chaveUnidade, { unidade, nome: unidade, c: 0, p: 0, j: 0 });
+      }
+    }
+
     const turmasUnicas = new Map();
     (turmas || []).forEach((turma) => turmasUnicas.set(normalizarTurma(turma), turma));
 
@@ -84,7 +95,7 @@ export function calcularResumoPorTurma({
       const inicioVinculo = inicioVinculoTurma?.(unidade, turma) || "";
 
       (dias || []).forEach((dia) => {
-        if (dia < dataCadastro || dia > hoje || dia > limitePendencias) return;
+        if (dia < dataCadastro || dia > hoje) return;
         if (inicioVinculo && dia < inicioVinculo) return;
         const data = new Date(`${dia}T00:00:00`);
         if (pertenceAoPeriodo && !pertenceAoPeriodo(data)) return;
@@ -93,10 +104,13 @@ export function calcularResumoPorTurma({
         const registros = (checksPorDia.get(dia) || []).filter((check) =>
           checkCorresponde(check, unidade, turma, dia, unidadeAmbigua)
         );
-        const checkJustificado = registros.find((check) => statusDoCheck(check) === "justificadas");
-        const checkConcluido = registros.find((check) => statusDoCheck(check) === "concluidas");
-        const check = checkJustificado || checkConcluido || registros.find((item) => statusDoCheck(item) === "pendentes") || null;
-        const status = statusDoCheck(check) || "pendentes";
+        const checkJustificado = registros.find((check) => classificarStatusCheck(check) === "justificadas");
+        const checkConcluido = registros.find((check) => classificarStatusCheck(check) === "concluidas");
+        const check = checkJustificado || checkConcluido || registros.find((item) => classificarStatusCheck(item) === "pendentes") || null;
+        const status = classificarStatusCheck(check) || "pendentes";
+        const tipoDoCheck = normalizarTexto(check?.tipo);
+        const podeContarPendencia = dia <= limitePendencias || tipoDoCheck === "justificativa";
+        if (!podeContarPendencia && status === "pendentes") return;
 
         if (status === "concluidas") {
           resumoTurma.c += 1;
@@ -120,13 +134,15 @@ export function calcularResumoPorTurma({
         slots.push({ unidade, turma, dia, status, check });
       });
 
-      if (resumoTurma.c + resumoTurma.p + resumoTurma.j > 0) porTurma.push(resumoTurma);
+      if (incluirSemDados || resumoTurma.c + resumoTurma.p + resumoTurma.j > 0) {
+        porTurma.push(resumoTurma);
+      }
     });
   });
 
   porTurma.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
   const porUnidade = [...unidades.values()]
-    .filter((item) => item.c + item.p + item.j > 0)
+    .filter((item) => incluirSemDados || item.c + item.p + item.j > 0)
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 
   return { total, porTurma, porUnidade, slots };

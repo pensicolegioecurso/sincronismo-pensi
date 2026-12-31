@@ -297,6 +297,49 @@ export async function firestoreListCollection(config, collectionId) {
     }));
 }
 
+export async function firestoreQueryCollection(config, collectionId, filters = []) {
+  const token = await getServiceAccessToken(config);
+  const url = `https://firestore.googleapis.com/v1/projects/${config.projectId}/databases/(default)/documents:runQuery`;
+  const fieldFilters = filters.map(({ field, op = "EQUAL", value }) => ({
+    fieldFilter: {
+      field: { fieldPath: field },
+      op,
+      value: encodeFirestoreValue(value),
+    },
+  }));
+  const where = fieldFilters.length === 1
+    ? fieldFilters[0]
+    : fieldFilters.length > 1
+      ? { compositeFilter: { op: "AND", filters: fieldFilters } }
+      : undefined;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId }],
+        ...(where ? { where } : {}),
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => "");
+    throw new Error(`Firestore filtered query error (${response.status}): ${errText.slice(0, 160)}`);
+  }
+
+  const rows = await response.json();
+  return rows
+    .filter((row) => row.document)
+    .map((row) => ({
+      id: String(row.document.name || "").split("/").pop(),
+      data: decodeFirestoreFields(row.document.fields || {}),
+    }));
+}
+
 export async function firestoreListSubcollection(config, parentDocumentPath, collectionId) {
   const token = await getServiceAccessToken(config);
   const encodedParentPath = parentDocumentPath

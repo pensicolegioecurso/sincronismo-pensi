@@ -209,7 +209,7 @@ export default function FeedbackModal({ user, activeRole, automatic = false, onC
               <span className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
                 <Check size={30} />
               </span>
-              <h3 className="mt-5 text-2xl font-bold text-gray-950">Agradecemos pelo feedback!</h3>
+              <h3 className="mt-5 text-2xl font-bold text-gray-950">Agradecemos pela avaliação!</h3>
               <p className="mt-2 max-w-md text-sm leading-6 text-gray-500">
                 Sua opinião é muito importante para melhorar o Sincronismo.
               </p>

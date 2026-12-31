@@ -1,15 +1,26 @@
-import { useState, useEffect, useRef, useMemo } from "react";
-import { Search, Filter, Loader2 } from "lucide-react";
-import { collection, query, where, getDocs, getDoc, onSnapshot, doc, documentId, limit, startAfter, updateDoc, arrayUnion, arrayRemove, serverTimestamp, writeBatch } from "firebase/firestore";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { Search, Filter, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
+import { collection, query, where, getDocs, getDoc, doc, limit, startAfter, orderBy, updateDoc, arrayUnion, arrayRemove, serverTimestamp, writeBatch } from "firebase/firestore";
 import { db } from "../../services/firebase";
 import { useMaterias } from "../../hooks/useMaterias";
 import FeedList from "./feed/FeedList";
 import { obterDataAtual } from "../../config/dataAtual";
-import { getCachedData, salvarFeedRecente } from "../../services/cache/cacheService";
+import { getCachedData, saveCachedData, salvarFeedRecente } from "../../services/cache/cacheService";
 import { criarNotificacao } from "../../services/activityNotifications";
+import { atualizarCheckDoCacheProfessor } from "../../services/firestoreChecks";
 import { agruparUnidades, extrairUnidades, unidadeDentroDoEscopo } from "../../utils/unidades";
 
-const POSTS_POR_LOTE = 20;
+const POSTS_POR_LOTE = 10;
+const sessoesFeed = new Map();
+
+function atualizarPostSessaoFeed(uid, chave, post) {
+  const sessao = sessoesFeed.get(`${uid}:${chave}`);
+  if (!sessao) return;
+  const posts = new Map(sessao.posts.map((item) => [item.id, item]));
+  posts.set(post.id, post);
+  sessao.posts = [...posts.values()].sort((a, b) => b.dataHoraObj.getTime() - a.dataHoraObj.getTime());
+  sessao.atualizadoEm = Date.now();
+}
 
 function formatarDataReal(dataStr) {
   if (!dataStr) return "";
@@ -34,10 +45,18 @@ function dataLocalString(data) {
   return `${ano}-${mes}-${dia}`;
 }
 
-function mapearPostCheck(documento, user, perfis, materiasPorChave) {
+function timestampAtualizacao(valor) {
+  if (typeof valor?.toMillis === "function") return valor.toMillis();
+  if (typeof valor?.toDate === "function") return valor.toDate().getTime();
+  if (valor instanceof Date) return valor.getTime();
+  const timestamp = typeof valor === "number" ? valor : Date.parse(String(valor || ""));
+  return Number.isFinite(timestamp) ? timestamp : 0;
+}
+
+function mapearPostCheck(documento, user, materiasPorChave) {
   const data = documento.data();
   const professorUid = data.professorUid || data.uid || "";
-  const perfil = perfis[professorUid] || (professorUid === user?.uid ? user : null);
+  const perfil = professorUid === user?.uid ? user : null;
   const dataHora = data.criadoEm?.toDate
     ? data.criadoEm.toDate()
     : data.dataHora
@@ -50,7 +69,7 @@ function mapearPostCheck(documento, user, perfis, materiasPorChave) {
   return {
     id: documento.id,
     tipo: data.tipo || "aula",
-    professor: perfil?.nome || data.professorEmail?.split("@")[0] || "Professor",
+    professor: perfil?.nome || data.professorNome || data.professorEmail?.split("@")[0] || "Professor",
     professorUid,
     disciplina: materiasPorChave[data.disciplina] || data.disciplina || "Disciplina",
     turma: data.serie || "",
@@ -62,6 +81,7 @@ function mapearPostCheck(documento, user, perfis, materiasPorChave) {
     decisaoJustificativa: data.decisaoJustificativa || "pendente",
     observacao: data.observacao || "",
     curtidoPor: Array.isArray(data.curtidoPor) ? data.curtidoPor : [],
+    atualizadoEm: timestampAtualizacao(data.atualizadoEm),
     dataHoraObj: dataHoraValida ? dataHora : new Date(0),
     dataRealString: data.dataReal || "",
     dataHoraFormatada: dataHoraValida ? dataHora.toLocaleDateString("pt-BR") : "",
@@ -104,11 +124,10 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
   const [postNotificado, setPostNotificado] = useState(null);
   const [erroAtividade, setErroAtividade] = useState("");
   const [carregando, setCarregando] = useState(true);
-  const [perfis, setPerfis] = useState({});
   const [favoritos, setFavoritos] = useState([]);
   
   const [busca, setBusca] = useState("");
-  const [filtroTipoFeed, setFiltroTipoFeed] = useState("tudo");
+  const [filtroTipoFeed, setFiltroTipoFeed] = useState("justificativa");
   const [filtroFavoritos, setFiltroFavoritos] = useState(false);
   
   const [filtroPeriodo, setFiltroPeriodo] = useState("mes");
@@ -116,9 +135,7 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
   const [dataInicioCustom, setDataInicioCustom] = useState("");
   const [dataFimCustom, setDataFimCustom] = useState("");
   
-  const [filtroRegional, setFiltroRegional] = useState([]);
   const [filtroUnidade, setFiltroUnidade] = useState([]);
-  const [regionaisDisponiveis, setRegionaisDisponiveis] = useState([]);
   
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const filterRef = useRef(null);
@@ -127,8 +144,11 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
   const [temMaisPosts, setTemMaisPosts] = useState(true);
   const [carregandoMais, setCarregandoMais] = useState(false);
   const carregarMaisRef = useRef(null);
-  const sentinelaRef = useRef(null);
+  const feedPostsRef = useRef([]);
+  const temMaisPostsRef = useRef(true);
+  const cursorPaginacaoRef = useRef(false);
   const feedCacheKeyRef = useRef("");
+  const carregamentosPerfilRef = useRef(new Map());
 
   const isAdminOrNucleo = ["admin", "administrador", "nucleo"].includes(perfilAtivo);
   const isRegional = perfilAtivo === "regional";
@@ -137,24 +157,16 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
 
   useEffect(() => {
     if (!user?.uid) {
+      setFavoritos([]);
       setAtividadesVinculo([]);
       return undefined;
     }
 
-    return onSnapshot(
-      doc(db, "users", user.uid),
-      (snapshot) => {
-        const dadosUsuario = snapshot.exists() ? snapshot.data() : {};
-        setFavoritos(dadosUsuario.favoritos || []);
-        setAtividadesVinculo((dadosUsuario.feedActivities || [])
-          .filter((atividade) => atividade?.type === "affiliation_approved" && atividade.id)
-          .map((atividade) => mapearAtividadeVinculo(atividade, user)));
-      },
-      (error) => {
-        console.error("Erro ao carregar perfil do Feed:", error);
-      }
-    );
-  }, [user?.uid, user?.nome, user?.displayName]);
+    setFavoritos(Array.isArray(user.favoritos) ? user.favoritos : []);
+    setAtividadesVinculo((Array.isArray(user.feedActivities) ? user.feedActivities : [])
+      .filter((atividade) => atividade?.type === "affiliation_approved" && atividade.id)
+      .map((atividade) => mapearAtividadeVinculo(atividade, user)));
+  }, [user]);
 
   useEffect(() => {
     if (!focusNotification?.id || !focusNotification.type?.startsWith("affiliation_")) return;
@@ -173,7 +185,6 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
     if (atividade.dataHoraObj.getTime()) {
       setMesFiltro(new Date(atividade.dataHoraObj.getFullYear(), atividade.dataHoraObj.getMonth(), 1));
     }
-    setFiltroTipoFeed("tudo");
     setFiltroFavoritos(false);
     setFiltroUnidade([]);
     setBusca("");
@@ -188,7 +199,7 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
     getDoc(doc(db, "checks", checkId)).then((snapshot) => {
       if (!ativo) return;
       if (!snapshot.exists()) throw new Error("A atividade não existe mais.");
-      const post = mapearPostCheck(snapshot, user, {}, materiasPorChave);
+      const post = mapearPostCheck(snapshot, user, materiasPorChave);
       setPostNotificado(post);
       setFiltroPeriodo("mes");
       const data = post.dataRealString
@@ -197,7 +208,7 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
       if (!Number.isNaN(data.getTime()) && data.getTime()) {
         setMesFiltro(new Date(data.getFullYear(), data.getMonth(), 1));
       }
-      setFiltroTipoFeed("tudo");
+      setFiltroTipoFeed(post.tipo === "aula" ? "aula" : "justificativa");
       setFiltroFavoritos(false);
       setFiltroUnidade([]);
       setBusca("");
@@ -211,6 +222,36 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
       ativo = false;
     };
   }, [focusNotification?.checkId, focusNotification?.id, materiasPorChave, user?.uid, user?.nome, user?.displayName]);
+
+  async function abrirPerfilProfessor(uid) {
+    if (!uid || !user?.uid) return;
+    if (uid === user.uid) {
+      onProfileOpen?.({ ...user, id: user.uid });
+      return;
+    }
+
+    try {
+      let carregamento = carregamentosPerfilRef.current.get(uid);
+      if (!carregamento) {
+        carregamento = (async () => {
+          const chaveDetalhe = `users:detail:${uid}`;
+          const cached = await getCachedData(user.uid, chaveDetalhe);
+          if (cached?.data) return cached.data;
+          const snapshot = await getDoc(doc(db, "users", uid));
+          if (!snapshot.exists()) throw new Error("O perfil deste professor não existe mais.");
+          const perfil = { id: snapshot.id, ...snapshot.data() };
+          await saveCachedData(user.uid, chaveDetalhe, perfil);
+          return perfil;
+        })().finally(() => carregamentosPerfilRef.current.delete(uid));
+        carregamentosPerfilRef.current.set(uid, carregamento);
+      }
+      const perfil = await carregamento;
+      onProfileOpen?.(perfil);
+    } catch (error) {
+      console.error("Erro ao carregar o perfil do professor pelo Feed:", error);
+      setErroAtividade("Não foi possível carregar o perfil deste professor.");
+    }
+  }
 
   useEffect(() => {
     function handleClickOutside(event) {
@@ -238,7 +279,7 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
     try {
       const aprovada = decisao === "aprovada";
       const batch = writeBatch(db);
-      batch.update(doc(db, "checks", post.id), { decisaoJustificativa: decisao, status: aprovada ? "Justificado" : "Pendente", justificativaDecididaPor: user.uid, justificativaDecididaEm: serverTimestamp() });
+      batch.update(doc(db, "checks", post.id), { decisaoJustificativa: decisao, status: aprovada ? "Justificado" : "Pendente", justificativaDecididaPor: user.uid, justificativaDecididaEm: serverTimestamp(), atualizadoEm: serverTimestamp() });
       if (post.professorUid && post.professorUid !== user.uid) {
         const nome = user.nome || user.displayName || "A equipe da escola";
         const notificacao = criarNotificacao(post.professorUid, {
@@ -252,10 +293,19 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
         if (notificacao) batch.set(notificacao.ref, notificacao.data);
       }
       await batch.commit();
-      const atualizacao = { decisaoJustificativa: decisao, status: aprovada ? "Justificado" : "Pendente" };
+      const atualizacao = { decisaoJustificativa: decisao, status: aprovada ? "Justificado" : "Pendente", atualizadoEm: Date.now() };
       const postAtualizado = feedPosts.find((item) => item.id === post.id);
       setFeedPosts((atuais) => atuais.map((item) => item.id === post.id ? { ...item, ...atualizacao } : item));
-      if (postAtualizado && feedCacheKeyRef.current) salvarFeedRecente(user.uid, feedCacheKeyRef.current, [{ ...postAtualizado, ...atualizacao }]).catch(() => {});
+      await atualizarCheckDoCacheProfessor(post.professorUid, {
+        id: post.id,
+        ...atualizacao,
+        atualizadoEm: new Date().toISOString(),
+      });
+      if (postAtualizado && feedCacheKeyRef.current) {
+        const atualizado = { ...postAtualizado, ...atualizacao };
+        atualizarPostSessaoFeed(user.uid, feedCacheKeyRef.current, atualizado);
+        salvarFeedRecente(user.uid, feedCacheKeyRef.current, [atualizado]).catch(() => {});
+      }
     } catch (error) {
       console.error("Erro ao decidir justificativa:", error);
       setErroAtividade("Não foi possível registrar a decisão da justificativa.");
@@ -278,6 +328,7 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
       const batch = writeBatch(db);
       batch.update(doc(db, "checks", post.id), {
         curtidoPor: curtidoAntes ? arrayRemove(user.uid) : arrayUnion(user.uid),
+        atualizadoEm: serverTimestamp(),
       });
       if (!curtidoAntes && post.professorUid && post.professorUid !== user.uid) {
         const nome = user.nome || user.displayName || user.email?.split("@")[0] || "Alguém";
@@ -294,11 +345,13 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
       await batch.commit();
       const postAtualizado = {
         ...post,
+        atualizadoEm: Date.now(),
         curtidoPor: curtidoAntes
           ? (post.curtidoPor || []).filter((uid) => uid !== user.uid)
           : [...new Set([...(post.curtidoPor || []), user.uid])],
       };
       if (feedCacheKeyRef.current) {
+        atualizarPostSessaoFeed(user.uid, feedCacheKeyRef.current, postAtualizado);
         salvarFeedRecente(user.uid, feedCacheKeyRef.current, [postAtualizado]).catch((error) => {
           console.warn("Não foi possível salvar as curtidas no cache do Feed:", error);
         });
@@ -321,45 +374,50 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
   const unidadesPermitidasNormalizadas = useMemo(() => unidadesPermitidas.map(normalizarTexto), [unidadesPermitidas]);
 
   useEffect(() => {
-    if (!isAdminOrNucleo) return;
-    async function loadRegionais() {
-      const snap = await getDocs(query(collection(db, "users"), where("cargos", "array-contains", "regional")));
-      const regs = [];
-      snap.forEach(doc => {
-        const data = doc.data();
-        regs.push({ id: doc.id, nome: data.nome });
-      });
-      setRegionaisDisponiveis(regs);
-    }
-    loadRegionais();
-  }, [isAdminOrNucleo]);
-
-  useEffect(() => {
     if (carregandoMaterias) {
       setCarregando(true);
       return undefined;
     }
     if (!user?.uid || !perfilAtivo) {
       setFeedPosts([]);
+      feedPostsRef.current = [];
       setCarregando(false);
       setTemMaisPosts(false);
+      temMaisPostsRef.current = false;
       return undefined;
     }
     if ((isDirecao || isRegional) && unidadesPermitidas.length === 0) {
       setFeedPosts([]);
-      setPerfis({});
+      feedPostsRef.current = [];
       setCarregando(false);
       setTemMaisPosts(false);
+      temMaisPostsRef.current = false;
       setErroAtividade("Nenhuma unidade está associada ao escopo deste perfil.");
       return undefined;
     }
     let ativo = true;
-    const gruposConsulta = isDirecao || isRegional ? agruparUnidades(unidadesPermitidas) : [null];
+    const unidadesSelecionadas = [...new Set(filtroUnidade.map((unidade) => String(unidade || "").trim()).filter(Boolean))];
+    const unidadesParaConsulta = isDirecao || isRegional
+      ? unidadesPermitidas.filter((unidade) =>
+        !unidadesSelecionadas.length
+        || unidadesSelecionadas.some((selecionada) => normalizarTexto(selecionada) === normalizarTexto(unidade))
+      )
+      : unidadesSelecionadas;
+    const restringeUnidades = isDirecao || isRegional || unidadesSelecionadas.length > 0;
+    const gruposConsulta = restringeUnidades ? agruparUnidades(unidadesParaConsulta) : [null];
+    if (restringeUnidades && gruposConsulta.length === 0) {
+      setFeedPosts([]);
+      feedPostsRef.current = [];
+      setCarregando(false);
+      setTemMaisPosts(false);
+      temMaisPostsRef.current = false;
+      return undefined;
+    }
     const cursores = gruposConsulta.map(() => null);
     const consultaCompatibilidade = gruposConsulta.map(() => false);
     const consultaTemMais = gruposConsulta.map(() => true);
     let bloqueado = false;
-    const idsCarregados = new Set();
+    let postsAcumulados = [];
     const base = mesFiltro instanceof Date ? mesFiltro : obterDataAtual();
     let inicio;
     let fim;
@@ -374,41 +432,76 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
       fim = dataFimCustom;
     } else {
       setFeedPosts([]);
+      feedPostsRef.current = [];
       setCarregando(false);
       setTemMaisPosts(false);
+      temMaisPostsRef.current = false;
       return undefined;
     }
 
-    const chaveCacheFeed = `feed:principal:${perfilAtivo}:${JSON.stringify({ unidades: [...unidadesPermitidasNormalizadas].sort(), inicio, fim })}`;
-    feedCacheKeyRef.current = chaveCacheFeed;
-    getCachedData(user.uid, chaveCacheFeed).then((record) => {
-      if (!ativo || !record?.data?.length) return;
-      setFeedPosts(record.data);
+    const chaveCacheFeed = `feed:principal:${perfilAtivo}:${filtroTipoFeed}:${JSON.stringify({
+      unidades: [...unidadesPermitidasNormalizadas].sort(),
+      filtroUnidade: unidadesSelecionadas.sort(),
+      inicio,
+      fim,
+    })}`;
+    const chaveSessaoFeed = `${user.uid}:${chaveCacheFeed}`;
+    const agora = Date.now();
+    sessoesFeed.forEach((sessao, chave) => {
+      if (agora - sessao.atualizadoEm >= 5 * 60_000) sessoesFeed.delete(chave);
+    });
+    const sessaoSalva = sessoesFeed.get(chaveSessaoFeed);
+    const sessaoValida = Boolean(sessaoSalva);
+    cursorPaginacaoRef.current = sessaoValida;
+    if (sessaoValida) {
+      postsAcumulados = sessaoSalva.posts;
+      cursores.splice(0, cursores.length, ...sessaoSalva.cursores);
+      consultaTemMais.splice(0, consultaTemMais.length, ...sessaoSalva.consultaTemMais);
+      consultaCompatibilidade.splice(0, consultaCompatibilidade.length, ...sessaoSalva.consultaCompatibilidade);
+      setFeedPosts(postsAcumulados);
+      feedPostsRef.current = postsAcumulados;
       setCarregando(false);
-    }).catch((error) => console.warn("Não foi possível abrir o cache do Feed:", error));
-
-    setFeedPosts([]);
-    setPerfis(isProfessor ? { [user.uid]: { ...user, id: user.uid } } : {});
+    }
+    feedCacheKeyRef.current = chaveCacheFeed;
+    let cacheInicial = sessaoValida;
+    const abrirCache = sessaoValida ? Promise.resolve() : getCachedData(user.uid, chaveCacheFeed).then((record) => {
+      if (!ativo) return;
+      if (record?.data?.length) {
+        cacheInicial = true;
+        postsAcumulados = record.data.slice(0, POSTS_POR_LOTE);
+        setFeedPosts(postsAcumulados);
+        feedPostsRef.current = postsAcumulados;
+        setCarregando(false);
+      } else {
+        setFeedPosts([]);
+        feedPostsRef.current = [];
+      }
+    }).catch((error) => {
+      console.warn("Não foi possível abrir o cache do Feed:", error);
+      if (ativo) setFeedPosts([]);
+    });
     setErroAtividade("");
-    setTemMaisPosts(true);
-    setCarregando(true);
+    setTemMaisPosts(sessaoValida ? consultaTemMais.some(Boolean) : true);
+    temMaisPostsRef.current = sessaoValida ? consultaTemMais.some(Boolean) : true;
+    if (!sessaoValida) setCarregando(true);
     setCarregandoMais(false);
 
     async function carregarProximaPagina() {
-      if (!ativo || bloqueado || !consultaTemMais.some(Boolean)) return;
+      if (!ativo || bloqueado || !consultaTemMais.some(Boolean)) return false;
       bloqueado = true;
       const primeiraPagina = cursores.every((cursor) => !cursor);
-      if (primeiraPagina) setCarregando(true);
+      if (primeiraPagina && !cacheInicial) setCarregando(true);
       else setCarregandoMais(true);
       try {
         const snapshots = await Promise.all(gruposConsulta.map(async (grupo, indice) => {
           if (!consultaTemMais[indice]) return null;
           const criarConsulta = (semFiltroDeData) => {
             const filtros = isProfessor ? [where("professorUid", "==", user.uid)] : [];
+            filtros.push(where("tipo", "==", filtroTipoFeed));
             if (grupo?.length === 1) filtros.push(where("unidade", "==", grupo[0]));
             else if (grupo?.length) filtros.push(where("unidade", "in", grupo));
             if (!semFiltroDeData) filtros.push(where("dataReal", ">=", inicio), where("dataReal", "<=", fim));
-            let consulta = query(collection(db, "checks"), ...filtros);
+            let consulta = query(collection(db, "checks"), ...filtros, orderBy("dataReal", "desc"));
             if (cursores[indice]) consulta = query(consulta, startAfter(cursores[indice]), limit(POSTS_POR_LOTE));
             else consulta = query(consulta, limit(POSTS_POR_LOTE));
             return consulta;
@@ -423,46 +516,26 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
         }));
         if (!ativo) return;
         const documentos = [];
+        const idsDaConsulta = new Set();
         snapshots.forEach((snapshot, indice) => {
           if (!snapshot) return;
           cursores[indice] = snapshot.docs.at(-1) || cursores[indice];
           consultaTemMais[indice] = snapshot.docs.length === POSTS_POR_LOTE;
           documentos.push(...snapshot.docs);
         });
-        setTemMaisPosts(consultaTemMais.some(Boolean));
+        const aindaTemPosts = consultaTemMais.some(Boolean);
+        setTemMaisPosts(aindaTemPosts);
+        temMaisPostsRef.current = aindaTemPosts;
+        cursorPaginacaoRef.current = true;
 
         const docsValidos = documentos.filter((item) => {
-          if (idsCarregados.has(item.id)) return false;
-          idsCarregados.add(item.id);
+          if (idsDaConsulta.has(item.id)) return false;
+          idsDaConsulta.add(item.id);
           const data = item.data();
           const dia = String(data.dataReal || "").slice(0, 10);
           return dia >= inicio && dia <= fim
             && (!(isDirecao || isRegional) || unidadeDentroDoEscopo(data.unidade, unidadesPermitidas));
         });
-        const uids = [...new Set(docsValidos.map((item) => {
-          const data = item.data();
-          return data.professorUid || data.uid;
-        }).filter(Boolean))];
-        const perfisPagina = {};
-        if (isProfessor) perfisPagina[user.uid] = { ...user, id: user.uid };
-        else if (uids.length) {
-          try {
-            const gruposUids = agruparUnidades(uids);
-            const perfisSnaps = await Promise.all(gruposUids.map((grupo) =>
-              getDocs(query(collection(db, "users"), where(documentId(), "in", grupo)))
-            ));
-            perfisSnaps.forEach((perfisSnap) => perfisSnap.forEach((perfilDoc) => {
-              const perfil = { id: perfilDoc.id, ...perfilDoc.data() };
-              perfisPagina[perfilDoc.id] = perfil;
-              if (perfil.uid) perfisPagina[perfil.uid] = perfil;
-            }));
-          } catch (error) {
-            console.warn("Não foi possível carregar alguns perfis do Feed:", error);
-          }
-        }
-        if (!ativo) return;
-        setPerfis((atuais) => ({ ...atuais, ...perfisPagina }));
-
         const posts = docsValidos
           .filter((documento) => {
             const data = documento.data();
@@ -470,18 +543,31 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
             return (!isProfessor || data.professorUid === user.uid)
               && (!(isDirecao || isRegional) || unidadesPermitidasNormalizadas.includes(normalizarTexto(unidade)));
           })
-          .map((documento) => mapearPostCheck(documento, user, perfisPagina, materiasPorChave));
-        setFeedPosts((atuais) => {
-          const unidos = new Map(atuais.map((post) => [post.id, post]));
-          posts.forEach((post) => unidos.set(post.id, post));
-          return [...unidos.values()].sort((a, b) => b.dataHoraObj.getTime() - a.dataHoraObj.getTime());
+          .map((documento) => mapearPostCheck(documento, user, materiasPorChave));
+        const unidos = new Map(postsAcumulados.map((post) => [post.id, post]));
+        posts.forEach((post) => unidos.set(post.id, post));
+        postsAcumulados = [...unidos.values()].sort((a, b) => b.dataHoraObj.getTime() - a.dataHoraObj.getTime());
+        setFeedPosts(postsAcumulados);
+        feedPostsRef.current = postsAcumulados;
+        sessoesFeed.set(chaveSessaoFeed, {
+          atualizadoEm: Date.now(),
+          posts: postsAcumulados,
+          cursores: [...cursores],
+          consultaTemMais: [...consultaTemMais],
+          consultaCompatibilidade: [...consultaCompatibilidade],
         });
         salvarFeedRecente(user.uid, chaveCacheFeed, posts).catch((error) => console.warn("Não foi possível salvar o Feed no cache:", error));
       } catch (err) {
         console.error("Erro ao buscar página do feed:", err);
-        if (ativo && primeiraPagina) setFeedPosts([]);
+        if (ativo && primeiraPagina) {
+          setFeedPosts([]);
+          feedPostsRef.current = [];
+        }
         if (ativo) setErroAtividade("Não foi possível carregar as atividades deste perfil. Verifique as permissões e tente novamente.");
-        if (ativo) setTemMaisPosts(false);
+        if (ativo) {
+          setTemMaisPosts(false);
+          temMaisPostsRef.current = false;
+        }
       } finally {
         bloqueado = false;
         if (ativo) {
@@ -489,15 +575,18 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
           setCarregandoMais(false);
         }
       }
+      return consultaTemMais.some(Boolean);
     }
 
     carregarMaisRef.current = carregarProximaPagina;
-    carregarProximaPagina();
+    abrirCache.finally(() => {
+      if (ativo && !sessaoValida) carregarProximaPagina();
+    });
     return () => {
       ativo = false;
       carregarMaisRef.current = null;
     };
-  }, [user, perfilAtivo, unidadeFoco, isAdminOrNucleo, isDirecao, isProfessor, isRegional, unidadesPermitidas, unidadesPermitidasNormalizadas, materiasPorChave, carregandoMaterias, filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom]);
+  }, [user, perfilAtivo, unidadeFoco, isAdminOrNucleo, isDirecao, isProfessor, isRegional, unidadesPermitidas, unidadesPermitidasNormalizadas, materiasPorChave, carregandoMaterias, filtroTipoFeed, filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom, filtroUnidade]);
 
   const postsDisponiveis = useMemo(() => {
     const unicos = new Map();
@@ -516,17 +605,18 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
     return unidadesPermitidas;
   }, [isAdminOrNucleo, postsDisponiveis, unidadesPermitidas]);
 
-  const postsFiltrados = useMemo(() => {
+  const filtrarPosts = useCallback((posts) => {
     const base = mesFiltro instanceof Date ? mesFiltro : obterDataAtual();
     const inicioMesFiltro = new Date(base.getFullYear(), base.getMonth(), 1);
     const fimMesFiltro = new Date(base.getFullYear(), base.getMonth() + 1, 0);
     const inicioMesString = dataLocalString(inicioMesFiltro);
     const fimMesString = dataLocalString(fimMesFiltro);
 
-    return postsDisponiveis.filter((post) => {
+    return posts.filter((post) => {
       if (filtroFavoritos && !favoritos.includes(post.professorUid)) return false;
-      if (filtroTipoFeed === "aula" && post.tipo !== "aula") return false;
-      if (filtroTipoFeed === "justificativa" && post.tipo !== "justificativa") return false;
+      const atividadeVinculo = post.tipo?.startsWith("affiliation_");
+      if (!atividadeVinculo && filtroTipoFeed === "aula" && post.tipo !== "aula") return false;
+      if (!atividadeVinculo && filtroTipoFeed === "justificativa" && post.tipo !== "justificativa") return false;
 
       const dataStr = post.dataRealString;
       if (filtroPeriodo === "mes" && (dataStr < inicioMesString || dataStr > fimMesString)) return false;
@@ -548,9 +638,47 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
       }
       return true;
     });
-  }, [postsDisponiveis, filtroTipoFeed, filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom, busca, filtroUnidade, filtroRegional, filtroFavoritos, favoritos]);
+  }, [filtroFavoritos, favoritos, filtroTipoFeed, filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom, filtroUnidade, busca]);
+  const [paginaAtual, setPaginaAtual] = useState(1);
+  const totalPaginasCarregadas = Math.ceil(feedPosts.length / POSTS_POR_LOTE);
+  const totalPaginas = Math.max(
+    paginaAtual,
+    totalPaginasCarregadas,
+    temMaisPosts ? paginaAtual + 1 : paginaAtual
+  );
+  const postsPaginados = useMemo(() => {
+    const inicio = (paginaAtual - 1) * POSTS_POR_LOTE;
+    const postsDaPagina = feedPosts.slice(inicio, inicio + POSTS_POR_LOTE);
+    const extrasDaPrimeiraPagina = paginaAtual === 1
+      ? [...atividadesVinculo, ...(postNotificado ? [postNotificado] : [])]
+      : [];
+    const postsUnicos = new Map(
+      [...postsDaPagina, ...extrasDaPrimeiraPagina].map((post) => [post.id, post])
+    );
+    return filtrarPosts([...postsUnicos.values()]
+      .sort((a, b) => (b.dataHoraObj?.getTime() || 0) - (a.dataHoraObj?.getTime() || 0))
+      .slice(0, POSTS_POR_LOTE));
+  }, [feedPosts, paginaAtual, atividadesVinculo, postNotificado, filtrarPosts]);
 
-  const postsPaginados = postsFiltrados;
+  useEffect(() => {
+    setPaginaAtual(1);
+  }, [filtroTipoFeed, filtroPeriodo, mesFiltro, dataInicioCustom, dataFimCustom, filtroUnidade, busca, filtroFavoritos]);
+
+  const irParaPagina = async (pagina) => {
+    const alvo = Math.max(1, pagina);
+    const necessario = alvo * POSTS_POR_LOTE;
+    if (feedPostsRef.current.length < necessario && temMaisPostsRef.current) {
+      if (!cursorPaginacaoRef.current && feedPostsRef.current.length > 0) {
+        await carregarMaisRef.current?.();
+      }
+    }
+    if (feedPostsRef.current.length < necessario && temMaisPostsRef.current) {
+      await carregarMaisRef.current?.();
+    }
+    if (alvo <= Math.ceil(feedPostsRef.current.length / POSTS_POR_LOTE)) {
+      setPaginaAtual(alvo);
+    }
+  };
 
   useEffect(() => {
     if (!focusNotification) return undefined;
@@ -566,16 +694,6 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
     });
     return () => cancelAnimationFrame(frame);
   }, [focusNotification, postsPaginados, onNotificationFocused]);
-
-  useEffect(() => {
-    const elemento = sentinelaRef.current;
-    if (!elemento || !temMaisPosts || carregando || carregandoMais) return undefined;
-    const observer = new IntersectionObserver(([entrada]) => {
-      if (entrada.isIntersecting) carregarMaisRef.current?.();
-    }, { rootMargin: "500px" });
-    observer.observe(elemento);
-    return () => observer.disconnect();
-  }, [temMaisPosts, carregando, carregandoMais, postsPaginados.length]);
 
   const toggleComentarios = (id) => setComentariosAbertos((prev) => ({ ...prev, [id]: !prev[id] }));
 
@@ -604,7 +722,7 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
             <button 
               onClick={() => setIsFilterOpen(!isFilterOpen)}
               className={`flex h-10 w-10 items-center justify-center rounded-2xl bg-black text-white shadow-sm transition-all duration-300 hover:opacity-80 ${
-                isFilterOpen || filtroUnidade.length || filtroPeriodo !== "mes" || filtroTipoFeed !== "tudo" || filtroFavoritos
+                isFilterOpen || filtroUnidade.length || filtroPeriodo !== "mes" || filtroTipoFeed !== "justificativa" || filtroFavoritos
                   ? "ring-2 ring-black ring-offset-2"
                   : ""
               }`}
@@ -619,7 +737,7 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
                 <div className="mb-4">
                   <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2 block">Mostrar</span>
                   <div className="flex gap-1.5 bg-gray-50 p-1 rounded-xl border border-gray-100">
-                    {[{id:"tudo", l:"Tudo"}, {id:"aula", l:"Aulas"}, {id:"justificativa", l:"Justificativas"}].map(t => (
+                    {[{id:"justificativa", l:"Justificativas"}, {id:"aula", l:"Aulas"}].map(t => (
                       <button
                         key={t.id}
                         onClick={() => setFiltroTipoFeed(t.id)}
@@ -710,18 +828,39 @@ export default function FeedTab({ user, perfilAtivo, unidadeFoco, unidadesEscopo
         comentariosAbertos={comentariosAbertos} 
         toggleComentarios={toggleComentarios} 
         user={user} 
-        perfis={perfis}
         favoritos={favoritos}
         onToggleFavorito={alternarFavorito}
-        onProfileOpen={onProfileOpen}
+        onProfileOpen={abrirPerfilProfessor}
         podeDecidirJustificativa={isAdminOrNucleo || isDirecao}
         onDecidirJustificativa={decidirJustificativa}
         onToggleCurtida={alternarCurtida}
       />
 
       {erroAtividade && <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">{erroAtividade}</p>}
-      {carregandoMais && <div role="status" className="flex items-center justify-center gap-2 py-5 text-xs font-semibold text-gray-500"><Loader2 size={16} className="animate-spin" /><span>Carregando mais atividades...</span></div>}
-      {temMaisPosts && <div ref={sentinelaRef} className="h-8" aria-hidden="true" />}
+      {(totalPaginas > 1 || temMaisPosts) && (
+        <nav aria-label="Paginação do feed" className="flex items-center justify-center gap-3 py-5">
+          <button
+            type="button"
+            disabled={paginaAtual <= 1 || carregando || carregandoMais}
+            onClick={() => irParaPagina(paginaAtual - 1)}
+            className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <ChevronLeft size={16} /> Anterior
+          </button>
+          <span className="text-sm font-medium text-gray-500">
+            Página {paginaAtual} de {totalPaginas}
+          </span>
+          <button
+            type="button"
+            disabled={(!temMaisPosts && paginaAtual >= totalPaginasCarregadas) || carregando || carregandoMais}
+            onClick={() => irParaPagina(paginaAtual + 1)}
+            className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Próximo <ChevronRight size={16} />
+          </button>
+          {carregandoMais && <Loader2 aria-label="Carregando atividades" size={16} className="animate-spin text-gray-400" />}
+        </nav>
+      )}
     </div>
     </>
   );

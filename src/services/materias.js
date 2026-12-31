@@ -13,6 +13,7 @@ import { db } from "./firebase";
 import { DISCIPLINAS_POR_ANO } from "../utils/disciplinas";
 import { removerSincronismo } from "./sincronismos";
 import { obterAnoLetivoAtual, filtrarRegistrosPorAno } from "../utils/anoLetivo";
+import { invalidarCachePorPrefixo } from "./cache/cacheService";
 
 export function baseMaterias() {
   const mapa = new Map();
@@ -56,6 +57,7 @@ export async function cadastrarMateria(nome, anoLetivo = obterAnoLetivoAtual()) 
     anoLetivo,
     criadoEm: serverTimestamp(),
   });
+  await invalidarCachePorPrefixo("materias_db:", "public");
 }
 
 export async function removerMateria(materia, anoLetivo = obterAnoLetivoAtual()) {
@@ -66,6 +68,7 @@ export async function removerMateria(materia, anoLetivo = obterAnoLetivoAtual())
   ));
   for (const sincronismo of sincronismos.docs) await removerSincronismo(sincronismo.id);
   await deleteDoc(doc(db, "materias_db", materia.id || materia.key));
+  await invalidarCachePorPrefixo("materias_db:", "public");
 }
 
 export async function popularBaseMaterias(anoLetivo = obterAnoLetivoAtual()) {
@@ -81,4 +84,5 @@ export async function popularBaseMaterias(anoLetivo = obterAnoLetivoAtual()) {
   });
   batch.set(doc(db, "materias_db", "__catalog__"), { inicializado: true });
   await batch.commit();
+  await invalidarCachePorPrefixo("materias_db:", "public");
 }

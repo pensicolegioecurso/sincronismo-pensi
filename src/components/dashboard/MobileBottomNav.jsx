@@ -153,12 +153,12 @@ export default function MobileBottomNav({
               {feedbackManager ? (
                 <>
                   <div className="my-3 h-px w-full bg-gray-100" />
-                  <h2 className="px-4 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Feedback</h2>
-                  <SheetItem icon={MessageSquare} label="Ver feedbacks" onClick={() => { setIsSheetOpen(false); onViewFeedbacks?.(); }} />
-                  <SheetItem icon={MessageSquare} label="Dar feedback" onClick={() => { setIsSheetOpen(false); onFeedback?.(); }} />
+                  <h2 className="px-4 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Avaliar os sincronismos</h2>
+                  <SheetItem icon={MessageSquare} label="Ver avaliações" onClick={() => { setIsSheetOpen(false); onViewFeedbacks?.(); }} />
+                  <SheetItem icon={MessageSquare} label="Avaliar os sincronismos" onClick={() => { setIsSheetOpen(false); onFeedback?.(); }} />
                 </>
               ) : (
-                <SheetItem icon={MessageSquare} label="Feedback" onClick={() => { setIsSheetOpen(false); onFeedback?.(); }} />
+                <SheetItem icon={MessageSquare} label="Avaliar os sincronismos" onClick={() => { setIsSheetOpen(false); onFeedback?.(); }} />
               )}
             </div>
           </div>

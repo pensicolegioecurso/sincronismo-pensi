@@ -236,6 +236,7 @@ export default function CsvImport({ onClose, onSuccess, setErro, perfilAtivo, un
           unidadesComando: usuario.cargo === "regional" ? usuario.unidades : [],
           unidadesInativas: [],
           turmasInativas: [],
+          tourInicialPendente: true,
           criadoEm: new Date(),
           status: "Ativo",
         };

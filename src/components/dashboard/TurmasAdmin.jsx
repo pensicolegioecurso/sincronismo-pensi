@@ -12,14 +12,15 @@ import {
   serverTimestamp,
   writeBatch,
   query,
-  onSnapshot,
   getDocs,
   where,
 } from "firebase/firestore";
 
 import { db } from "../../services/firebase";
+import { invalidarCachePorPrefixo, subscribeCacheInvalidation } from "../../services/cache/cacheService";
+import { loadCachedQueryOnce } from "../../services/cache/cacheSync";
+import { useAuth } from "../../hooks/useAuth";
 import { permitirAcaoLocal } from "../../utils/actionRateLimit";
-import { useTurmas } from "../../hooks/useTurmas";
 import { useUnidades } from "../../hooks/useUnidades";
 
 import ConfigHeader from "./config/ConfigHeader";
@@ -39,7 +40,8 @@ import { removerSincronismo } from "../../services/sincronismos";
 import * as XLSX from "xlsx";
 import { useSegmentos } from "../../hooks/useSegmentos";
 import RemoveModal from "./config/RemoveModal";
-import { obterAnoLetivoAtual, obterAnosDisponiveis } from "../../utils/anoLetivo";
+import { filtrarRegistrosPorAno, obterAnoLetivoAtual } from "../../utils/anoLetivo";
+import { useAnosLetivos } from "../../hooks/useAnosLetivos";
 
 const TURNOS = ["M", "T"];
 
@@ -179,19 +181,23 @@ export default function TurmasAdmin({
   acaoPendente,
   onAcaoConsumida,
 }) {
+  const { user } = useAuth();
   const anoAtual = obterAnoLetivoAtual();
+  const { anosLetivos, carregandoAnos, erroAnos } = useAnosLetivos();
   const [anoLetivo, setAnoLetivo] = useState(anoAtual);
-  const anosDisponiveis = useMemo(
-    () => obterAnosDisponiveis(anoAtual),
-    [anoAtual]
-  );
-  const { todas: turmas = [], carregando: carregandoTurmas } = useTurmas({ anoLetivo });
-
+  useEffect(() => {
+    if (carregandoAnos) return;
+    setAnoLetivo((atual) => anosLetivos.includes(atual)
+      ? atual
+      : anosLetivos.includes(anoAtual)
+        ? anoAtual
+        : anosLetivos[anosLetivos.length - 1] || "");
+  }, [carregandoAnos, anosLetivos, anoAtual]);
   const {
     todasUnidades = [],
     criarUnidade,
     excluirUnidade,
-  } = useUnidades({ anoLetivo });
+  } = useUnidades({ enabled: Boolean(anoLetivo) && !carregandoAnos, anoLetivo });
 
   const cargos = useMemo(() => normalizarCargos(perfilAtivo), [perfilAtivo]);
 
@@ -243,8 +249,6 @@ export default function TurmasAdmin({
 
   const [secaoUnidadesVisivel, setSecaoUnidadesVisivel] = useState(true);
   const [unidadesAbertas, setUnidadesAbertas] = useState({});
-  const [busca, setBusca] = useState("");
-  const [filtroUnidade, setFiltroUnidade] = useState("Todas");
 
   const [modalUnidade, setModalUnidade] = useState(false);
   const [modalTurma, setModalTurma] = useState(false);
@@ -272,7 +276,7 @@ export default function TurmasAdmin({
   const [csvData, setCsvData] = useState([]);
   const [csvErros, setCsvErros] = useState([]);
   const [csvIgnoradas, setCsvIgnoradas] = useState([]);
-  const { segmentos } = useSegmentos({ anoLetivo });
+  const { segmentos } = useSegmentos({ enabled: Boolean(anoLetivo) && !carregandoAnos, anoLetivo });
 
   const [calendarios, setCalendarios] = useState([]);
   const [sincronismos, setSincronismos] = useState([]);
@@ -331,9 +335,21 @@ export default function TurmasAdmin({
   const [regionais, setRegionais] = useState([]);
   const [carregandoReg, setCarregandoReg] = useState(false);
   const [unidadesTemp, setUnidadesTemp] = useState([]);
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const [turmasCacheVersion, setTurmasCacheVersion] = useState(0);
+  const [turmasDaExcecao, setTurmasDaExcecao] = useState([]);
+  const [carregandoTurmasExcecao, setCarregandoTurmasExcecao] = useState(false);
+  const [erroTurmasExcecao, setErroTurmasExcecao] = useState("");
+
+  useEffect(() => subscribeCacheInvalidation(({ prefix }) => {
+    if (prefix === "calendarios" || prefix === "calplan:") setRefreshVersion((value) => value + 1);
+    if (prefix === "turmas_escolares:") setTurmasCacheVersion((value) => value + 1);
+  }), []);
 
   useEffect(() => {
-    const unsubscribe = onSnapshot(
+    loadCachedQueryOnce(
+      "public",
+      "calendarios",
       collection(db, "calendarios"),
       (snapshot) => {
         const lista = snapshot.docs.map((item) => ({
@@ -344,22 +360,30 @@ export default function TurmasAdmin({
         lista.sort(
           (a, b) => new Date(b.inicio).getTime() - new Date(a.inicio).getTime()
         );
-
+        return lista;
+      },
+      (lista) => {
         setCalendarios(lista);
         setCarregandoCal(false);
       },
       (error) => {
         console.error("Erro ao carregar calendários:", error);
         setCarregandoCal(false);
-      }
+      },
     );
+  }, [refreshVersion]);
 
-    return unsubscribe;
-  }, []);
-
-  useEffect(() => onSnapshot(collection(db, "sincronismos"), (snapshot) => {
-    setSincronismos(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR")));
-  }, (error) => console.error("Erro ao carregar sincronismos:", error)), []);
+  useEffect(() => {
+    loadCachedQueryOnce(
+      "public",
+      "calplan:sincronismos:catalogo:v1",
+      collection(db, "sincronismos"),
+      (snapshot) => snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+        .sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR")),
+      (lista) => setSincronismos(lista),
+      (error) => console.error("Erro ao carregar sincronismos:", error),
+    );
+  }, [refreshVersion]);
 
   useEffect(() => {
     if (!podeVerRegionais) return;
@@ -397,33 +421,42 @@ export default function TurmasAdmin({
     carregarRegionais();
   }, [podeVerRegionais]);
 
-  const turmasPermitidas = useMemo(() => {
-    if (!temPerfil) return turmas;
-    if (ehAdmin || ehNucleo) return turmas;
-    return turmas.filter((item) => pertenceAoEscopo(item.unidade, unidadesPermitidas));
-  }, [turmas, temPerfil, ehAdmin, ehNucleo, unidadesPermitidas]);
+  useEffect(() => {
+    const unidade = unidadeCalendario;
+    if (!modalExcecao || excecao.tipo !== "turma" || !user?.uid || !unidade || unidade === "Todas") {
+      setTurmasDaExcecao([]);
+      setCarregandoTurmasExcecao(false);
+      setErroTurmasExcecao("");
+      return undefined;
+    }
 
-  const turmasFiltradas = useMemo(() => {
-    const termo = busca.trim().toLocaleLowerCase("pt-BR");
-
-    return turmasPermitidas.filter((item) => {
-      if (filtroUnidade !== "Todas" && item.unidade !== filtroUnidade) {
-        return false;
+    let active = true;
+    setTurmasDaExcecao([]);
+    setCarregandoTurmasExcecao(true);
+    setErroTurmasExcecao("");
+    loadCachedQueryOnce(
+      user.uid,
+      `turmas_escolares:calendar-exception:${anoLetivo}:${encodeURIComponent(unidade)}`,
+      query(collection(db, "turmas_escolares"), where("unidade", "==", unidade)),
+      (snapshot) => filtrarRegistrosPorAno(snapshot.docs, anoLetivo, (item) => item.data())
+        .map((item) => ({ id: item.id, ...item.data() }))
+        .filter((item) => item.ativo !== false),
+      (lista) => {
+        if (active) {
+          setTurmasDaExcecao(lista);
+          setCarregandoTurmasExcecao(false);
+        }
+      },
+      (error) => {
+        console.error("Erro ao carregar turmas da exceção:", error);
+        if (active) {
+          setErroTurmasExcecao("Não foi possível carregar as turmas desta unidade.");
+          setCarregandoTurmasExcecao(false);
+        }
       }
-
-      if (termo) {
-        const conteudo = [item.turma, item.serie, item.unidade, item.turno]
-          .join(" ")
-          .toLocaleLowerCase("pt-BR");
-
-        if (!conteudo.includes(termo)) return false;
-      }
-
-      return true;
-    });
-  }, [turmasPermitidas, busca, filtroUnidade]);
-
-  const totalTurmas = turmasFiltradas.length;
+    );
+    return () => { active = false; };
+  }, [modalExcecao, excecao.tipo, user?.uid, unidadeCalendario, anoLetivo, turmasCacheVersion]);
 
   const abrirNovaTurma = (unidade = "") => {
     setErro("");
@@ -519,21 +552,20 @@ export default function TurmasAdmin({
       return;
     }
 
-    const duplicada = turmas.some(
-      (item) =>
-        item.unidade === novaTurma.unidade &&
-        item.turma?.trim().toLocaleLowerCase("pt-BR") ===
-          nomeTurma.toLocaleLowerCase("pt-BR")
-    );
-
-    if (duplicada) {
-      setErro("Já existe uma turma com esse nome nessa unidade.");
-      return;
-    }
-
     setSalvando(true);
 
     try {
+      const existentes = await getDocs(query(
+        collection(db, "turmas_escolares"),
+        where("unidade", "==", novaTurma.unidade)
+      ));
+      const duplicada = filtrarRegistrosPorAno(existentes.docs, anoLetivo, (item) => item.data())
+        .some((item) => String(item.data().turma || "").trim().toLocaleLowerCase("pt-BR") === nomeTurma.toLocaleLowerCase("pt-BR"));
+      if (duplicada) {
+        setErro("Já existe uma turma com esse nome nessa unidade.");
+        return;
+      }
+
       await addDoc(collection(db, "turmas_escolares"), {
         unidade: novaTurma.unidade,
         serie: novaTurma.serie,
@@ -543,6 +575,7 @@ export default function TurmasAdmin({
         anoLetivo,
         criadoEm: serverTimestamp(),
       });
+      await invalidarCachePorPrefixo("turmas_escolares:");
 
       setModalTurma(false);
       setSucesso("Turma cadastrada com sucesso.");
@@ -555,21 +588,22 @@ export default function TurmasAdmin({
     }
   };
 
-  const excluirTurma = async (turma) => {
+  const excluirTurma = async (turma, anoExclusao = anoLetivo) => {
     if (!pertenceAoEscopo(turma.unidade, unidadesPermitidas)) {
       setErro("Você não tem permissão para excluir turmas dessa unidade.");
       return;
     }
 
     if (!(await confirmarAcao({
-      title: `Excluir turma · ${anoLetivo}`,
-      message: `Excluir a turma "${turma.turma}" somente do ano letivo ${anoLetivo}?\n\nOs registros dos anos anteriores não serão alterados.`,
+      title: `Excluir turma · ${anoExclusao}`,
+      message: `Excluir a turma "${turma.turma}" somente do ano letivo ${anoExclusao}?\n\nOs registros dos anos anteriores não serão alterados.`,
       danger: true,
       confirmLabel: "Excluir deste ano",
     }))) return;
 
     try {
       await deleteDoc(doc(db, "turmas_escolares", turma.id));
+      await invalidarCachePorPrefixo("turmas_escolares:");
     } catch (error) {
       console.error(error);
       setErro("Não foi possível excluir a turma.");
@@ -582,17 +616,9 @@ export default function TurmasAdmin({
       return;
     }
 
-    const turmasDaUnidade = turmas.filter((item) => item.unidade === nomeUnidade);
-
-    const mensagem =
-      `Deseja excluir a unidade "${nomeUnidade}"?` +
-      (turmasDaUnidade.length
-        ? `\n\n${turmasDaUnidade.length} turma(s) também serão excluídas.`
-        : "");
-
     if (!(await confirmarAcao({
       title: `Excluir unidade · ${anoLetivo}`,
-      message: `${mensagem}\n\nEsta ação afetará somente o ano letivo ${anoLetivo}. Os anos anteriores não serão alterados.`,
+      message: `Deseja excluir a unidade "${nomeUnidade}" e as turmas dela somente do ano letivo ${anoLetivo}?\n\nOs registros dos anos anteriores não serão alterados.`,
       danger: true,
       confirmLabel: "Excluir deste ano",
     }))) return;
@@ -600,6 +626,11 @@ export default function TurmasAdmin({
     setSalvando(true);
 
     try {
+      const snapshot = await getDocs(query(
+        collection(db, "turmas_escolares"),
+        where("unidade", "==", nomeUnidade)
+      ));
+      const turmasDaUnidade = filtrarRegistrosPorAno(snapshot.docs, anoLetivo, (item) => item.data());
       const batch = writeBatch(db);
 
       turmasDaUnidade.forEach((item) => {
@@ -608,6 +639,7 @@ export default function TurmasAdmin({
 
       await batch.commit();
       await excluirUnidade(nomeUnidade);
+      await invalidarCachePorPrefixo("turmas_escolares:");
 
       setSucesso("Unidade excluída.");
       setTimeout(() => setSucesso(""), 3000);
@@ -707,6 +739,8 @@ export default function TurmasAdmin({
       });
 
       await batch.commit();
+      await invalidarCachePorPrefixo("unidades_db:", "public");
+      await invalidarCachePorPrefixo("turmas_escolares:");
 
       setModalImportar(false);
       setCsvData([]);
@@ -734,6 +768,10 @@ export default function TurmasAdmin({
       setErro("A data final deve ser posterior à inicial.");
       return;
     }
+    if (novoCal.inicio.slice(0, 4) !== novoCal.fim.slice(0, 4)) {
+      setErro("As datas do calendário devem pertencer ao mesmo ano.");
+      return;
+    }
 
     setSalvando(true);
 
@@ -745,6 +783,7 @@ export default function TurmasAdmin({
         excecoes: [],
         criadoEm: serverTimestamp(),
       });
+      await invalidarCachePorPrefixo("calendarios", "public");
 
       setNovoCal({ nome: "", inicio: "", fim: "" });
       setModalNovoCal(false);
@@ -819,6 +858,7 @@ export default function TurmasAdmin({
       await updateDoc(doc(db, "calendarios", modalExcecao.id), {
         excecoes: novasExcecoes,
       });
+      await invalidarCachePorPrefixo("calendarios", "public");
 
       setModalExcecao((atual) => ({ ...atual, excecoes: novasExcecoes }));
 
@@ -849,6 +889,7 @@ export default function TurmasAdmin({
       await updateDoc(doc(db, "calendarios", modalExcecao.id), {
         excecoes: novasExcecoes,
       });
+      await invalidarCachePorPrefixo("calendarios", "public");
 
       setModalExcecao((atual) => ({ ...atual, excecoes: novasExcecoes }));
     } catch (error) {
@@ -895,6 +936,7 @@ export default function TurmasAdmin({
   const excluirCalendario = async (cal) => {
     if (await confirmarAcao({ title: "Excluir calendário?", message: "Excluir este calendário?", danger: true, confirmLabel: "Excluir" })) {
       await deleteDoc(doc(db, "calendarios", cal.id));
+      await invalidarCachePorPrefixo("calendarios", "public");
     }
   };
 
@@ -959,14 +1001,6 @@ export default function TurmasAdmin({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [acaoPendente]);
 
-  if (carregandoTurmas) {
-    return (
-      <div className="p-10 text-center text-sm font-bold">
-        Carregando configurações...
-      </div>
-    );
-  }
-
   return (
     <div className="w-full min-w-0 space-y-8 pb-28">
 
@@ -983,10 +1017,12 @@ export default function TurmasAdmin({
         <select
           value={anoLetivo}
           onChange={(event) => setAnoLetivo(event.target.value)}
+          disabled={carregandoAnos || anosLetivos.length === 0}
           className={`${inputClass} sm:w-44`}
           aria-label="Ano letivo"
         >
-          {anosDisponiveis.map((ano) => <option key={ano} value={ano}>{ano}</option>)}
+          {anosLetivos.length === 0 && <option value="">{carregandoAnos ? "Carregando anos…" : erroAnos || "Nenhum calendário cadastrado"}</option>}
+          {anosLetivos.map((ano) => <option key={ano} value={ano}>{ano}</option>)}
         </select>
       </section>
 
@@ -1017,12 +1053,7 @@ export default function TurmasAdmin({
 
       <UnitsSection
         unidadesPermitidas={unidadesPermitidas}
-        turmasFiltradas={turmasFiltradas}
-        totalTurmas={totalTurmas}
-        busca={busca}
-        setBusca={setBusca}
-        filtroUnidade={filtroUnidade}
-        setFiltroUnidade={setFiltroUnidade}
+        anoLetivo={anoLetivo}
         ehRegional={ehRegional}
         ehDirecao={ehDirecao}
         podeGerenciar={podeGerenciar}
@@ -1148,7 +1179,9 @@ export default function TurmasAdmin({
           setExcecao={setExcecao}
           unidadeCalendario={unidadeCalendario}
           SERIES_DISPONIVEIS={SERIES_DISPONIVEIS}
-          turmas={turmasPermitidas}
+          turmas={turmasDaExcecao}
+          carregandoTurmas={carregandoTurmasExcecao}
+          erroTurmas={erroTurmasExcecao}
           inputClass={inputClass}
           buttonClass={buttonClass}
           salvando={salvando}
@@ -1168,7 +1201,6 @@ export default function TurmasAdmin({
         <RemoveModal
           tipo={modalRemover}
           onClose={fecharModalRemover}
-          turmas={turmasPermitidas}
           unidades={unidadesPermitidas}
           calendarios={calendarios}
           excluirTurma={excluirTurma}

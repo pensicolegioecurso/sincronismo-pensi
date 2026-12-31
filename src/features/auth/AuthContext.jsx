@@ -27,9 +27,10 @@ import {
 import { auth, db } from "../../services/firebase";
 import { normalizarCPF, validarCPF, vincularCPFNoServidor } from "../../services/cpfService";
 import { stopCachedSubscriptions } from "../../services/cache/cacheSync";
-import { invalidarCachePorPrefixo, limparFeedVencido } from "../../services/cache/cacheService";
+import { invalidarCachePorPrefixo } from "../../services/cache/cacheService";
 import { validarTurnstile } from "../../services/turnstile";
 import { LEGAL_VERSION } from "../../components/privacy/legalVersion";
+import { sincronizarIndiceAtribuicoes } from "../../services/unitAssignmentIndex";
 
 export const AuthContext = createContext(null);
 const MAX_TENTATIVAS_LOGIN = 3;
@@ -89,25 +90,18 @@ export function AuthProvider({ children }) {
   const cpfPendente =
     !!user &&
     user?.perfilIncompleto !== true &&
-    user?.origem !== "cadastro-manual" &&
-    user?.cpfVinculado !== true;
+    user?.origem === "cadastro-proprio" &&
+    user?.cpfVinculado !== true &&
+    !validarCPF(user?.cpf);
 
   useEffect(() => {
     let unsubscribePerfil = null;
     let uidAtivo = null;
     let perfilAnterior = null;
-    let limparFeedInterval = null;
     const unsubscribeAuth = onAuthStateChanged(auth, (firebaseUser) => {
       if (uidAtivo && uidAtivo !== firebaseUser?.uid) stopCachedSubscriptions(uidAtivo);
-      if (limparFeedInterval) clearInterval(limparFeedInterval);
       uidAtivo = firebaseUser?.uid || null;
       perfilAnterior = null;
-      if (uidAtivo) {
-        const uidParaLimpeza = uidAtivo;
-        const limpar = () => limparFeedVencido(uidParaLimpeza).catch((error) => console.warn("Não foi possível limpar o Feed antigo do cache:", error));
-        limpar();
-        limparFeedInterval = setInterval(limpar, 24 * 60 * 60 * 1000);
-      }
       unsubscribePerfil?.();
       unsubscribePerfil = null;
 
@@ -175,7 +169,6 @@ export function AuthProvider({ children }) {
     return () => {
       unsubscribePerfil?.();
       unsubscribeAuth();
-      if (limparFeedInterval) clearInterval(limparFeedInterval);
     };
   }, []);
 
@@ -215,12 +208,14 @@ export function AuthProvider({ children }) {
         cpfVinculado: false,
         perfilIncompleto: false,
         primeiroAcessoConcluido: true,
+        tourInicialPendente: true,
         termosAceitosEm: serverTimestamp(),
         versaoTermosAceitos: LEGAL_VERSION,
         criadoEm: serverTimestamp(),
       };
 
       await setDoc(doc(db, "users", firebaseUser.uid), userData);
+      await sincronizarIndiceAtribuicoes(firebaseUser.uid, userData);
 
       setUser({
         ...userData,
@@ -274,10 +269,14 @@ export function AuthProvider({ children }) {
           termosAceitosEm: serverTimestamp(),
           versaoTermosAceitos: LEGAL_VERSION,
         } : {}),
-        ...(!existenteSnap.exists() ? { cpfVinculado: false } : {}),
+        ...(!existenteSnap.exists() ? { cpfVinculado: false, tourInicialPendente: true } : {}),
       };
 
       await setDoc(userRef, userData, { merge: true });
+      await sincronizarIndiceAtribuicoes(uid, {
+        ...(existenteSnap.exists() ? existenteSnap.data() : {}),
+        ...userData,
+      });
 
       setUser((prev) => ({
         ...prev,

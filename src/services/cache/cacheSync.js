@@ -1,8 +1,39 @@
-import { onSnapshot } from "firebase/firestore";
+import { getDocs, onSnapshot } from "firebase/firestore";
 import { getCachedData, saveCachedData } from "./cacheService";
 
 const subscriptions = new Map();
 const pendingCallbacks = new Map();
+const pendingQueries = new Map();
+
+export async function loadCachedQueryOnce(uid, key, queryRef, mapSnapshot, onData, onError, options = {}) {
+  let cached = null;
+  try {
+    cached = await getCachedData(uid, key);
+    if (cached) {
+      onData(cached.data);
+      return cached.data;
+    }
+
+    const requestKey = `${uid}:${key}`;
+    let request = pendingQueries.get(requestKey);
+    if (!request) {
+      request = (async () => {
+        const snapshot = await getDocs(queryRef);
+        const data = mapSnapshot(snapshot);
+        await saveCachedData(uid, key, data, options.metadata || {});
+        return data;
+      })().finally(() => pendingQueries.delete(requestKey));
+      pendingQueries.set(requestKey, request);
+    }
+    const data = await request;
+    onData(data);
+    return data;
+  } catch (error) {
+    if (cached) onData(cached.data);
+    onError?.(error);
+    return null;
+  }
+}
 
 export function subscribeCachedQuery(uid, key, queryRef, mapSnapshot, onData, onError, options = {}) {
   if (!uid) return () => {};

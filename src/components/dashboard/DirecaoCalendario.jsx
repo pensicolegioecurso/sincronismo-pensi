@@ -21,8 +21,8 @@ import {
 } from "firebase/firestore";
 
 import { db, auth } from "../../services/firebase";
-import { subscribeCachedSnapshot } from "../../services/cache/cacheSync";
-import { getCachedData } from "../../services/cache/cacheService";
+import { loadCachedQueryOnce } from "../../services/cache/cacheSync";
+import { invalidarCachePorPrefixo, subscribeCacheInvalidation } from "../../services/cache/cacheService";
 import { useAuth } from "../../hooks/useAuth";
 import { useTurmas } from "../../hooks/useTurmas";
 import CalendarExceptionsModal from "./config/CalendarExceptionsModal";
@@ -150,6 +150,13 @@ export default function DirecaoCalendario({ perfilAtivo }) {
     serie: "",
     turma: "",
   });
+  const [refreshVersion, setRefreshVersion] = useState(0);
+
+  useEffect(() => subscribeCacheInvalidation(({ prefix }) => {
+    if (prefix === "calendarios" || prefix === "excecoes_calendario:") {
+      setRefreshVersion((value) => value + 1);
+    }
+  }), []);
 
   // ==========================================
   // CALENDÁRIOS
@@ -158,17 +165,14 @@ export default function DirecaoCalendario({ perfilAtivo }) {
   useEffect(() => {
     if (!user?.uid) return undefined;
     let ativo = true;
-    getCachedData(user.uid, "calendarios").then((record) => {
-      if (ativo && record) { setCalendarios(record.data); setCarregandoCal(false); }
-    }).catch(() => {});
-    const unsubscribe = subscribeCachedSnapshot(user.uid, "calendarios",
+    loadCachedQueryOnce("public", "calendarios",
       collection(db, "calendarios"),
-      (snapshot) => {
-        const lista = snapshot.docs.map((item) => ({
+      (snapshot) => snapshot.docs.map((item) => ({
           id: item.id,
           ...item.data(),
-        }));
-
+        })),
+      (lista) => {
+        if (!ativo) return;
         lista.sort(
           (a, b) =>
             new Date(b.inicio).getTime() -
@@ -182,11 +186,11 @@ export default function DirecaoCalendario({ perfilAtivo }) {
         console.error("Erro ao carregar calendários:", error);
         setErro("Não foi possível carregar os calendários.");
         setCarregandoCal(false);
-      }
+      },
     );
 
-    return () => { ativo = false; unsubscribe(); };
-  }, [user?.uid]);
+    return () => { ativo = false; };
+  }, [user?.uid, refreshVersion]);
 
   // ==========================================
   // EXCEÇÕES DA UNIDADE
@@ -208,27 +212,24 @@ export default function DirecaoCalendario({ perfilAtivo }) {
     let ativo = true;
     const chaveCacheExcecoes = `excecoes_calendario:${normalizarUnidade(unidadePerfil)}`;
     const scopeExcecoesAtual = `${user.uid}:${chaveCacheExcecoes}`;
-    getCachedData(user.uid, chaveCacheExcecoes).then((record) => {
-      if (ativo && record) { setExcecoes(record.data); setExcecoesScope(scopeExcecoesAtual); }
-    }).catch(() => {});
-    const unsubscribe = subscribeCachedSnapshot(user.uid, chaveCacheExcecoes, consulta,
-      (snapshot) => {
-        const lista = snapshot.docs.map((item) => ({
+    loadCachedQueryOnce(user.uid, chaveCacheExcecoes, consulta,
+      (snapshot) => snapshot.docs.map((item) => ({
           id: item.id,
           ...item.data(),
-        }));
-
+        })),
+      (lista) => {
+        if (!ativo) return;
         setExcecoes(lista);
         setExcecoesScope(scopeExcecoesAtual);
       },
       (error) => {
         console.error("Erro ao carregar exceções:", error);
         setErro("Não foi possível carregar as exceções.");
-      }
+      },
     );
 
-    return () => { ativo = false; unsubscribe(); };
-  }, [unidadePerfil, user?.uid]);
+    return () => { ativo = false; };
+  }, [unidadePerfil, user?.uid, refreshVersion]);
 
   const excecoesAutorizadas = excecoesScope === `${user?.uid}:excecoes_calendario:${normalizarUnidade(unidadePerfil)}` ? excecoes : [];
 
@@ -375,6 +376,7 @@ export default function DirecaoCalendario({ perfilAtivo }) {
         ...atual,
         excecaoCriada,
       ]);
+      await invalidarCachePorPrefixo("excecoes_calendario:", user.uid);
 
       setModalExcecao((atual) => {
         if (!atual) return atual;
@@ -429,6 +431,7 @@ export default function DirecaoCalendario({ perfilAtivo }) {
       setExcecoes((atual) =>
         atual.filter((item) => item.id !== id)
       );
+      await invalidarCachePorPrefixo("excecoes_calendario:", user.uid);
 
       setModalExcecao((atual) => {
         if (!atual) return atual;

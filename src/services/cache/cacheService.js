@@ -1,8 +1,11 @@
 import { readCache, writeCache, listCache, deleteCacheRecord } from "./cacheDB";
-import { CACHE_FORMAT_VERSION, CACHE_RETENTION_DAYS } from "./cacheConfig";
+import { CACHE_FORMAT_VERSION } from "./cacheConfig";
 
 const FORMAT_VERSION = CACHE_FORMAT_VERSION;
 const inFlight = new Map();
+const CACHE_INVALIDATION_EVENT = "sincronismo-cache-invalidated";
+const CACHE_CLEARED_EVENT = "sincronismo-cache-cleared";
+const CACHE_UPDATED_EVENT = "sincronismo-cache-updated";
 
 function recordKey(uid, collectionKey) {
   return `${uid}:${collectionKey}`;
@@ -76,34 +79,53 @@ export async function loadCachedData(uid, collectionKey, fetcher, { refresh = fa
 
 export async function salvarFeedRecente(uid, key, posts) {
   if (!uid || !key.startsWith("feed:principal:")) return;
-  const limite = new Date();
-  limite.setDate(limite.getDate() - CACHE_RETENTION_DAYS.feedPrincipal);
   const anteriores = (await getCachedData(uid, key))?.data || [];
   const unicos = new Map(anteriores.map((post) => [post.id, post]));
   posts.forEach((post) => unicos.set(post.id, post));
-  const recentes = [...unicos.values()].filter((post) => {
-    const criacao = new Date(post.dataHoraObj || post.dataHora || post.dataRealString || post.dataReal);
-    return !Number.isNaN(criacao.getTime()) && criacao.getTime() >= limite.getTime();
-  });
-  await saveCachedData(uid, key, recentes);
-}
-
-export async function limparFeedVencido(uid) {
-  const limite = new Date();
-  limite.setDate(limite.getDate() - CACHE_RETENTION_DAYS.feedPrincipal);
-  const registros = await listCache(uid);
-  await Promise.all(registros.filter((record) => record.collectionKey.startsWith("feed:principal:")).map(async (record) => {
-    const value = await getCachedData(uid, record.collectionKey);
-    const recentes = (value?.data || []).filter((post) => {
-      const criacao = new Date(post.dataHoraObj || post.dataHora || post.dataRealString || post.dataReal);
-      return !Number.isNaN(criacao.getTime()) && criacao.getTime() >= limite.getTime();
-    });
-    if (recentes.length) await saveCachedData(uid, record.collectionKey, recentes, record.metadata || {});
-    else await deleteCacheRecord(record.key);
-  }));
+  await saveCachedData(uid, key, [...unicos.values()]);
 }
 
 export async function invalidarCachePorPrefixo(prefix, uid = null) {
-  const records = await listCache();
-  await Promise.all(records.filter((record) => (!uid || record.uid === uid) && record.collectionKey.startsWith(prefix)).map((record) => deleteCacheRecord(record.key)));
+  try {
+    const records = await listCache();
+    await Promise.all(records.filter((record) => (!uid || record.uid === uid) && record.collectionKey.startsWith(prefix)).map((record) => deleteCacheRecord(record.key)));
+  } catch (error) {
+    console.warn("Não foi possível invalidar o cache local:", error);
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(CACHE_INVALIDATION_EVENT, { detail: { prefix, uid } }));
+  }
+}
+
+export function subscribeCacheInvalidation(callback) {
+  if (typeof window === "undefined") return () => {};
+  const handler = (event) => callback(event.detail || {});
+  window.addEventListener(CACHE_INVALIDATION_EVENT, handler);
+  return () => window.removeEventListener(CACHE_INVALIDATION_EVENT, handler);
+}
+
+export function emitCacheCleared(uid = null) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(CACHE_CLEARED_EVENT, { detail: { uid } }));
+}
+
+export function subscribeCacheCleared(callback) {
+  if (typeof window === "undefined") return () => {};
+  const handler = (event) => callback(event.detail || {});
+  window.addEventListener(CACHE_CLEARED_EVENT, handler);
+  return () => window.removeEventListener(CACHE_CLEARED_EVENT, handler);
+}
+
+export function emitCacheUpdated(uid, collectionKey, data, metadata = {}) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(CACHE_UPDATED_EVENT, {
+    detail: { uid, collectionKey, data, metadata },
+  }));
+}
+
+export function subscribeCacheUpdated(callback) {
+  if (typeof window === "undefined") return () => {};
+  const handler = (event) => callback(event.detail || {});
+  window.addEventListener(CACHE_UPDATED_EVENT, handler);
+  return () => window.removeEventListener(CACHE_UPDATED_EVENT, handler);
 }

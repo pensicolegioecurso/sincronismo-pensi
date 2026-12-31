@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import {
   ChevronLeft, ChevronRight, Search, Trash2, Upload, CheckCircle2,
   Layers, Eye, Pencil
@@ -6,18 +6,20 @@ import {
 
 import {
   collection, addDoc, doc, getDoc, updateDoc, deleteDoc, serverTimestamp,
-  writeBatch, query, onSnapshot, getDocs, where, documentId, limit, orderBy, startAfter,
+  writeBatch, query, onSnapshot, getDocs, where, documentId, limit, orderBy, startAfter, deleteField,
 } from "firebase/firestore";
 
 import { onAuthStateChanged } from "firebase/auth";
 import * as XLSX from "xlsx";
 import { db, auth } from "../../services/firebase";
-import { getCachedData, saveCachedData } from "../../services/cache/cacheService";
+import { getCachedData, invalidarCachePorPrefixo, loadCachedData, saveCachedData } from "../../services/cache/cacheService";
 import { useTurmas } from "../../hooks/useTurmas";
 import { useUnidades } from "../../hooks/useUnidades";
 import { useSegmentos } from "../../hooks/useSegmentos";
+import { invalidarCacheDadosCadastroPublicos } from "../../hooks/useDadosCadastroPublicos";
 import { permitirAcaoLocal } from "../../utils/actionRateLimit";
 import { useMaterias } from "../../hooks/useMaterias";
+import { useFirestorePagination } from "../../hooks/useFirestorePagination";
 import { confirmarAcao } from "../ConfirmSheetProvider";
 import { proximaImagemDashboard } from "./dashboardImages";
 
@@ -32,17 +34,11 @@ import {
 } from "../../services/sincronismos";
 import { removerMateria } from "../../services/materias";
 import { MAIS_MENU_OPTIONS, obterMaisOpcoes } from "./maisOptions";
-import { obterAnoLetivoAtual, obterAnosDisponiveis } from "../../utils/anoLetivo";
+import { filtrarRegistrosPorAno, obterAnoLetivoAtual } from "../../utils/anoLetivo";
+import { normalizarUnidadeParaBusca } from "../../utils/turmas";
+import { useAnosLetivos } from "../../hooks/useAnosLetivos";
 
 const TURNOS = ["M", "T"];
-
-const SERIES_FALLBACK = [
-  "Infantil 2", "Infantil 3", "Infantil 4", "Infantil 5",
-  "1º ano", "2º ano", "3º ano", "4º ano", "5º ano",
-  "6º ano", "7º ano", "8º ano", "9º ano",
-  "1ª série ENEM e Vestibulares", "2ª série ENEM e Vestibulares",
-  "3ª série ENEM e Vestibulares", "Pré-ENEM e Vestibulares",
-];
 
 const TELAS_RELACIONADAS = {
   materia: { tela: "r-materia", label: "Ver e editar matérias" },
@@ -85,6 +81,30 @@ function normalizarSegmento(nome) {
     .toLocaleLowerCase("pt-BR");
 }
 
+function normalizarListaCampo(valor) {
+  if (Array.isArray(valor)) return valor.map((item) => String(item).trim()).filter(Boolean);
+  if (typeof valor === "string") return valor.split(",").map((item) => item.trim()).filter(Boolean);
+  return [];
+}
+
+function segmentoEhGlobal(segmento) {
+  const unidades = normalizarListaCampo(segmento.unidades);
+  return segmento.todasUnidades === true
+    || (segmento.todasUnidades !== false && unidades.length === 0);
+}
+
+function segmentoDisponivelNaUnidade(segmento, unidade) {
+  const unidades = normalizarListaCampo(segmento.unidades);
+  if (segmentoEhGlobal(segmento)) {
+    return !normalizarListaCampo(segmento.unidadesExcluidas).some((item) =>
+      normalizarUnidadeParaBusca(item) === normalizarUnidadeParaBusca(unidade)
+    );
+  }
+  return unidades.some((item) =>
+    normalizarUnidadeParaBusca(item) === normalizarUnidadeParaBusca(unidade)
+  );
+}
+
 function normalizarCargos(perfil) {
   if (!perfil) return [];
   const s = new Set();
@@ -117,8 +137,8 @@ function obterUnidadePerfil(perfil) {
 function pertenceAoEscopo(unidade, escopo) {
   if (!unidade) return false;
   if (!Array.isArray(escopo) || !escopo.length) return false;
-  const alvo = String(unidade).toLocaleLowerCase("pt-BR");
-  return escopo.some((i) => String(i).toLocaleLowerCase("pt-BR") === alvo);
+  const alvo = normalizarUnidadeParaBusca(unidade);
+  return escopo.some((i) => normalizarUnidadeParaBusca(i) === alvo);
 }
 
 function unidadeDaExcecao(e) {
@@ -194,7 +214,7 @@ function ItemLista({ titulo, subtitulo, onClick, excluir, editar, desabilitado, 
         disabled={!onClick}
         className="min-w-0 flex-1 text-left disabled:cursor-default"
       >
-        <span className="block truncate text-sm font-semibold text-gray-900">{titulo}</span>
+        <span className="block whitespace-normal break-words text-sm font-semibold text-gray-900">{titulo}</span>
         {subtitulo && <span className="block truncate text-xs text-gray-500 mt-0.5">{subtitulo}</span>}
       </button>
       {excluir && (
@@ -227,6 +247,21 @@ function Vazio({ children }) {
   return <p className="py-8 text-center text-sm text-gray-400">{children}</p>;
 }
 
+function ControlesPaginacaoLista({ loading, error, hasMore, onLoadMore, onRetry }) {
+  if (!loading && !error && !hasMore) return null;
+  return (
+    <div className="flex min-h-12 items-center justify-center py-3 text-xs text-gray-500">
+      {error ? (
+        <button type="button" onClick={onRetry} className="font-semibold underline">Não carregou. Tentar novamente</button>
+      ) : loading ? (
+        <span>Carregando…</span>
+      ) : (
+        <button type="button" onClick={onLoadMore} className="font-semibold underline">Carregar mais</button>
+      )}
+    </div>
+  );
+}
+
 function AcaoRelacionada({ acao, onClick }) {
   if (!acao) return null;
   return (
@@ -239,37 +274,150 @@ function AcaoRelacionada({ acao, onClick }) {
 /* ---------- COMPONENTE PRINCIPAL ---------- */
 
 export default function MaisModal({
-  onClose, onNavigate, onScreenChange, perfilAtivo: _perfilDoPai, unidadesEscopo, onUsuarioCadastrado, inline = false, initialTela = null, initialMode = "adicionar",
+  onClose, onNavigate, onScreenChange, perfilAtivo: perfilDoPai, unidadesEscopo, onUsuarioCadastrado, inline = false, initialTela = null, initialMode = "adicionar",
 }) {
   const anoAtual = obterAnoLetivoAtual();
+  const { anosLetivos, carregandoAnos, erroAnos } = useAnosLetivos();
   const [anoLetivo, setAnoLetivo] = useState(anoAtual);
-  const anosDisponiveis = useMemo(() => obterAnosDisponiveis(anoAtual), [anoAtual]);
-  const { todas: turmas = [] } = useTurmas({ anoLetivo });
-  const { todasUnidades = [], criarUnidade, excluirUnidade } = useUnidades({ anoLetivo });
-  const { segmentos, criarSegmento, excluirSegmento, renomearSegmento } = useSegmentos({ anoLetivo });
-  const { materias, carregandoMaterias } = useMaterias({ anoLetivo });
-  const [perfilAtivo, setPerfilAtivo] = useState(null);
-  const [perfilCarregando, setPerfilCarregando] = useState(true);
+  const [tela, setTela] = useState(initialTela);
+  const [anoTurmasLista, setAnoTurmasLista] = useState("");
+  const [unidadeTurmasLista, setUnidadeTurmasLista] = useState("");
+  const [paginaSegmentos, setPaginaSegmentos] = useState(1);
+  const [paginaUnidades, setPaginaUnidades] = useState(1);
+  useEffect(() => {
+    if (carregandoAnos) return;
+    setAnoLetivo((atual) => anosLetivos.includes(atual)
+      ? atual
+      : anosLetivos.includes(anoAtual)
+        ? anoAtual
+        : anosLetivos[anosLetivos.length - 1] || "");
+    setAnoTurmasLista((atual) => atual && anosLetivos.includes(atual) ? atual : "");
+  }, [carregandoAnos, anosLetivos, anoAtual]);
+  const [limiteTurmasListaState, setLimiteTurmasListaState] = useState({ chave: "", valor: 10 });
+  const chaveTurmasLista = `${anoTurmasLista}:${unidadeTurmasLista}`;
+  const limiteTurmasLista = limiteTurmasListaState.chave === chaveTurmasLista
+    ? limiteTurmasListaState.valor
+    : 10;
+  const [unidExc, setUnidExc] = useState("");
+  const [calSelId, setCalSelId] = useState(null);
+  const [excecao, setExcecao] = useState({
+    dataInicio: "", dataFim: "", motivo: "", tipo: "todas", serie: "", turma: "",
+  });
+  const [editor, setEditor] = useState(null);
+  const [valoresEditor, setValoresEditor] = useState({});
+  const carregaTurmas = tela === "excecao" && excecao.tipo === "turma" && Boolean(unidExc && unidExc !== "Todas");
+  const carregaUnidades = ["turma", "unidade", "segmento", "r-segmento", "turmas-excel", "regional"].includes(tela)
+    || (tela === "excecao" && Boolean(calSelId))
+    || (tela === "r-turma" && Boolean(anoTurmasLista))
+    || (tela === "r-sincronismo" && editor?.tipo === "sincronismo");
+  const carregaSegmentos = ["turma", "segmento", "turmas-excel"].includes(tela)
+    || (tela === "excecao" && excecao.tipo === "serie" && Boolean(unidExc && unidExc !== "Todas"))
+    || (tela === "r-unidade" && editor?.tipo === "unidade");
+  const anoLetivoValido = anosLetivos.includes(anoLetivo);
+  const { todas: turmas = [] } = useTurmas({ enabled: carregaTurmas && anoLetivoValido, anoLetivo, unidade: unidExc });
+  const { todasUnidades = [], criarUnidade, carregando: carregandoUnidadesCadastro } = useUnidades({ enabled: carregaUnidades && anoLetivoValido, anoLetivo });
+  const {
+    segmentos: segmentosCarregados,
+    carregando: carregandoSegmentosEdicao,
+    erro: erroSegmentosEdicao,
+    criarSegmento,
+    excluirSegmento,
+    renomearSegmento,
+  } = useSegmentos({ enabled: carregaSegmentos && anoLetivoValido, anoLetivo });
+  useEffect(() => {
+    if (
+      editor?.tipo !== "unidade"
+      || editor.segmentosInicializados
+      || carregandoSegmentosEdicao
+      || erroSegmentosEdicao
+    ) return;
+    const segmentosLegados = new Set(normalizarListaCampo(editor.unidade.segmentos));
+    const segmentosDisponiveis = segmentosCarregados
+      .filter((segmento) => segmentoDisponivelNaUnidade(segmento, editor.unidade.nome)
+        || (!segmentoEhGlobal(segmento) && segmentosLegados.has(segmento.id)))
+      .map((segmento) => segmento.id);
+    setEditor((atual) => atual?.tipo === "unidade" && !atual.segmentosInicializados
+      ? { ...atual, segmentos: segmentosDisponiveis, segmentosInicializados: true }
+      : atual);
+  }, [editor, carregandoSegmentosEdicao, erroSegmentosEdicao, segmentosCarregados]);
+  const collectionDaLista = ({
+    "r-turma": "turmas_escolares",
+    "r-unidade": "unidades_db",
+    "r-segmento": "segmentos_db",
+    "r-materia": "materias_db",
+    "r-calendario": "calendarios",
+    "excecao": "calendarios",
+    "r-excecao": "calendarios",
+    "r-sincronismo": "sincronismos",
+    "ver-sincronismo": "sincronismos",
+  })[tela];
+  const prefixoCacheLista = collectionDaLista === "sincronismos"
+    ? "calplan:"
+    : `${collectionDaLista || ""}:`;
+  const cacheUidLista = collectionDaLista === "calendarios" || collectionDaLista === "unidades_db"
+    || collectionDaLista === "segmentos_db" || collectionDaLista === "materias_db" || collectionDaLista === "sincronismos"
+    ? "public"
+    : auth.currentUser?.uid;
+  const cacheKeyLista = `${tela}:${anoLetivo}`;
+  const listaHabilitada = tela !== "r-turma" || Boolean(anosLetivos.includes(anoTurmasLista) && unidadeTurmasLista);
+  const {
+    items: itensListaPaginada,
+    loading: carregandoListaPaginada,
+    error: erroListaPaginada,
+    hasMore: temMaisItensListaPaginada,
+    loadMore: carregarMaisItensListaPaginada,
+    reload: recarregarListaPaginada,
+  } = useFirestorePagination({
+    uid: cacheUidLista,
+    enabled: Boolean(collectionDaLista && auth.currentUser?.uid && listaHabilitada),
+    collectionName: collectionDaLista,
+    cachePrefix: prefixoCacheLista,
+    cacheKey: tela === "r-turma"
+      ? "catalogo"
+      : `mais:${cacheKeyLista}`,
+  });
+  const { materias: materiasCarregadas, carregandoMaterias: carregandoMateriasBase } = useMaterias({
+    enabled: false,
+    anoLetivo,
+  });
+  const materias = tela === "r-materia"
+    ? filtrarRegistrosPorAno(itensListaPaginada, anoLetivo)
+      .filter((item) => item.id !== "__catalog__" && item.ativa !== false)
+      .map((item) => ({ id: item.id, key: item.key || item.id, ...item }))
+    : materiasCarregadas;
+  const carregandoMaterias = tela === "r-materia" ? carregandoListaPaginada : carregandoMateriasBase;
+  const segmentos = tela === "r-segmento"
+    ? filtrarRegistrosPorAno(itensListaPaginada, anoLetivo).map((item) => ({ id: item.id, ...item }))
+    : segmentosCarregados;
+  const segmentosDaPagina = filtrarRegistrosPorAno(
+    itensListaPaginada.slice((paginaSegmentos - 1) * 10, paginaSegmentos * 10),
+    anoLetivo
+  ).map((item) => ({ id: item.id, ...item }));
+  const [perfilFallback, setPerfilFallback] = useState(null);
+  const [perfilFallbackCarregando, setPerfilFallbackCarregando] = useState(!perfilDoPai);
+  const perfilAtivo = perfilDoPai || perfilFallback;
+  const perfilCarregando = !perfilDoPai && perfilFallbackCarregando;
 
   useEffect(() => {
+    if (perfilDoPai) return undefined;
     let ativo = true;
     const unsub = onAuthStateChanged(auth, async (u) => {
       if (!u) {
-        if (ativo) { setPerfilAtivo(null); setPerfilCarregando(false); }
+        if (ativo) { setPerfilFallback(null); setPerfilFallbackCarregando(false); }
         return;
       }
       try {
         const snap = await getDoc(doc(db, "users", u.uid));
-        if (ativo) setPerfilAtivo(snap.exists() ? { id: snap.id, ...snap.data() } : null);
+        if (ativo) setPerfilFallback(snap.exists() ? { id: snap.id, ...snap.data() } : null);
       } catch (e) {
         console.error("Erro ao carregar perfil:", e);
-        if (ativo) setPerfilAtivo(null);
+        if (ativo) setPerfilFallback(null);
       } finally {
-        if (ativo) setPerfilCarregando(false);
+        if (ativo) setPerfilFallbackCarregando(false);
       }
     });
     return () => { ativo = false; unsub(); };
-  }, []);
+  }, [perfilDoPai]);
 
   const cargos = useMemo(() => normalizarCargos(perfilAtivo), [perfilAtivo]);
   const ehAdmin = cargos.includes("admin") || cargos.includes("administrador");
@@ -280,17 +428,37 @@ export default function MaisModal({
   const adminNucleo = ehAdmin || ehNucleo;
   const gerente = adminNucleo || ehRegional || ehDirecao;
   const podeTurma = adminNucleo || ehRegional;
+  const filtrosRegionais = useMemo(() => [where("cargos", "array-contains", "regional")], []);
+  const regionaisPaginados = useFirestorePagination({
+    uid: auth.currentUser?.uid,
+    enabled: tela === "regional" && adminNucleo && Boolean(auth.currentUser?.uid),
+    collectionName: "users",
+    cachePrefix: "users:",
+    cacheKey: `mais:regionais:${anoLetivo}`,
+    constraints: filtrosRegionais,
+  });
 
   const unidadesComando = useMemo(() => normalizarUnidadesComando(perfilAtivo), [perfilAtivo]);
   const unidadesDireção = useMemo(() => unidadesDoUsuario(perfilAtivo), [perfilAtivo]);
   const unidadePerfil = useMemo(() => obterUnidadePerfil(perfilAtivo), [perfilAtivo]);
 
+  const unidadesDoCard = tela === "excecao"
+    ? adminNucleo
+      ? todasUnidades
+      : ehRegional
+        ? unidadesComando
+        : ehDirecao
+          ? unidadesDireção
+          : []
+    : collectionDaLista === "unidades_db"
+      ? filtrarRegistrosPorAno(itensListaPaginada, anoLetivo).map((item) => item.nome).filter(Boolean)
+      : todasUnidades;
   const unidadesPermitidas = useMemo(() => {
-    if (adminNucleo) return todasUnidades;
-    if (ehRegional) return todasUnidades.filter((u) => pertenceAoEscopo(u, unidadesComando));
-    if (ehDirecao) return todasUnidades.filter((u) => pertenceAoEscopo(u, unidadesDireção));
+    if (adminNucleo) return unidadesDoCard;
+    if (ehRegional) return unidadesDoCard.filter((u) => pertenceAoEscopo(u, unidadesComando));
+    if (ehDirecao) return unidadesDoCard.filter((u) => pertenceAoEscopo(u, unidadesDireção));
     return [];
-  }, [todasUnidades, adminNucleo, ehRegional, ehDirecao, unidadesComando, unidadesDireção]);
+  }, [unidadesDoCard, adminNucleo, ehRegional, ehDirecao, unidadesComando, unidadesDireção]);
 
   const turmasPermitidas = useMemo(() => {
     if (adminNucleo) return turmas;
@@ -298,7 +466,6 @@ export default function MaisModal({
   }, [turmas, adminNucleo, unidadesPermitidas]);
 
   const [modo] = useState(initialMode);
-  const [tela, setTela] = useState(initialTela);
   useEffect(() => {
     onScreenChange?.();
   }, [tela, onScreenChange]);
@@ -306,16 +473,62 @@ export default function MaisModal({
   const [sucesso, setSucesso] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [busca, setBusca] = useState("");
+  useEffect(() => {
+    setPaginaSegmentos(1);
+    setPaginaUnidades(1);
+    setPaginaSincronismos(1);
+  }, [tela, anoLetivo, busca]);
   const [anoSincronismoFiltro, setAnoSincronismoFiltro] = useState("");
+  const [filtroUnidadesSincronismo, setFiltroUnidadesSincronismo] = useState("todos");
+  const [paginaSincronismos, setPaginaSincronismos] = useState(1);
   const [excecoesSelecionadas, setExcecoesSelecionadas] = useState(() => new Set());
   const [unidadeExpandida, setUnidadeExpandida] = useState(null);
-  const [editor, setEditor] = useState(null);
-  const [valoresEditor, setValoresEditor] = useState({});
-
+  const [limiteTurmasUnidadeState, setLimiteTurmasUnidadeState] = useState({ chave: "", valor: 10 });
+  const chaveTurmasUnidade = `${anoLetivo}:${unidadeExpandida || ""}`;
+  const limiteTurmasUnidade = limiteTurmasUnidadeState.chave === chaveTurmasUnidade
+    ? limiteTurmasUnidadeState.valor
+    : 10;
+  const {
+    items: itensTurmasUnidade,
+    loading: carregandoTurmasUnidade,
+    error: erroTurmasUnidade,
+    hasMore: temMaisTurmasUnidade,
+    loadMore: carregarMaisTurmasUnidade,
+    reload: recarregarTurmasUnidade,
+  } = useFirestorePagination({
+    uid: auth.currentUser?.uid,
+    enabled: tela === "r-unidade" && Boolean(anoLetivoValido && unidadeExpandida && auth.currentUser?.uid),
+    collectionName: "turmas_escolares",
+    cachePrefix: "turmas_escolares:",
+    cacheKey: "catalogo",
+  });
+  const turmasUnidade = useMemo(
+    () => filtrarRegistrosPorAno(itensTurmasUnidade, anoLetivo)
+      .filter((item) => item.ativo !== false)
+      .filter((item) => normalizarUnidadeParaBusca(item.unidade) === normalizarUnidadeParaBusca(unidadeExpandida)),
+    [itensTurmasUnidade, anoLetivo, unidadeExpandida]
+  );
+  const turmasUnidadeVisiveis = turmasUnidade.slice(0, limiteTurmasUnidade);
+  useEffect(() => {
+    if (
+      tela === "r-unidade" && unidadeExpandida && !carregandoTurmasUnidade
+      && temMaisTurmasUnidade && turmasUnidade.length < limiteTurmasUnidade
+      && itensTurmasUnidade.length > 0
+    ) {
+      carregarMaisTurmasUnidade();
+    }
+  }, [
+    tela, unidadeExpandida, carregandoTurmasUnidade,
+    temMaisTurmasUnidade, itensTurmasUnidade.length,
+    carregarMaisTurmasUnidade, turmasUnidade.length, limiteTurmasUnidade,
+  ]);
+  const carregarProximoLoteTurmasUnidade = () => {
+    setLimiteTurmasUnidadeState((atual) => ({
+      chave: chaveTurmasUnidade,
+      valor: (atual.chave === chaveTurmasUnidade ? atual.valor : 10) + 10,
+    }));
+  };
   const [novoSegmento, setNovoSegmento] = useState("");
-  const [modoUnidadesSegmento, setModoUnidadesSegmento] = useState("todas");
-  const [unidadeUnicaSegmento, setUnidadeUnicaSegmento] = useState("");
-  const [unidadesSelecionadasSegmento, setUnidadesSelecionadasSegmento] = useState([]);
   const [novaUnidadeNome, setNovaUnidadeNome] = useState("");
   const [novaTurma, setNovaTurma] = useState({ unidade: "", serie: "", turno: "M", turma: "" });
   const [novoCal, setNovoCal] = useState({ nome: "", inicio: "", fim: "" });
@@ -325,16 +538,12 @@ export default function MaisModal({
   const [csvData, setCsvData] = useState([]);
   const [csvErros, setCsvErros] = useState([]);
   const [csvIgnoradas, setCsvIgnoradas] = useState([]);
-
-  const [calendarios, setCalendarios] = useState([]);
-  const [sincronismos, setSincronismos] = useState([]);
-  const [calSelId, setCalSelId] = useState(null);
-  const [unidExc, setUnidExc] = useState("");
-  const [excecao, setExcecao] = useState({
-    dataInicio: "", dataFim: "", motivo: "", tipo: "todas", serie: "", turma: "",
-  });
-
-  const [regionais, setRegionais] = useState([]);
+  const regionais = regionaisPaginados.items.map((item) => ({
+    id: item.id,
+    nome: item.nome || "Sem nome",
+    email: item.email || "",
+    unidadesComando: item.unidadesComando || [],
+  }));
   const [regSel, setRegSel] = useState(null);
   const [unidadesTemp, setUnidadesTemp] = useState([]);
 
@@ -346,9 +555,9 @@ export default function MaisModal({
   const carregandoUsuariosRef = useRef(false);
   const sentinelaUsuariosRef = useRef(null);
 
-  async function carregarPaginaUsuarios(primeiraPagina = false) {
+  const carregarPaginaUsuarios = useCallback(async (primeiraPagina = false) => {
     const uid = auth.currentUser?.uid;
-    if (!uid || carregandoUsuariosRef.current || (!primeiraPagina && !temMaisUsuarios)) return;
+    if (!uid || carregandoUsuariosRef.current || (!primeiraPagina && metadataUsuariosRef.current.hasMore === false)) return;
     carregandoUsuariosRef.current = true;
     setCarregandoMaisUsuarios(true);
     try {
@@ -357,7 +566,7 @@ export default function MaisModal({
         collection(db, "users"),
         orderBy(documentId()),
         ...(cursor ? [startAfter(cursor)] : []),
-        limit(20)
+        limit(10)
       ));
       const porId = new Map(usuariosRef.current.map((usuario) => [usuario.id, usuario]));
       snapshot.docs.forEach((item) => porId.set(item.id, mapearUsuarioParaCache(item)));
@@ -367,7 +576,7 @@ export default function MaisModal({
       metadataUsuariosRef.current = {
         ...metadataUsuariosRef.current,
         lastDocumentId: snapshot.docs[snapshot.docs.length - 1]?.id || cursor || null,
-        hasMore: snapshot.size === 20,
+        hasMore: snapshot.size === 10,
       };
       setTemMaisUsuarios(metadataUsuariosRef.current.hasMore);
       await saveCachedData(uid, "users:directory", lista, metadataUsuariosRef.current);
@@ -378,37 +587,7 @@ export default function MaisModal({
       carregandoUsuariosRef.current = false;
       setCarregandoMaisUsuarios(false);
     }
-  }
-
-  useEffect(() => {
-    const unsub = onSnapshot(
-      collection(db, "calendarios"),
-      (snap) => {
-        const lista = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        lista.sort((a, b) => new Date(b.inicio).getTime() - new Date(a.inicio).getTime());
-        setCalendarios(lista);
-      },
-      (e) => console.error("Erro ao carregar calendários:", e)
-    );
-    return unsub;
   }, []);
-
-  useEffect(() => onSnapshot(collection(db, "sincronismos"), (snap) => {
-    setSincronismos(snap.docs.map((item) => ({ id: item.id, ...item.data() })).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR")));
-  }, (e) => console.error("Erro ao carregar sincronismos:", e)), []);
-
-  useEffect(() => {
-    if (tela !== "regional" || !adminNucleo) return;
-    (async () => {
-      try {
-        const res = await getDocs(query(collection(db, "users"), where("cargos", "array-contains", "regional")));
-        setRegionais(res.docs.map((d) => {
-          const x = d.data();
-          return { id: d.id, nome: x.nome || "Sem nome", email: x.email || "", unidadesComando: x.unidadesComando || [] };
-        }));
-      } catch (e) { console.error("Erro ao carregar regionais:", e); }
-    })();
-  }, [tela, adminNucleo]);
 
   useEffect(() => {
     if (tela !== "r-usuario") return;
@@ -426,14 +605,22 @@ export default function MaisModal({
           limit(50)
         ));
         if (changes.empty) break;
+        const idsCarregados = new Set(usuariosRef.current.map((usuario) => usuario.id));
         const atualizados = await Promise.all(changes.docs.map(async (change) => {
           const item = change.data();
+          if (!idsCarregados.has(item.entityId)) return { id: item.entityId, usuario: null, ignorar: true };
+          if (item.deleted) return { id: item.entityId, usuario: null, ignorar: false };
           const usuario = await getDoc(doc(db, "users", item.entityId));
-          return { id: item.entityId, usuario: usuario.exists() ? mapearUsuarioParaCache(usuario) : null };
+          return { id: item.entityId, usuario: usuario.exists() ? mapearUsuarioParaCache(usuario) : null, ignorar: false };
         }));
         if (!ativo) return;
         const porId = new Map(usuariosRef.current.map((usuario) => [usuario.id, usuario]));
-        atualizados.forEach(({ id, usuario }) => usuario ? porId.set(id, usuario) : porId.delete(id));
+        atualizados.forEach(({ id, usuario, ignorar }) => {
+          if (!ignorar) {
+            if (usuario) porId.set(id, usuario);
+            else porId.delete(id);
+          }
+        });
         usuariosRef.current = [...porId.values()];
         setUsuarios(usuariosRef.current);
         revision = Number(changes.docs[changes.docs.length - 1].data().revision);
@@ -452,10 +639,15 @@ export default function MaisModal({
         if (!ativo) return;
         if (cached) {
           metadataUsuariosRef.current = cached.metadata || {};
-          const novos = cached.data.map((usuario) => ({ ...usuario, criadoEmMs: usuario.criadoEmMs ?? (usuario.criadoEm?.toDate?.().getTime() || 0) }));
+          const novos = cached.data.slice(0, 10).map((usuario) => ({ ...usuario, criadoEmMs: usuario.criadoEmMs ?? (usuario.criadoEm?.toDate?.().getTime() || 0) }));
           usuariosRef.current = novos;
           setUsuarios(novos);
-          setTemMaisUsuarios(cached.metadata?.hasMore !== false);
+          metadataUsuariosRef.current = {
+            ...metadataUsuariosRef.current,
+            lastDocumentId: novos[novos.length - 1]?.id || null,
+            hasMore: cached.data.length > novos.length || cached.metadata?.hasMore !== false,
+          };
+          setTemMaisUsuarios(metadataUsuariosRef.current.hasMore);
         }
         let index = null;
         try {
@@ -492,7 +684,7 @@ export default function MaisModal({
       }
     })();
     return () => { ativo = false; stopIndex(); };
-  }, [tela]);
+  }, [tela, carregarPaginaUsuarios]);
 
   useEffect(() => {
     if (tela !== "r-usuario" || !sentinelaUsuariosRef.current || typeof IntersectionObserver === "undefined") return undefined;
@@ -501,16 +693,37 @@ export default function MaisModal({
     }, { rootMargin: "200px" });
     observer.observe(sentinelaUsuariosRef.current);
     return () => observer.disconnect();
-  }, [tela, busca, usuarios.length, temMaisUsuarios, carregandoMaisUsuarios]);
+  }, [tela, busca, usuarios.length, temMaisUsuarios, carregandoMaisUsuarios, carregarPaginaUsuarios]);
 
-  const calSel = calendarios.find((c) => c.id === calSelId) || null;
-  const unidadesExc = adminNucleo ? ["Todas", ...unidadesPermitidas] : unidadesPermitidas;
-  const unidadeAtual = unidExc || unidadesExc[0] || "";
+  const calendariosAtuais = itensListaPaginada.map((item) => ({ id: item.id, ...item }));
+  const sincronismosAtuais = itensListaPaginada.map((item) => ({ id: item.id, ...item }));
+  useEffect(() => {
+    if (carregandoAnos) return;
+    const anosDisponiveis = [...new Set([
+      ...anosLetivos,
+      ...sincronismosAtuais.map((item) => String(item.ano ?? "").trim()).filter(Boolean),
+    ])].sort((a, b) => Number(b) - Number(a));
+    setAnoSincronismoFiltro((atual) => {
+      if (anosDisponiveis.includes(atual)) return atual;
+      if (anosDisponiveis.includes(anoAtual)) return anoAtual;
+      return anosDisponiveis.find((ano) => Number(ano) <= Number(anoAtual))
+        || anosDisponiveis[0]
+        || "";
+    });
+  }, [carregandoAnos, anosLetivos, anoAtual, itensListaPaginada]);
+  const calSel = calendariosAtuais.find((c) => c.id === calSelId) || null;
+  const unidadesExc = [...unidadesPermitidas, "Todas"];
+  const unidadeAtual = unidExc === "Todas" ? "" : unidExc;
 
-  const listaSeriesBase = segmentos.length > 0 ? segmentos : SERIES_FALLBACK.map((nome) => ({ nome, unidades: [] }));
-  const listaSeriesParaUnidade = (unidade) => listaSeriesBase
-    .filter((item) => !unidade || unidade === "Todas" || !item.unidades?.length || item.unidades.includes(unidade))
-    .map((item) => item.nome);
+  const listaSeriesBase = segmentos;
+  const listaSeriesParaUnidade = (unidade) => {
+    if (!unidade) return [];
+    return [...new Set(listaSeriesBase
+      .filter((item) => segmentoDisponivelNaUnidade(item, unidade))
+      .map((item) => String(item.nome || "").trim())
+      .filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, "pt-BR"));
+  };
   const listaSeriesTurma = listaSeriesParaUnidade(novaTurma.unidade);
   const listaSeriesExcecao = listaSeriesParaUnidade(unidadeAtual);
 
@@ -525,12 +738,11 @@ export default function MaisModal({
   const ir = (id) => {
     limpar(); setSucesso("");
     if (id === "turma") setNovaTurma({ unidade: unidadesPermitidas[0] || "", serie: "", turno: "M", turma: "" });
-    if (id === "unidade") setNovaUnidadeNome("");
-    if (id === "segmento") {
-      setModoUnidadesSegmento("todas");
-      setUnidadeUnicaSegmento(todasUnidades[0] || "");
-      setUnidadesSelecionadasSegmento([...todasUnidades]);
+    if (id === "r-turma") {
+      setAnoTurmasLista("");
+      setUnidadeTurmasLista("");
     }
+    if (id === "unidade") setNovaUnidadeNome("");
     if (id === "calendario") setNovoCal({ nome: "", inicio: "", fim: "" });
     if (id === "excecao") {
       setUnidExc("");
@@ -546,16 +758,12 @@ export default function MaisModal({
     setErro(""); if (!adminNucleo) { setErro("Apenas Admin e Núcleo podem cadastrar segmentos."); return; }
     const nome = normalizarNome(novoSegmento);
     if (!nome) { setErro("Informe o nome do segmento."); return; }
-    let unidadesDoSegmento = [];
-    if (modoUnidadesSegmento === "uma") {
-      if (!unidadeUnicaSegmento) { setErro("Selecione a unidade do segmento."); return; }
-      unidadesDoSegmento = [unidadeUnicaSegmento];
-    } else if (modoUnidadesSegmento === "personalizadas") {
-      if (!unidadesSelecionadasSegmento.length) { setErro("Mantenha ao menos uma unidade selecionada."); return; }
-      unidadesDoSegmento = unidadesSelecionadasSegmento;
-    }
     setSalvando(true);
-    try { await criarSegmento(nome, unidadesDoSegmento); concluir("Segmento cadastrado com sucesso."); }
+    try {
+      await criarSegmento(nome, { unidades: [], todasUnidades: false, unidadesExcluidas: [] });
+      invalidarCacheDadosCadastroPublicos(anoLetivo);
+      concluir("Segmento cadastrado com sucesso.");
+    }
     catch (e) { console.error(e); setErro(e.message || "Erro ao cadastrar segmento."); }
     finally { setSalvando(false); }
   };
@@ -568,8 +776,10 @@ export default function MaisModal({
       danger: true,
       confirmLabel: "Excluir deste ano",
     }))) return;
-    try { await excluirSegmento(id); }
-    catch (e) { console.error(e); setErro("Erro ao excluir segmento."); }
+    try {
+      await excluirSegmento(id);
+      invalidarCacheDadosCadastroPublicos(anoLetivo);
+    } catch (e) { console.error(e); setErro("Erro ao excluir segmento."); }
   };
 
   const adicionarTurma = async () => {
@@ -577,13 +787,20 @@ export default function MaisModal({
     const nome = novaTurma.turma.trim();
     if (!novaTurma.unidade || !novaTurma.serie || !novaTurma.turno || !nome) { setErro("Preencha todos os campos."); return; }
     if (!pertenceAoEscopo(novaTurma.unidade, unidadesPermitidas)) { setErro("Você não tem permissão para cadastrar turmas nessa unidade."); return; }
-    const duplicada = turmas.some((t) => t.unidade === novaTurma.unidade && t.turma?.trim().toLocaleLowerCase("pt-BR") === nome.toLocaleLowerCase("pt-BR"));
-    if (duplicada) { setErro("Já existe uma turma com esse nome nessa unidade."); return; }
     setSalvando(true);
     try {
+      const snapshot = await getDocs(query(
+        collection(db, "turmas_escolares"),
+        where("unidade", "==", novaTurma.unidade)
+      ));
+      const duplicada = filtrarRegistrosPorAno(snapshot.docs, anoLetivo, (item) => item.data())
+        .some((item) => String(item.data().turma || "").trim().toLocaleLowerCase("pt-BR") === nome.toLocaleLowerCase("pt-BR"));
+      if (duplicada) { setErro("Já existe uma turma com esse nome nessa unidade."); return; }
       await addDoc(collection(db, "turmas_escolares"), {
         unidade: novaTurma.unidade, serie: novaTurma.serie, turno: novaTurma.turno, turma: nome, ativo: true, anoLetivo, criadoEm: serverTimestamp(),
       });
+      await invalidarCachePorPrefixo("turmas_escolares:", auth.currentUser?.uid);
+      invalidarCacheDadosCadastroPublicos(anoLetivo);
       concluir("Turma cadastrada com sucesso.");
     } catch (e) { console.error(e); setErro("Erro ao cadastrar turma."); } finally { setSalvando(false); }
   };
@@ -597,6 +814,7 @@ export default function MaisModal({
     try {
       const r = await criarUnidade(nome);
       if (!r) { setErro("Não foi possível cadastrar a unidade."); return; }
+      invalidarCacheDadosCadastroPublicos(anoLetivo);
       concluir("Unidade cadastrada com sucesso.");
     } catch (e) { console.error(e); setErro("Erro ao cadastrar unidade."); } finally { setSalvando(false); }
   };
@@ -651,11 +869,14 @@ export default function MaisModal({
         const k = item.unidade.toLocaleLowerCase("pt-BR");
         if (!existentes.has(k)) { novas.add(item.unidade); existentes.add(k); }
       });
-      novas.forEach((nome) => { batch.set(doc(collection(db, "unidades_db")), { nome, criadoEm: serverTimestamp() }); });
+      novas.forEach((nome) => { batch.set(doc(collection(db, "unidades_db")), { nome, anoLetivo, criadoEm: serverTimestamp() }); });
       csvData.forEach((item) => {
-        batch.set(doc(collection(db, "turmas_escolares")), { ...item, ativo: true, criadoEm: serverTimestamp(), atualizadoEm: serverTimestamp() });
+        batch.set(doc(collection(db, "turmas_escolares")), { ...item, ativo: true, anoLetivo, criadoEm: serverTimestamp(), atualizadoEm: serverTimestamp() });
       });
       await batch.commit();
+      await invalidarCachePorPrefixo("unidades_db:", "public");
+      await invalidarCachePorPrefixo("turmas_escolares:", auth.currentUser?.uid);
+      invalidarCacheDadosCadastroPublicos(anoLetivo);
       concluir("Importação concluída.");
     } catch (e) { console.error(e); setErro("Erro ao importar os dados."); } finally { setSalvando(false); }
   };
@@ -664,11 +885,13 @@ export default function MaisModal({
     setErro(""); if (!adminNucleo) { setErro("Você não tem permissão para criar calendários."); return; }
     if (!novoCal.nome.trim() || !novoCal.inicio || !novoCal.fim) { setErro("Preencha todos os campos."); return; }
     if (novoCal.fim < novoCal.inicio) { setErro("A data final deve ser posterior à inicial."); return; }
+    if (novoCal.inicio.slice(0, 4) !== novoCal.fim.slice(0, 4)) { setErro("As datas do calendário devem pertencer ao mesmo ano."); return; }
     setSalvando(true);
     try {
       await addDoc(collection(db, "calendarios"), {
         nome: novoCal.nome.trim(), inicio: novoCal.inicio, fim: novoCal.fim, excecoes: [], criadoEm: serverTimestamp(),
       });
+      await invalidarCachePorPrefixo("calendarios", "public");
       concluir("Calendário criado com sucesso.");
     } catch (e) { console.error(e); setErro("Erro ao criar calendário."); } finally { setSalvando(false); }
   };
@@ -677,11 +900,13 @@ export default function MaisModal({
     setErro(""); if (!calSel) return;
     if (!gerente) { setErro("Você não tem permissão para adicionar exceções."); return; }
     if (!excecao.dataInicio) { setErro("Informe a data inicial."); return; }
+    if (!unidExc) { setErro("Selecione uma unidade."); return; }
+    if (unidExc === "Todas" && excecao.tipo !== "todas") { setErro("Exceções por série ou turma precisam de uma unidade específica."); return; }
     const fim = excecao.dataFim || excecao.dataInicio;
     if (fim < excecao.dataInicio) { setErro("A data final é inválida."); return; }
     if (excecao.tipo === "serie" && !excecao.serie) { setErro("Selecione uma série."); return; }
     if (excecao.tipo === "turma" && !excecao.turma) { setErro("Selecione uma turma."); return; }
-    const unidadeExcecao = unidadeAtual === "Todas" ? null : unidadeAtual;
+    const unidadeExcecao = unidExc === "Todas" ? null : unidadeAtual;
     if (unidadeExcecao && !pertenceAoEscopo(unidadeExcecao, unidadesPermitidas)) { setErro("Você não tem permissão para adicionar exceções nessa unidade."); return; }
     if (!adminNucleo && !unidadeExcecao) { setErro("Selecione uma unidade específica para adicionar a exceção."); return; }
     if (ehDirecao && !ehRegional && !adminNucleo && unidadeExcecao !== unidadePerfil) { setErro("Você só pode adicionar exceções na sua unidade."); return; }
@@ -689,6 +914,7 @@ export default function MaisModal({
     try {
       const nova = { id: crypto.randomUUID(), dataInicio: excecao.dataInicio, dataFim: fim, motivo: excecao.motivo.trim() || "Sem motivo", tipo: excecao.tipo, serie: excecao.tipo === "serie" ? excecao.serie : null, turma: excecao.tipo === "turma" ? excecao.turma : null, unidade: unidadeExcecao };
       await updateDoc(doc(db, "calendarios", calSel.id), { excecoes: [...(calSel.excecoes || []), nova] });
+      await invalidarCachePorPrefixo("calendarios", "public");
       setExcecao({ dataInicio: "", dataFim: "", motivo: "", tipo: "todas", serie: "", turma: "" });
       concluir("Exceção adicionada.");
     } catch (e) { console.error(e); setErro("Erro ao adicionar exceção."); } finally { setSalvando(false); }
@@ -719,6 +945,7 @@ export default function MaisModal({
       await updateDoc(doc(db, "calendarios", calSel.id), {
         excecoes: (calSel.excecoes || []).filter((item) => !idsRemovidos.has(item.id)),
       });
+      await invalidarCachePorPrefixo("calendarios", "public");
       setExcecoesSelecionadas(new Set());
     } catch (e) {
       console.error("Erro ao remover exceções:", e);
@@ -729,23 +956,39 @@ export default function MaisModal({
   };
   const removerExcecao = (id) => removerExcecoes([id]);
 
-  const excluirTurma = async (turma) => {
+  const excluirTurma = async (turma, anoExclusao = (tela === "r-turma" ? anoTurmasLista : anoLetivo)) => {
     setErro(""); if (!podeTurma) { setErro("Você não tem permissão para excluir turmas."); return; }
     if (!pertenceAoEscopo(turma.unidade, unidadesPermitidas)) { setErro("Você não tem permissão para excluir turmas dessa unidade."); return; }
     if (!(await confirmarAcao({
-      title: `Excluir turma · ${anoLetivo}`,
-      message: `Excluir a turma "${turma.turma}" somente do ano letivo ${anoLetivo}?\n\nOs registros dos anos anteriores não serão alterados.`,
+      title: `Excluir turma · ${anoExclusao}`,
+      message: `Excluir a turma "${turma.turma}" somente do ano letivo ${anoExclusao}?\n\nOs registros dos anos anteriores não serão alterados.`,
       danger: true,
       confirmLabel: "Excluir deste ano",
     }))) return;
-    try { await deleteDoc(doc(db, "turmas_escolares", turma.id)); }
+    try {
+      await deleteDoc(doc(db, "turmas_escolares", turma.id));
+      await invalidarCachePorPrefixo("turmas_escolares:", auth.currentUser?.uid);
+      invalidarCacheDadosCadastroPublicos(anoExclusao);
+    }
     catch (e) { console.error(e); setErro("Não foi possível excluir a turma."); }
   };
 
-  const excluirUnidadeCompleta = async (nome) => {
+  const excluirUnidadeCompleta = async (unidade) => {
     setErro(""); if (!adminNucleo) { setErro("Você não tem permissão para excluir unidades."); return; }
-    const daUnidade = turmas.filter((t) => t.unidade === nome);
-    const msg = `Excluir a unidade "${nome}" somente do ano letivo ${anoLetivo}?` +
+    let daUnidade = [];
+    try {
+      const snapshot = await getDocs(query(
+        collection(db, "turmas_escolares"),
+        where("unidade", "==", unidade.nome)
+      ));
+      daUnidade = filtrarRegistrosPorAno(snapshot.docs, anoLetivo, (item) => item.data())
+        .map((item) => ({ id: item.id }));
+    } catch (error) {
+      console.error("Erro ao consultar turmas antes de excluir a unidade:", error);
+      setErro("Não foi possível verificar as turmas desta unidade.");
+      return;
+    }
+    const msg = `Excluir a unidade "${unidade.nome}" somente do ano letivo ${anoLetivo}?` +
       (daUnidade.length ? `\n\n${daUnidade.length} turma(s) deste ano também serão excluídas.` : "") +
       "\n\nOs registros dos anos anteriores não serão alterados.";
     if (!(await confirmarAcao({
@@ -756,16 +999,27 @@ export default function MaisModal({
     }))) return;
     setSalvando(true);
     try {
-      const batch = writeBatch(db);
-      daUnidade.forEach((t) => batch.delete(doc(db, "turmas_escolares", t.id)));
-      await batch.commit(); await excluirUnidade(nome);
+      for (let inicio = 0; inicio < daUnidade.length; inicio += 450) {
+        const batch = writeBatch(db);
+        daUnidade.slice(inicio, inicio + 450).forEach((turma) => {
+          batch.delete(doc(db, "turmas_escolares", turma.id));
+        });
+        await batch.commit();
+      }
+      await deleteDoc(doc(db, "unidades_db", unidade.id));
+      await invalidarCachePorPrefixo("unidades_db:", "public");
+      await invalidarCachePorPrefixo("turmas_escolares:", auth.currentUser?.uid);
+      invalidarCacheDadosCadastroPublicos(anoLetivo);
     } catch (e) { console.error(e); setErro("Erro ao excluir unidade."); } finally { setSalvando(false); }
   };
 
   const excluirCalendario = async (cal) => {
     setErro(""); if (!adminNucleo) { setErro("Você não tem permissão para excluir calendários."); return; }
     if (!(await confirmarAcao({ title: "Excluir calendário?", message: `Excluir o calendário "${cal.nome}"?`, danger: true, confirmLabel: "Excluir" }))) return;
-    try { await deleteDoc(doc(db, "calendarios", cal.id)); }
+    try {
+      await deleteDoc(doc(db, "calendarios", cal.id));
+      await invalidarCachePorPrefixo("calendarios", "public");
+    }
     catch (e) { console.error(e); setErro("Erro ao excluir calendário."); }
   };
 
@@ -850,14 +1104,6 @@ export default function MaisModal({
   const acaoRelacionada = TELAS_RELACIONADAS[tela];
   const abrirTelaRelacionada = () => acaoRelacionada && ir(acaoRelacionada.tela);
 
-  if (perfilCarregando) {
-    return (
-      <div className={`${inline ? "min-h-[65vh]" : "fixed inset-0 z-[200]"} flex items-center justify-center bg-white`}>
-        <p className="text-sm font-semibold text-gray-500 animate-pulse">Carregando...</p>
-      </div>
-    );
-  }
-
   const normalizarBusca = (texto) => String(texto || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLocaleLowerCase("pt-BR");
   const termo = normalizarBusca(busca);
   const filtra = (...partes) => !termo || normalizarBusca(partes.filter(Boolean).join(" ")).includes(termo);
@@ -866,34 +1112,228 @@ export default function MaisModal({
   const excecoesFiltradas = calSel
     ? excecoesVisiveis(calSel).filter((e) => filtra(e.motivo, unidadeDaExcecao(e), e.serie, e.turma, e.tipo, e.dataInicio, e.dataFim))
     : [];
-  const anosSincronismos = [...new Set(sincronismos.map((item) => String(item.ano ?? "").trim()).filter(Boolean))]
+  const anosSincronismos = [...new Set([
+    ...anosLetivos,
+    ...sincronismosAtuais.map((item) => String(item.ano ?? "").trim()).filter(Boolean),
+  ])]
     .sort((a, b) => b.localeCompare(a, "pt-BR", { numeric: true }));
-  const sincronismosFiltrados = sincronismos.filter((item) => {
+  const totalPaginasSegmentos = Math.max(
+    paginaSegmentos,
+    Math.ceil(itensListaPaginada.length / 10),
+    temMaisItensListaPaginada ? paginaSegmentos + 1 : paginaSegmentos
+  );
+  const irParaPaginaSegmentos = (pagina) => {
+    const alvo = Math.max(1, pagina);
+    if (alvo * 10 > itensListaPaginada.length && temMaisItensListaPaginada) {
+      carregarMaisItensListaPaginada();
+    }
+    setPaginaSegmentos(alvo);
+  };
+  const sincronismosFiltrados = sincronismosAtuais.filter((item) => {
     const ano = String(item.ano ?? "").trim();
-    const correspondeAoAno = !anoSincronismoFiltro
-      || (anoSincronismoFiltro === "sem-ano" ? !ano : ano === anoSincronismoFiltro);
-    return correspondeAoAno && filtra(item.nome, item.materiaNome, item.materia, item.ano);
+    const correspondeAoAno = anoSincronismoFiltro === "sem-ano"
+      ? !ano
+      : ano === anoSincronismoFiltro;
+    if (!correspondeAoAno) return false;
+    const unidades = normalizarListaCampo(item.unidades);
+    const unidadesExcluidas = normalizarListaCampo(item.unidadesExcluidas);
+    const todas = item.todasUnidades === true
+      || (item.todasUnidades !== false && unidades.length === 0 && unidadesExcluidas.length === 0);
+    const modo =
+      todas
+        ? unidadesExcluidas.length
+          ? "todasMenos"
+          : "todas"
+        : unidades.length === 1
+          ? "uma"
+          : unidades.length > 1
+            ? "selecionadas"
+            : "todos";
+    const correspondeAoModo = filtroUnidadesSincronismo === "todos" || modo === filtroUnidadesSincronismo;
+    return correspondeAoModo && filtra(item.nome, item.materiaNome, item.materia, item.ano);
   });
+  const sincronismosVisiveis = sincronismosFiltrados.slice(
+    (paginaSincronismos - 1) * 10,
+    paginaSincronismos * 10,
+  );
+  const totalPaginasSincronismos = Math.max(
+    1,
+    Math.ceil(sincronismosFiltrados.length / 10),
+    temMaisItensListaPaginada ? paginaSincronismos + 1 : 1,
+  );
+  const carregarPaginaSincronismos = (pagina) => {
+    const alvo = Math.max(1, pagina);
+    if (alvo * 10 > sincronismosAtuais.length && temMaisItensListaPaginada) {
+      carregarMaisItensListaPaginada();
+    }
+    setPaginaSincronismos(alvo);
+  };
   const excecoesSelecionadasVisiveis = excecoesFiltradas.filter((item) => excecoesSelecionadas.has(item.id));
   const todasExcecoesVisiveisSelecionadas = excecoesFiltradas.length > 0
     && excecoesFiltradas.every((item) => excecoesSelecionadas.has(item.id));
 
   const listaCalendarios = (
     <div className="flex flex-col gap-2">
-      {calendarios.filter((c) => filtra(c.nome, c.inicio, c.fim)).length === 0 ? <Vazio>Nenhum calendário cadastrado.</Vazio> : calendarios.filter((c) => filtra(c.nome, c.inicio, c.fim)).map((c) => (
+      {calendariosAtuais.filter((c) => filtra(c.nome, c.inicio, c.fim)).length === 0 ? <Vazio>Nenhum calendário cadastrado.</Vazio> : calendariosAtuais.filter((c) => filtra(c.nome, c.inicio, c.fim)).map((c) => (
         <ItemLista key={c.id} titulo={c.nome} subtitulo={`${fmt(c.inicio)} até ${fmt(c.fim)}`} onClick={() => setCalSelId(c.id)} />
       ))}
     </div>
   );
 
-  const turmasDaUnidadeExc = turmasPermitidas.filter((t) => t.unidade === unidadeAtual && t.ativo !== false).sort((a, b) => String(a.turma).localeCompare(String(b.turma), "pt-BR"));
-  const turmasRemover = turmasPermitidas.filter((t) => filtra(t.turma, t.unidade, t.serie)).sort((a, b) => String(a.unidade).localeCompare(String(b.unidade), "pt-BR") || String(a.turma).localeCompare(String(b.turma), "pt-BR"));
-  const usuariosRemover = usuarios.filter(usuarioNoEscopo).filter((u) => filtra(u.nome, u.email)).sort((a, b) => String(a.nome || "").localeCompare(String(b.nome || ""), "pt-BR"));
-  const unidadesRemover = unidadesPermitidas.filter((u) => filtra(u));
+  const turmasDaUnidadeExc = turmasPermitidas
+    .filter((t) => normalizarUnidadeParaBusca(t.unidade) === normalizarUnidadeParaBusca(unidadeAtual))
+    .sort((a, b) => String(a.turma).localeCompare(String(b.turma), "pt-BR"));
+  const turmasDaLista = collectionDaLista === "turmas_escolares"
+    ? filtrarRegistrosPorAno(itensListaPaginada, tela === "r-turma" ? anoTurmasLista : anoLetivo)
+      .map((item) => ({ id: item.id, unidade: item.unidade, serie: item.serie, turno: item.turno, turma: item.turma, ativo: item.ativo !== false }))
+      .filter((item) => adminNucleo || pertenceAoEscopo(item.unidade, unidadesPermitidas))
+      .filter((item) => tela !== "r-turma" || normalizarUnidadeParaBusca(item.unidade) === normalizarUnidadeParaBusca(unidadeTurmasLista))
+    : turmasPermitidas;
+  const turmasRemover = turmasDaLista.filter((t) => filtra(t.turma, t.unidade, t.serie)).sort((a, b) => String(a.unidade).localeCompare(String(b.unidade), "pt-BR") || String(a.turma).localeCompare(String(b.turma), "pt-BR"));
+  const turmasVisiveisLista = turmasRemover.slice(0, limiteTurmasLista);
 
-  const abrirEditor = (titulo, campos, salvar, anoAplicacao = null) => {
+  useEffect(() => {
+    if (
+      tela === "r-turma" && anoTurmasLista && unidadeTurmasLista
+      && !carregandoListaPaginada && temMaisItensListaPaginada
+      && turmasDaLista.length < limiteTurmasLista && itensListaPaginada.length > 0
+    ) {
+      carregarMaisItensListaPaginada();
+    }
+  }, [
+    tela, anoTurmasLista, unidadeTurmasLista, carregandoListaPaginada,
+    temMaisItensListaPaginada, turmasDaLista.length, limiteTurmasLista,
+    itensListaPaginada.length, carregarMaisItensListaPaginada,
+  ]);
+
+  const carregarMaisTurmasLista = () => {
+    setLimiteTurmasListaState((atual) => ({
+      chave: chaveTurmasLista,
+      valor: (atual.chave === chaveTurmasLista ? atual.valor : 10) + 10,
+    }));
+    if (turmasDaLista.length <= limiteTurmasLista && temMaisItensListaPaginada) {
+      carregarMaisItensListaPaginada();
+    }
+  };
+  const usuariosRemover = usuarios.filter(usuarioNoEscopo).filter((u) => filtra(u.nome, u.email)).sort((a, b) => String(a.nome || "").localeCompare(String(b.nome || ""), "pt-BR"));
+  const unidadesRemover = filtrarRegistrosPorAno(itensListaPaginada, anoLetivo)
+    .map((item) => ({ id: item.id, nome: item.nome, segmentos: item.segmentos }))
+    .filter((item) => item.nome && (adminNucleo || pertenceAoEscopo(item.nome, unidadesPermitidas)))
+    .filter((item) => filtra(item.nome));
+  const unidadesDaPagina = unidadesRemover.slice((paginaUnidades - 1) * 10, paginaUnidades * 10);
+  const totalPaginasUnidades = Math.max(1, Math.ceil(unidadesRemover.length / 10));
+
+  useEffect(() => {
+    if (
+      tela === "r-unidade"
+      && unidadesRemover.length < paginaUnidades * 10
+      && temMaisItensListaPaginada
+      && !carregandoListaPaginada
+    ) {
+      carregarMaisItensListaPaginada();
+    }
+  }, [
+    tela, paginaUnidades, unidadesRemover.length,
+    temMaisItensListaPaginada, carregandoListaPaginada,
+    carregarMaisItensListaPaginada,
+  ]);
+  useEffect(() => {
+    if (
+      tela === "r-unidade"
+      && paginaUnidades > 1
+      && !temMaisItensListaPaginada
+      && !carregandoListaPaginada
+      && unidadesRemover.length <= (paginaUnidades - 1) * 10
+    ) {
+      setPaginaUnidades((pagina) => Math.max(1, pagina - 1));
+    }
+  }, [
+    tela, paginaUnidades, temMaisItensListaPaginada,
+    carregandoListaPaginada, unidadesRemover.length,
+  ]);
+
+  if (perfilCarregando) {
+    return (
+      <div className={`${inline ? "min-h-[65vh]" : "fixed inset-0 z-[200]"} flex items-center justify-center bg-white`}>
+        <p className="text-sm font-semibold text-gray-500 animate-pulse">Carregando...</p>
+      </div>
+    );
+  }
+
+  const abrirEditor = (titulo, campos, salvar, anoAplicacao = null, extras = {}) => {
     setValoresEditor(Object.fromEntries(campos.map((campo) => [campo.id, campo.value ?? ""])));
-    setEditor({ titulo, campos, salvar, anoAplicacao });
+    setEditor({ titulo, campos, salvar, anoAplicacao, ...extras });
+  };
+  const abrirEditorUnidade = (unidade) => {
+    const segmentosAtribuidos = Array.isArray(unidade.segmentos)
+      ? unidade.segmentos.map((item) => String(item).trim()).filter(Boolean)
+      : [];
+    abrirEditor(
+      "unidade",
+      [],
+      async (_, __, segmentosSelecionados = []) => {
+        const selecionados = new Set(segmentosSelecionados);
+        const segmentosLegados = new Set(normalizarListaCampo(unidade.segmentos));
+        const segmentosConhecidos = new Set(segmentosCarregados.map((segmento) => segmento.id));
+        const atualizacoes = [];
+
+        segmentosCarregados.forEach((segmento) => {
+          const global = segmentoEhGlobal(segmento);
+          const estaAtribuido = segmentoDisponivelNaUnidade(segmento, unidade.nome)
+            || (!global && segmentosLegados.has(segmento.id));
+          const deveAtribuir = selecionados.has(segmento.id);
+          if (estaAtribuido === deveAtribuir) return;
+
+          const unidades = normalizarListaCampo(segmento.unidades);
+          const unidadesExcluidas = normalizarListaCampo(segmento.unidadesExcluidas);
+          if (global) {
+            const unidadeExcluida = unidadesExcluidas.some((item) =>
+              normalizarUnidadeParaBusca(item) === normalizarUnidadeParaBusca(unidade.nome)
+            );
+            const atualizadas = deveAtribuir
+              ? unidadesExcluidas.filter((item) =>
+                normalizarUnidadeParaBusca(item) !== normalizarUnidadeParaBusca(unidade.nome)
+              )
+              : unidadeExcluida ? unidadesExcluidas : [...unidadesExcluidas, unidade.nome];
+            atualizacoes.push({
+              referencia: doc(db, "segmentos_db", segmento.id),
+              dados: { unidades, todasUnidades: true, unidadesExcluidas: atualizadas },
+            });
+            return;
+          }
+
+          const unidadeJaAtribuida = unidades.some((item) =>
+            normalizarUnidadeParaBusca(item) === normalizarUnidadeParaBusca(unidade.nome)
+          );
+          const atualizadas = deveAtribuir
+            ? unidadeJaAtribuida ? unidades : [...unidades, unidade.nome]
+            : unidades.filter((item) =>
+              normalizarUnidadeParaBusca(item) !== normalizarUnidadeParaBusca(unidade.nome)
+            );
+          atualizacoes.push({
+            referencia: doc(db, "segmentos_db", segmento.id),
+            dados: { unidades: atualizadas, todasUnidades: false },
+          });
+        });
+
+        const referenciasLegadasDesconhecidas = [...segmentosLegados]
+          .filter((id) => !segmentosConhecidos.has(id));
+        atualizacoes.push({
+          referencia: doc(db, "unidades_db", unidade.id),
+          dados: { segmentos: [...new Set([...referenciasLegadasDesconhecidas, ...selecionados])] },
+        });
+
+        for (let inicio = 0; inicio < atualizacoes.length; inicio += 450) {
+          const batch = writeBatch(db);
+          atualizacoes.slice(inicio, inicio + 450).forEach(({ referencia, dados }) => {
+            batch.update(referencia, dados);
+          });
+          await batch.commit();
+        }
+      },
+      anoLetivo,
+      { tipo: "unidade", unidade, segmentos: segmentosAtribuidos }
+    );
   };
   const abrirEditorSincronismo = async (item) => {
     if (salvando) return;
@@ -905,11 +1345,13 @@ export default function MaisModal({
         ...(Array.isArray(item.segmentos) ? item.segmentos : []),
         ...guias.flatMap((guia) => Array.isArray(guia.segmentos) ? guia.segmentos : (guia.segmento ? [guia.segmento] : [])),
       ];
-      const segmentosBancoSnap = await getDocs(collection(db, "segmentos_db"));
-      const segmentosBanco = segmentosBancoSnap.docs
-        .map((segmentoDoc) => String(segmentoDoc.data().nome || "").trim())
-        .filter(Boolean)
-        .sort((a, b) => a.localeCompare(b, "pt-BR"));
+      const { data: segmentosBanco } = await loadCachedData("public", "segmentos_db:catalogo", async () => {
+        const snapshot = await getDocs(collection(db, "segmentos_db"));
+        return snapshot.docs
+          .map((segmentoDoc) => String(segmentoDoc.data().nome || "").trim())
+          .filter(Boolean)
+          .sort((a, b) => a.localeCompare(b, "pt-BR"));
+      });
       const opcoes = [...new Map(
         [...segmentosBanco, ...segmentosSalvos]
           .map((segmento) => String(segmento || "").trim())
@@ -986,7 +1428,28 @@ export default function MaisModal({
       confirmLabel: "Confirmar alteração",
     }))) return;
     setSalvando(true);
-    try { await editor.salvar(valoresEditor, editor.guias, editor.unidades); setEditor(null); setSucesso("Alterações salvas."); setTimeout(() => setSucesso(""), 3500); }
+    try {
+      await editor.salvar(
+        valoresEditor,
+        editor.guias,
+        editor.tipo === "unidade" ? editor.segmentos : editor.unidades
+      );
+      await invalidarCachePorPrefixo("materias_db:", "public");
+      await invalidarCachePorPrefixo("unidades_db:", "public");
+      await invalidarCachePorPrefixo("segmentos_db:", "public");
+      await invalidarCachePorPrefixo("turmas_escolares:", auth.currentUser?.uid);
+      if (editor.tipo === "turma") {
+        invalidarCacheDadosCadastroPublicos(editor.anoAplicacao || anoLetivo);
+      }
+      await invalidarCachePorPrefixo("calendarios", "public");
+      if (editor.tipo === "unidade" || editor.tipo === "segmento") {
+        invalidarCacheDadosCadastroPublicos(anoLetivo);
+      }
+      setEditor(null);
+      if (editor.tipo === "segmento") setPaginaSegmentos(1);
+      setSucesso("Alterações salvas.");
+      setTimeout(() => setSucesso(""), 3500);
+    }
     catch (error) { console.error("Erro ao editar registro:", error); setErro(error.message || "Não foi possível salvar as alterações."); }
     finally { setSalvando(false); }
   };
@@ -1033,8 +1496,9 @@ export default function MaisModal({
           {telaComAno && (
             <label className="block max-w-xs">
               <Label>Ano letivo</Label>
-              <select value={anoLetivo} onChange={(event) => setAnoLetivo(event.target.value)} className={field}>
-                {anosDisponiveis.map((ano) => <option key={ano} value={ano}>{ano}</option>)}
+              <select value={anoLetivo} onChange={(event) => setAnoLetivo(event.target.value)} disabled={carregandoAnos || anosLetivos.length === 0} className={field}>
+                {anosLetivos.length === 0 && <option value="">{carregandoAnos ? "Carregando anos…" : erroAnos || "Nenhum calendário cadastrado"}</option>}
+                {anosLetivos.map((ano) => <option key={ano} value={ano}>{ano}</option>)}
               </select>
             </label>
           )}
@@ -1130,7 +1594,40 @@ export default function MaisModal({
             {tela === "excecao" && calSel && (
               <div className="w-full space-y-6">
                 <p className="text-sm text-gray-500">{calSel.nome} · {fmt(calSel.inicio)} até {fmt(calSel.fim)}</p>
-                <div><Label>Unidade</Label><div className="flex flex-wrap gap-2">{unidadesExc.length === 0 && <p className="text-sm text-gray-400">Nenhuma unidade disponível.</p>}{unidadesExc.map((u) => <Chip key={u} ativo={unidadeAtual === u} onClick={() => setUnidExc(u)}>{u === "Todas" ? "Todas as unidades" : u}</Chip>)}</div></div>
+                <div>
+                  <Label>Unidade</Label>
+                  <div className="flex flex-wrap gap-2">
+                    {unidadesPermitidas.length === 0 && (
+                      <p className="text-sm text-gray-400">
+                        {adminNucleo && carregandoUnidadesCadastro ? "Carregando unidades…" : "Nenhuma unidade disponível."}
+                      </p>
+                    )}
+                    {unidadesPermitidas.map((u) => (
+                      <Chip
+                        key={u}
+                        ativo={unidExc === u}
+                        onClick={() => {
+                          setUnidExc(u);
+                          setExcecao((atual) => ({ ...atual, serie: "", turma: "" }));
+                        }}
+                      >
+                        {u}
+                      </Chip>
+                    ))}
+                    {adminNucleo && (
+                      <Chip
+                        key="Todas"
+                        ativo={unidExc === "Todas"}
+                        onClick={() => {
+                          setUnidExc("Todas");
+                          setExcecao((atual) => ({ ...atual, serie: "", turma: "" }));
+                        }}
+                      >
+                        Todas as unidades
+                      </Chip>
+                    )}
+                  </div>
+                </div>
                 <div className="grid max-w-3xl grid-cols-1 gap-6 sm:grid-cols-2">
                   <div><Label>Data inicial</Label><input type="date" value={excecao.dataInicio} onChange={(e) => setExcecao((a) => ({ ...a, dataInicio: e.target.value }))} className={field} /></div>
                   <div><Label>Data final</Label><input type="date" value={excecao.dataFim} min={excecao.dataInicio || undefined} onChange={(e) => setExcecao((a) => ({ ...a, dataFim: e.target.value }))} className={field} /></div>
@@ -1139,11 +1636,11 @@ export default function MaisModal({
                 <div><Label>Aplicar em</Label><div className="flex flex-wrap gap-2">{[["todas", "Toda a unidade"], ["serie", "Uma série"], ["turma", "Uma turma"]].map(([id, label]) => <Chip key={id} ativo={excecao.tipo === id} onClick={() => setExcecao((a) => ({ ...a, tipo: id, serie: "", turma: "" }))}>{label}</Chip>)}</div></div>
                 {excecao.tipo === "serie" && <div className="max-w-3xl space-y-2"><Label>Série</Label><select value={excecao.serie} onChange={(e) => setExcecao((a) => ({ ...a, serie: e.target.value }))} className={field}><option value="">Selecione uma série</option>{listaSeriesExcecao.map((s) => <option key={s} value={s}>{s}</option>)}</select></div>}
                 {excecao.tipo === "turma" && <div className="max-w-3xl space-y-2"><Label>Turma</Label><select value={excecao.turma} onChange={(e) => setExcecao((a) => ({ ...a, turma: e.target.value }))} className={field}><option value="">Selecione uma turma</option>{turmasDaUnidadeExc.map((t) => <option key={t.id} value={t.turma}>{t.turma}</option>)}</select></div>}
-                <div className="flex justify-end border-t border-gray-200 pt-5"><button type="button" onClick={adicionarExcecao} disabled={salvando || !unidadeAtual || (excecao.tipo === "turma" && turmasDaUnidadeExc.length === 0)} className={`${btnPrimary} md:w-auto`}>{salvando ? "Salvando..." : "Adicionar exceção"}</button></div>
+                <div className="flex justify-end border-t border-gray-200 pt-5"><button type="button" onClick={adicionarExcecao} disabled={salvando || !unidExc || (unidExc === "Todas" && excecao.tipo !== "todas") || (excecao.tipo === "serie" && !excecao.serie) || (excecao.tipo === "turma" && (!excecao.turma || turmasDaUnidadeExc.length === 0))} className={`${btnPrimary} md:w-auto`}>{salvando ? "Salvando..." : "Adicionar exceção"}</button></div>
               </div>
             )}
 
-            {tela === "regional" && !regSel && (<div className="w-full"><div className="divide-y divide-gray-200">{regionais.length === 0 ? <Vazio>Nenhum regional cadastrado.</Vazio> : regionais.map((r) => (<ItemLista key={r.id} titulo={r.nome} subtitulo={`${r.email} · ${r.unidadesComando.length} unidade(s)`} onClick={() => { setRegSel(r); setUnidadesTemp([...(r.unidadesComando || [])]); }} />))}</div></div>)}
+            {tela === "regional" && !regSel && (<div className="w-full"><div className="divide-y divide-gray-200">{regionais.length === 0 ? <Vazio>{regionaisPaginados.loading ? "Carregando regionais…" : regionaisPaginados.error || "Nenhum regional nesta página."}</Vazio> : regionais.map((r) => (<ItemLista key={r.id} titulo={r.nome} subtitulo={`${r.email} · ${r.unidadesComando.length} unidade(s)`} onClick={() => { setRegSel(r); setUnidadesTemp([...(r.unidadesComando || [])]); }} />))}</div><ControlesPaginacaoLista loading={regionaisPaginados.loading} error={regionaisPaginados.error} hasMore={regionaisPaginados.hasMore} onLoadMore={regionaisPaginados.loadMore} onRetry={regionaisPaginados.reload} /></div>)}
 
             {tela === "regional" && regSel && (
               <div className="w-full space-y-6">
@@ -1153,19 +1650,269 @@ export default function MaisModal({
               </div>
             )}
 
-            {tela === "r-turma" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar turma..." className="flex-1 bg-transparent text-[16px] outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{turmasRemover.map((t) => <ItemLista key={t.id} titulo={t.turma} subtitulo={`${t.unidade} · ${t.serie} · ${t.turno === "M" ? "Manhã" : "Tarde"}`} editar={() => abrirEditor("turma", [{ id: "turma", label: "Nome da turma", value: t.turma }, { id: "serie", label: "Série", value: t.serie }, { id: "turno", label: "Turno", tipo: "select", value: t.turno || "M", opcoes: [["M", "Manhã"], ["T", "Tarde"]] }], async (v) => updateDoc(doc(db, "turmas_escolares", t.id), { turma: v.turma.trim(), serie: v.serie.trim(), turno: v.turno }), anoLetivo)} excluir={() => excluirTurma(t)} />)}{turmasRemover.length === 0 && <Vazio>Nada encontrado.</Vazio>}</div></div>)}
+            {tela === "r-turma" && (
+              <div className="space-y-5">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="space-y-1 text-xs font-semibold text-gray-600">
+                    <span>Ano letivo</span>
+                    <select
+                      value={anoTurmasLista}
+                      onChange={(event) => {
+                        setAnoTurmasLista(event.target.value);
+                        setUnidadeTurmasLista("");
+                      }}
+                      disabled={carregandoAnos || anosLetivos.length === 0}
+                      className={field}
+                    >
+                      <option value="">Selecione o ano</option>
+                      {anosLetivos.map((ano) => <option key={ano} value={ano}>{ano}</option>)}
+                    </select>
+                  </label>
+                  <label className="space-y-1 text-xs font-semibold text-gray-600">
+                    <span>Unidade</span>
+                    <select
+                      value={unidadeTurmasLista}
+                      onChange={(event) => setUnidadeTurmasLista(event.target.value)}
+                      disabled={!anoTurmasLista}
+                      className={`${field} disabled:opacity-50`}
+                    >
+                      <option value="">Selecione a unidade</option>
+                      {unidadesPermitidas.map((unidade) => <option key={unidade} value={unidade}>{unidade}</option>)}
+                    </select>
+                  </label>
+                </div>
+                {anoTurmasLista && unidadeTurmasLista && (
+                  <>
+                    <div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3">
+                      <Search size={18} className="text-gray-400" />
+                      <input value={busca} onChange={(event) => setBusca(event.target.value)} placeholder="Buscar turma..." className="flex-1 bg-transparent text-[16px] outline-none" />
+                    </div>
+                    <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
+                      {turmasVisiveisLista.map((turma) => (
+                        <ItemLista
+                          key={turma.id}
+                          titulo={turma.turma}
+                          subtitulo={`${turma.serie} · ${turma.turno === "M" ? "Manhã" : "Tarde"}`}
+                          editar={() => abrirEditor("turma", [
+                            { id: "turma", label: "Nome da turma", value: turma.turma },
+                            { id: "serie", label: "Série", value: turma.serie },
+                            { id: "turno", label: "Turno", tipo: "select", value: turma.turno || "M", opcoes: [["M", "Manhã"], ["T", "Tarde"]] },
+                          ], async (valores) => {
+                            await updateDoc(doc(db, "turmas_escolares", turma.id), {
+                              turma: valores.turma.trim(),
+                              serie: valores.serie.trim(),
+                              turno: valores.turno,
+                            });
+                          }, anoTurmasLista, { tipo: "turma" })}
+                          excluir={() => excluirTurma(turma, anoTurmasLista)}
+                        />
+                      ))}
+                      {turmasVisiveisLista.length === 0 && (
+                        <Vazio>
+                          {carregandoListaPaginada
+                            ? "Carregando turmas…"
+                            : erroListaPaginada || "Nenhuma turma encontrada nesta unidade e ano."}
+                        </Vazio>
+                      )}
+                    </div>
+                    <ControlesPaginacaoLista
+                      loading={carregandoListaPaginada}
+                      error={erroListaPaginada}
+                      hasMore={turmasVisiveisLista.length < turmasRemover.length || temMaisItensListaPaginada}
+                      onLoadMore={carregarMaisTurmasLista}
+                      onRetry={recarregarListaPaginada}
+                    />
+                  </>
+                )}
+              </div>
+            )}
 
             {tela === "r-usuario" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar usuário..." className="flex-1 bg-transparent text-[16px] outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{usuariosRemover.map((u) => <ItemLista key={u.id} titulo={u.nome || "Sem nome"} subtitulo={`${u.email || "—"}${unidadesDoUsuario(u).length ? ` · ${unidadesDoUsuario(u).join(", ")}` : ""}`} excluir={() => excluirUsuario(u)} />)}{usuariosRemover.length === 0 && <Vazio>Nenhum usuário encontrado.</Vazio>}{temMaisUsuarios && <div ref={sentinelaUsuariosRef} className="flex min-h-10 items-center justify-center py-3 text-xs text-gray-400">{carregandoMaisUsuarios ? "Carregando mais usuários..." : busca.trim() ? <button type="button" onClick={() => carregarPaginaUsuarios()} className="font-semibold underline">Buscar em mais usuários</button> : "Role para carregar mais usuários"}</div>}</div></div>)}
 
-            {tela === "r-unidade" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar unidade..." className="flex-1 bg-transparent text-[16px] outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{unidadesRemover.map((u) => { const registros = turmas.filter((t) => t.unidade === u); const unicos = [...new Map(registros.map((t) => [`${normalizarBusca(t.turma)}|${normalizarBusca(t.serie)}|${t.turno || ""}`, t])).values()]; const expandida = unidadeExpandida === u; return <div key={u} className="border-b border-gray-100"><ItemLista titulo={u} subtitulo={`${unicos.length} ${unicos.length === 1 ? "turma cadastrada" : "turmas cadastradas"}`} onClick={() => setUnidadeExpandida(expandida ? null : u)} excluir={() => excluirUnidadeCompleta(u)} desabilitado={salvando} />{expandida && <div className="mt-2 space-y-1 px-3 pb-2">{unicos.length ? unicos.map((t) => <ItemLista key={`${t.id}-${t.turma}`} titulo={t.turma} subtitulo={`${t.serie || "Série não informada"} · ${t.turno === "M" ? "Manhã" : t.turno === "T" ? "Tarde" : "Turno não informado"}${t.ativo === false ? " · Inativa" : ""}`} editar={() => abrirEditor("turma", [{ id: "turma", label: "Nome da turma", value: t.turma }, { id: "serie", label: "Série", value: t.serie }, { id: "turno", label: "Turno", tipo: "select", value: t.turno || "M", opcoes: [["M", "Manhã"], ["T", "Tarde"]] }], async (v) => updateDoc(doc(db, "turmas_escolares", t.id), { turma: v.turma.trim(), serie: v.serie.trim(), turno: v.turno }), anoLetivo)} />) : <p className="text-xs text-gray-500">Nenhuma turma cadastrada no banco.</p>}</div>}</div>; })}{unidadesRemover.length === 0 && <Vazio>Nada encontrado.</Vazio>}</div></div>)}
+            {tela === "r-unidade" && (
+              <div className="space-y-5">
+                <div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3">
+                  <Search size={18} className="text-gray-400" />
+                  <input
+                    value={busca}
+                    onChange={(event) => setBusca(event.target.value)}
+                    placeholder="Buscar unidade..."
+                    className="flex-1 bg-transparent text-[16px] outline-none"
+                  />
+                </div>
+                <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
+                  {unidadesDaPagina.map((unidade) => {
+                    const expandida = unidadeExpandida === unidade.nome;
+                    return (
+                      <div key={unidade.id} className="border-b border-gray-100">
+                        <ItemLista
+                          titulo={unidade.nome}
+                          subtitulo={expandida ? "Turmas desta unidade" : "Abrir para ver e editar turmas"}
+                          onClick={() => setUnidadeExpandida(expandida ? null : unidade.nome)}
+                          editar={() => abrirEditorUnidade(unidade)}
+                          excluir={() => excluirUnidadeCompleta(unidade)}
+                          desabilitado={salvando}
+                        />
+                        {expandida && (
+                          <div className="mt-2 space-y-1 px-3 pb-2">
+                            {carregandoTurmasUnidade && !turmasUnidadeVisiveis.length ? (
+                              <p className="py-3 text-xs text-gray-500">Carregando turmas…</p>
+                            ) : turmasUnidadeVisiveis.length ? (
+                              turmasUnidadeVisiveis.map((turma) => (
+                                <ItemLista
+                                  key={turma.id}
+                                  titulo={turma.turma}
+                                  subtitulo={`${turma.serie || "Série não informada"} · ${turma.turno === "M" ? "Manhã" : turma.turno === "T" ? "Tarde" : "Turno não informado"}`}
+                                  editar={() => abrirEditor("turma", [
+                                    { id: "turma", label: "Nome da turma", value: turma.turma },
+                                    { id: "serie", label: "Série", value: turma.serie },
+                                    { id: "turno", label: "Turno", tipo: "select", value: turma.turno || "M", opcoes: [["M", "Manhã"], ["T", "Tarde"]] },
+                                  ], async (valores) => updateDoc(doc(db, "turmas_escolares", turma.id), {
+                                    turma: valores.turma.trim(),
+                                    serie: valores.serie.trim(),
+                                    turno: valores.turno,
+                                  }), anoLetivo, { tipo: "turma" })}
+                                  excluir={() => excluirTurma(turma)}
+                                />
+                              ))
+                            ) : (
+                              <p className="py-3 text-xs text-gray-500">{erroTurmasUnidade || "Nenhuma turma cadastrada."}</p>
+                            )}
+                            <ControlesPaginacaoLista
+                              loading={carregandoTurmasUnidade}
+                              error={erroTurmasUnidade}
+                              hasMore={temMaisTurmasUnidade || turmasUnidade.length > limiteTurmasUnidade}
+                              onLoadMore={carregarProximoLoteTurmasUnidade}
+                              onRetry={recarregarTurmasUnidade}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {unidadesDaPagina.length === 0 && (
+                    <Vazio>
+                      {carregandoListaPaginada
+                        ? "Carregando unidades…"
+                        : erroListaPaginada || "Nenhuma unidade nesta página."}
+                    </Vazio>
+                  )}
+                </div>
+                {(totalPaginasUnidades > 1 || temMaisItensListaPaginada || erroListaPaginada) && (
+                  erroListaPaginada ? (
+                    <div role="alert" className="flex items-center justify-between gap-3 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                      <span>{erroListaPaginada}</span>
+                      <button type="button" onClick={recarregarListaPaginada} className="shrink-0 font-semibold underline">
+                        Tentar novamente
+                      </button>
+                    </div>
+                  ) : (
+                    <nav aria-label="Paginação de unidades" className="flex items-center justify-center gap-3 border-t border-gray-100 pt-4">
+                      <button
+                        type="button"
+                        disabled={paginaUnidades <= 1 || carregandoListaPaginada}
+                        onClick={() => setPaginaUnidades((pagina) => Math.max(1, pagina - 1))}
+                        className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <ChevronLeft size={16} /> Anterior
+                      </button>
+                      <span className="text-sm font-medium text-gray-500">
+                        Página {paginaUnidades} de {Math.max(totalPaginasUnidades, temMaisItensListaPaginada ? paginaUnidades + 1 : 1)}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={(!temMaisItensListaPaginada && paginaUnidades >= totalPaginasUnidades) || carregandoListaPaginada}
+                        onClick={() => setPaginaUnidades((pagina) => pagina + 1)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        Próxima <ChevronRight size={16} />
+                      </button>
+                    </nav>
+                  )
+                )}
+              </div>
+            )}
 
             {tela === "r-materia" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar matéria..." className="flex-1 bg-transparent text-sm outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{carregandoMaterias ? <Vazio>Carregando matérias...</Vazio> : materias.filter((materia) => filtra(materia.nome, materia.key)).length === 0 ? <Vazio>Nenhuma matéria encontrada.</Vazio> : materias.filter((materia) => filtra(materia.nome, materia.key)).map((materia) => (<ItemLista key={materia.key} titulo={materia.nome} subtitulo="Matéria" editar={() => abrirEditor("matéria", [{ id: "nome", label: "Nome da matéria", value: materia.nome }], async (valores) => updateDoc(doc(db, "materias_db", materia.id || materia.key), { nome: valores.nome.trim() }), anoLetivo)} excluir={() => excluirMateria(materia)} desabilitado={salvando} />))}</div></div>)}
 
-            {tela === "r-segmento" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar série ou segmento..." className="flex-1 bg-transparent text-sm outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{segmentos.filter((s) => filtra(s.nome, s.id)).length === 0 ? <Vazio>Nenhum segmento cadastrado no banco.</Vazio> : segmentos.filter((s) => filtra(s.nome, s.id)).map((s) => (<ItemLista key={s.id} titulo={s.nome} subtitulo="Série / Segmento" editar={() => abrirEditor("segmento", [{ id: "nome", label: "Nome do segmento", value: s.nome }], async (v) => renomearSegmento(s.id, s.nome, v.nome), anoLetivo)} excluir={() => handleExcluirSegmento(s.id, s.nome)} />))}</div></div>)}
+            {tela === "r-segmento" && (
+              <div className="space-y-5">
+                <div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3">
+                  <Search size={18} className="text-gray-400" />
+                  <input
+                    value={busca}
+                    onChange={(event) => setBusca(event.target.value)}
+                    placeholder="Buscar série ou segmento..."
+                    className="flex-1 bg-transparent text-sm outline-none"
+                  />
+                </div>
+                <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
+                  {segmentosDaPagina.filter((segmento) => filtra(segmento.nome, segmento.id)).length === 0
+                    ? <Vazio>{carregandoListaPaginada ? "Carregando segmentos…" : "Nenhum segmento nesta página."}</Vazio>
+                    : segmentosDaPagina.filter((segmento) => filtra(segmento.nome, segmento.id)).map((segmento) => (
+                      <ItemLista
+                        key={segmento.id}
+                        titulo={segmento.nome}
+                        subtitulo="Série / Segmento"
+                        editar={() => {
+                          abrirEditor(
+                            "segmento",
+                            [{ id: "nome", label: "Nome do segmento", value: segmento.nome }],
+                            async (valores) => {
+                              await renomearSegmento(segmento.id, segmento.nome, valores.nome, null);
+                            },
+                            anoLetivo,
+                            { tipo: "segmento" }
+                          );
+                        }}
+                        excluir={() => handleExcluirSegmento(segmento.id, segmento.nome)}
+                      />
+                    ))}
+                </div>
+                {erroListaPaginada && (
+                  <div role="alert" className="flex items-center justify-between gap-3 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                    <span>{erroListaPaginada}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaginaSegmentos(1);
+                        recarregarListaPaginada();
+                      }}
+                      className="shrink-0 font-semibold underline"
+                    >
+                      Tentar novamente
+                    </button>
+                  </div>
+                )}
+                {(totalPaginasSegmentos > 1 || temMaisItensListaPaginada) && (
+                  <nav aria-label="Paginação de segmentos" className="flex items-center justify-center gap-3 border-t border-gray-100 pt-4">
+                    <button
+                      type="button"
+                      disabled={paginaSegmentos <= 1 || carregandoListaPaginada}
+                      onClick={() => irParaPaginaSegmentos(paginaSegmentos - 1)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <ChevronLeft size={16} /> Anterior
+                    </button>
+                    <span className="text-sm font-medium text-gray-500">
+                      Página {paginaSegmentos} de {totalPaginasSegmentos}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={(!temMaisItensListaPaginada && paginaSegmentos >= totalPaginasSegmentos) || carregandoListaPaginada}
+                      onClick={() => irParaPaginaSegmentos(paginaSegmentos + 1)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Próxima <ChevronRight size={16} />
+                    </button>
+                  </nav>
+                )}
+              </div>
+            )}
 
             {tela === "r-sincronismo" && !editandoSincronismo && (
               <div className="space-y-5">
-                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_12rem]">
                   <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3">
                     <Search size={18} className="text-gray-400" />
                     <input
@@ -1181,15 +1928,31 @@ export default function MaisModal({
                     aria-label="Filtrar sincronismos por ano"
                     className={field}
                   >
-                    <option value="">Todos os anos</option>
                     {anosSincronismos.map((ano) => <option key={ano} value={ano}>{ano}</option>)}
-                    {sincronismos.some((item) => !String(item.ano ?? "").trim()) && <option value="sem-ano">Sem ano</option>}
+                    {sincronismosAtuais.some((item) => !String(item.ano ?? "").trim()) && (
+                      <option value="sem-ano">Sem ano</option>
+                    )}
+                  </select>
+                  <select
+                    value={filtroUnidadesSincronismo}
+                    onChange={(event) => {
+                      setFiltroUnidadesSincronismo(event.target.value);
+                      setPaginaSincronismos(1);
+                    }}
+                    aria-label="Filtrar sincronismos por forma de unidade"
+                    className={field}
+                  >
+                    <option value="todos">Todas as formas</option>
+                    <option value="todas">Todas as unidades</option>
+                    <option value="uma">Somente uma unidade</option>
+                    <option value="selecionadas">Unidades escolhidas</option>
+                    <option value="todasMenos">Todas menos uma</option>
                   </select>
                 </div>
                 <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
-                  {sincronismosFiltrados.length === 0
-                    ? <Vazio>Nenhum sincronismo encontrado.</Vazio>
-                    : sincronismosFiltrados.map((item) => (
+                  {sincronismosVisiveis.length === 0
+                    ? <Vazio>{sincronismosAtuais.length ? "Nenhum sincronismo corresponde à busca ou ao ano." : "Nenhum sincronismo encontrado."}</Vazio>
+                    : sincronismosVisiveis.map((item) => (
                         <ItemLista
                           key={item.id}
                           titulo={item.nome}
@@ -1200,10 +1963,33 @@ export default function MaisModal({
                         />
                       ))}
                 </div>
+                {(totalPaginasSincronismos > 1 || temMaisItensListaPaginada) && (
+                  <nav aria-label="Paginação de sincronismos" className="flex items-center justify-center gap-3 border-t border-gray-100 pt-4">
+                    <button
+                      type="button"
+                      disabled={paginaSincronismos <= 1 || carregandoListaPaginada}
+                      onClick={() => carregarPaginaSincronismos(paginaSincronismos - 1)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <ChevronLeft size={16} /> Anterior
+                    </button>
+                    <span className="text-sm font-medium text-gray-500">
+                      Página {paginaSincronismos} de {totalPaginasSincronismos}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={(!temMaisItensListaPaginada && paginaSincronismos >= totalPaginasSincronismos) || carregandoListaPaginada}
+                      onClick={() => carregarPaginaSincronismos(paginaSincronismos + 1)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Próxima <ChevronRight size={16} />
+                    </button>
+                  </nav>
+                )}
               </div>
             )}
 
-            {tela === "r-calendario" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar calendário..." className="flex-1 bg-transparent text-sm outline-none" /></div><div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{calendarios.filter((c) => filtra(c.nome, c.inicio, c.fim)).length === 0 ? <Vazio>Nenhum calendário encontrado.</Vazio> : calendarios.filter((c) => filtra(c.nome, c.inicio, c.fim)).map((c) => (<ItemLista key={c.id} titulo={c.nome} subtitulo={`${fmt(c.inicio)} até ${fmt(c.fim)}`} editar={() => abrirEditor("calendário", [{ id: "nome", label: "Nome", value: c.nome }, { id: "inicio", label: "Data inicial", tipo: "date", value: c.inicio }, { id: "fim", label: "Data final", tipo: "date", value: c.fim }], async (v) => updateDoc(doc(db, "calendarios", c.id), { nome: v.nome.trim(), inicio: v.inicio, fim: v.fim }))} excluir={() => excluirCalendario(c)} />))}</div></div>)}
+            {tela === "r-calendario" && (<div className="space-y-5"><div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3"><Search size={18} className="text-gray-400" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar calendário..." className="flex-1 bg-transparent text-sm outline-none" /></div>            <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">{calendariosAtuais.filter((c) => filtra(c.nome, c.inicio, c.fim)).length === 0 ? <Vazio>Nenhum calendário encontrado.</Vazio> : calendariosAtuais.filter((c) => filtra(c.nome, c.inicio, c.fim)).map((c) => (<ItemLista key={c.id} titulo={c.nome} subtitulo={`${fmt(c.inicio)} até ${fmt(c.fim)}`} editar={() => abrirEditor("calendário", [{ id: "nome", label: "Nome", value: c.nome }, { id: "inicio", label: "Data inicial", tipo: "date", value: c.inicio }, { id: "fim", label: "Data final", tipo: "date", value: c.fim }], async (v) => { if (!v.inicio || !v.fim) throw new Error("Preencha as duas datas do calendário."); if (v.fim < v.inicio) throw new Error("A data final deve ser posterior à inicial."); if (v.inicio.slice(0, 4) !== v.fim.slice(0, 4)) throw new Error("As datas do calendário devem pertencer ao mesmo ano."); await updateDoc(doc(db, "calendarios", c.id), { nome: v.nome.trim(), inicio: v.inicio, fim: v.fim }); })} excluir={() => excluirCalendario(c)} />))}</div></div>)}
 
             {tela === "r-excecao" && !calSel && (<div className="space-y-5"><p className="mb-3 text-sm text-gray-500">Escolha o calendário:</p>{listaCalendarios}</div>)}
 
@@ -1295,7 +2081,7 @@ export default function MaisModal({
 
             {tela === "ver-sincronismo" && (
               <div className="w-full space-y-4">
-                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_12rem]">
                   <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-[#f7f7f7] px-4">
                     <Search size={18} className="shrink-0 text-gray-400" />
                     <input value={busca} onChange={(event) => setBusca(event.target.value)} placeholder="Buscar sincronismo..." className="min-h-12 w-full bg-transparent text-sm text-gray-900 outline-none placeholder:text-gray-400" />
@@ -1306,15 +2092,31 @@ export default function MaisModal({
                     aria-label="Filtrar sincronismos por ano"
                     className={field}
                   >
-                    <option value="">Todos os anos</option>
                     {anosSincronismos.map((ano) => <option key={ano} value={ano}>{ano}</option>)}
-                    {sincronismos.some((item) => !String(item.ano ?? "").trim()) && <option value="sem-ano">Sem ano</option>}
+                    {sincronismosAtuais.some((item) => !String(item.ano ?? "").trim()) && (
+                      <option value="sem-ano">Sem ano</option>
+                    )}
+                  </select>
+                  <select
+                    value={filtroUnidadesSincronismo}
+                    onChange={(event) => {
+                      setFiltroUnidadesSincronismo(event.target.value);
+                      setPaginaSincronismos(1);
+                    }}
+                    aria-label="Filtrar sincronismos por forma de unidade"
+                    className={field}
+                  >
+                    <option value="todos">Todas as formas</option>
+                    <option value="todas">Todas as unidades</option>
+                    <option value="uma">Somente uma unidade</option>
+                    <option value="selecionadas">Unidades escolhidas</option>
+                    <option value="todasMenos">Todas menos uma</option>
                   </select>
                 </div>
                 <div className="max-h-[55vh] divide-y divide-gray-200 overflow-y-auto">
-                  {sincronismosFiltrados.length === 0
-                    ? <Vazio>{sincronismos.length ? "Nenhum sincronismo corresponde à busca ou ao ano." : "Nenhum sincronismo cadastrado."}</Vazio>
-                    : sincronismosFiltrados.map((item) => (
+                  {sincronismosVisiveis.length === 0
+                    ? <Vazio>{sincronismosAtuais.length ? "Nenhum sincronismo corresponde à busca ou ao ano." : "Nenhum sincronismo cadastrado."}</Vazio>
+                    : sincronismosVisiveis.map((item) => (
                       <button key={item.id} type="button" onClick={() => { onNavigate?.({ key: item.materia, ano: item.ano, syncId: item.id }); onClose(); }} className="flex min-h-[76px] w-full items-center gap-4 px-2 py-4 text-left transition-colors hover:bg-gray-50">
                         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-700"><Eye size={18} /></span>
                         <span className="min-w-0 flex-1">
@@ -1325,6 +2127,29 @@ export default function MaisModal({
                       </button>
                     ))}
                 </div>
+                {(totalPaginasSincronismos > 1 || temMaisItensListaPaginada) && (
+                  <nav aria-label="Paginação de sincronismos" className="flex items-center justify-center gap-3 border-t border-gray-100 pt-4">
+                    <button
+                      type="button"
+                      disabled={paginaSincronismos <= 1 || carregandoListaPaginada}
+                      onClick={() => carregarPaginaSincronismos(paginaSincronismos - 1)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <ChevronLeft size={16} /> Anterior
+                    </button>
+                    <span className="text-sm font-medium text-gray-500">
+                      Página {paginaSincronismos} de {totalPaginasSincronismos}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={(!temMaisItensListaPaginada && paginaSincronismos >= totalPaginasSincronismos) || carregandoListaPaginada}
+                      onClick={() => carregarPaginaSincronismos(paginaSincronismos + 1)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Próxima <ChevronRight size={16} />
+                    </button>
+                  </nav>
+                )}
               </div>
             )}
 
@@ -1334,20 +2159,6 @@ export default function MaisModal({
                   <Label>Nome do segmento / série</Label>
                   <input autoFocus value={novoSegmento} onChange={(event) => setNovoSegmento(event.target.value)} placeholder="Ex.: 1ª série Ensino Médio" className={field} />
                   <p className="mt-2 text-sm leading-6 text-gray-500">Cadastre uma série ou segmento para usar nas turmas.</p>
-                </section>
-                <section className="space-y-4">
-                  <div>
-                    <h2 className="text-base font-semibold text-gray-900">Disponibilidade por unidade</h2>
-                    <p className="mt-1 text-sm text-gray-500">Defina em quais unidades este segmento poderá ser usado.</p>
-                  </div>
-                  <div className="grid max-w-4xl grid-cols-1 gap-2 sm:grid-cols-3">
-                    {[["todas", "Todas"], ["uma", "Uma unidade"], ["personalizadas", "Escolher unidades"]].map(([valor, rotulo]) => (
-                      <button key={valor} type="button" onClick={() => { setModoUnidadesSegmento(valor); if (valor === "personalizadas" && !unidadesSelecionadasSegmento.length) setUnidadesSelecionadasSegmento([...todasUnidades]); }} className={`min-h-12 rounded-xl border px-4 py-3 text-sm font-medium transition-colors ${modoUnidadesSegmento === valor ? "border-gray-900 bg-gray-900 text-white" : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"}`}>{rotulo}</button>
-                    ))}
-                  </div>
-                  {modoUnidadesSegmento === "todas" && <p className="text-sm text-gray-500">O segmento ficará disponível em todas as unidades.</p>}
-                  {modoUnidadesSegmento === "uma" && <div className="max-w-3xl"><Label>Unidade</Label><select value={unidadeUnicaSegmento} onChange={(event) => setUnidadeUnicaSegmento(event.target.value)} className={field}><option value="">Selecione uma unidade</option>{todasUnidades.map((unidade) => <option key={unidade} value={unidade}>{unidade}</option>)}</select></div>}
-                  {modoUnidadesSegmento === "personalizadas" && <div className="grid max-h-56 max-w-4xl grid-cols-1 gap-x-6 gap-y-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">{todasUnidades.map((unidade) => { const marcado = unidadesSelecionadasSegmento.includes(unidade); return <label key={unidade} className="flex min-h-11 cursor-pointer items-center gap-3 border-b border-gray-100 px-2 py-2 text-sm text-gray-700"><input type="checkbox" checked={marcado} onChange={() => setUnidadesSelecionadasSegmento((atual) => marcado ? atual.filter((item) => item !== unidade) : [...atual, unidade])} className="h-4 w-4 accent-black" />{unidade}</label>; })}</div>}
                 </section>
                 <div className="flex justify-end border-t border-gray-200 pt-5">
                   <button type="button" onClick={adicionarSegmento} disabled={salvando || !novoSegmento.trim()} className={`${btnPrimary} md:w-auto`}><Layers size={16} />{salvando ? "Salvando..." : "Cadastrar segmento"}</button>
@@ -1382,6 +2193,45 @@ export default function MaisModal({
                     )}
                   </label>
                 ))}
+                {editor.tipo === "unidade" && (
+                  <section className="space-y-4 rounded-xl border border-gray-200 p-4">
+                    <div>
+                      <h4 className="text-sm font-bold text-gray-900">Segmentos disponíveis nesta unidade</h4>
+                      <p className="mt-1 text-xs leading-5 text-gray-500">
+                        Marque para atribuir e desmarque para remover o segmento desta unidade. As outras unidades não serão alteradas.
+                      </p>
+                    </div>
+                    {carregandoSegmentosEdicao ? (
+                      <p className="text-sm text-gray-500">Carregando segmentos...</p>
+                    ) : erroSegmentosEdicao ? (
+                      <p role="alert" className="text-sm text-rose-700">{erroSegmentosEdicao}</p>
+                    ) : segmentosCarregados.length === 0 ? (
+                      <p className="text-sm text-gray-500">Nenhum segmento cadastrado neste ano letivo.</p>
+                    ) : (
+                      <div className="grid max-h-56 grid-cols-1 gap-x-6 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
+                        {segmentosCarregados.map((segmento) => {
+                          const marcado = editor.segmentos.includes(segmento.id);
+                          return (
+                            <label key={segmento.id} className="flex min-h-11 cursor-pointer items-center gap-3 border-b border-gray-100 px-2 py-2 text-sm text-gray-700">
+                              <input
+                                type="checkbox"
+                                checked={marcado}
+                                onChange={() => setEditor((atual) => ({
+                                  ...atual,
+                                  segmentos: marcado
+                                    ? atual.segmentos.filter((id) => id !== segmento.id)
+                                    : [...atual.segmentos, segmento.id],
+                                }))}
+                                className="h-4 w-4 accent-black"
+                              />
+                              {segmento.nome}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                )}
                 {editor.tipo === "sincronismo" && (
                   <section className="space-y-4 rounded-xl border border-gray-200 p-4">
                     <div>
@@ -1511,9 +2361,25 @@ export default function MaisModal({
                 )}
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={() => setEditor(null)} className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50">Cancelar</button>
-                  <button type="button" onClick={salvarEditor} disabled={salvando} className={`${btnPrimary} w-auto px-5 py-2.5`}>{salvando ? "Salvando..." : "Salvar alterações"}</button>
+                  <button
+                    type="button"
+                    onClick={salvarEditor}
+                    disabled={salvando || (editor.tipo === "unidade" && (!editor.segmentosInicializados || carregandoSegmentosEdicao || Boolean(erroSegmentosEdicao)))}
+                    className={`${btnPrimary} w-auto px-5 py-2.5`}
+                  >
+                    {salvando ? "Salvando..." : "Salvar alterações"}
+                  </button>
                 </div>
               </section>
+            )}
+            {collectionDaLista && tela !== "r-turma" && tela !== "r-segmento" && (
+              <ControlesPaginacaoLista
+                loading={carregandoListaPaginada}
+                error={erroListaPaginada}
+                hasMore={temMaisItensListaPaginada}
+                onLoadMore={carregarMaisItensListaPaginada}
+                onRetry={recarregarListaPaginada}
+              />
             )}
           </div>}
         </div>

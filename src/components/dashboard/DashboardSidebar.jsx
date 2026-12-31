@@ -147,7 +147,7 @@ export default function DashboardSidebar({
     ...(feedbackManager ? [
       {
         id: "feedbacks",
-        label: "Ver feedbacks",
+        label: "Ver avaliações",
         grupo: "Conta",
         Icon: MessageSquare,
         textoBusca: "feedback avaliações usuários",
@@ -155,7 +155,7 @@ export default function DashboardSidebar({
       },
       {
         id: "dar-feedback",
-        label: "Dar feedback",
+        label: "Avaliar os sincronismos",
         grupo: "Conta",
         Icon: MessageSquare,
         textoBusca: "feedback avaliar sistema",
@@ -163,7 +163,7 @@ export default function DashboardSidebar({
       },
     ] : [{
       id: "feedback",
-      label: "Feedback",
+      label: "Avaliar os sincronismos",
       grupo: "Conta",
       Icon: MessageSquare,
       textoBusca: "feedback avaliar sistema",
@@ -319,7 +319,7 @@ export default function DashboardSidebar({
             <div>
               <SidebarItem
                 icon={MessageSquare}
-                label="Feedback"
+                label="Avaliar os sincronismos"
                 active={activeView === "feedbacks"}
                 onClick={() => {
                   setFeedbackExpanded(true);
@@ -333,16 +333,16 @@ export default function DashboardSidebar({
               {feedbackExpanded && !isCollapsed && (
                 <div className="ml-8 border-l border-gray-200 pl-2">
                   <button type="button" onClick={onViewFeedbacks} className="flex w-full items-center rounded-lg px-3 py-2 text-left text-xs font-medium text-gray-600 transition hover:bg-gray-200/50 hover:text-gray-950">
-                    Ver feedbacks
+                    Ver avaliações
                   </button>
                   <button type="button" onClick={onFeedback} className="flex w-full items-center rounded-lg px-3 py-2 text-left text-xs font-medium text-gray-600 transition hover:bg-gray-200/50 hover:text-gray-950">
-                    Dar feedback
+                    Avaliar os sincronismos
                   </button>
                 </div>
               )}
             </div>
           ) : (
-            <SidebarItem icon={MessageSquare} label="Feedback" onClick={onFeedback} collapsed={isCollapsed} />
+            <SidebarItem icon={MessageSquare} label="Avaliar os sincronismos" onClick={onFeedback} collapsed={isCollapsed} />
           )}
         </div>
         

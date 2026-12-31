@@ -4,10 +4,12 @@ import { getAba, getAbas, loadGvizSheet } from "../services/api";
 import { norm, nh, resolverReferencia } from "../utils/formatters";
 import {
   carregarLinhasGuia,
+  ehAbaAuxiliarSincronismo,
   obterGuiasSincronismo,
   obterSincronismosDoAno,
 } from "../services/sincronismos";
 import { getCachedData, saveCachedData } from "../services/cache/cacheService";
+import { segmentoAbrangeTurma } from "../utils/turmas";
 
 export function useCalendarData(uid) {
   const [dadosCache, setDadosCache] = useState({});
@@ -27,17 +29,10 @@ export function useCalendarData(uid) {
   const guiasCacheRef = useRef(new Map());
   const guiasRequestsRef = useRef(new Map());
   const sincronismosDoAno = async (ano) => {
-    const chave = `${uid || "public"}:${String(ano)}`;
+    const chave = `public:${String(ano)}`;
     if (sincronismosAnoCacheRef.current.has(chave)) return sincronismosAnoCacheRef.current.get(chave);
     if (sincronismosAnoRequestsRef.current.has(chave)) return sincronismosAnoRequestsRef.current.get(chave);
-    const request = (async () => {
-      const cacheKey = `calplan:sincronismos:${chave}`;
-      const salvo = uid ? await getCachedData(uid, cacheKey) : null;
-      if (salvo) return salvo.data;
-      const dados = await obterSincronismosDoAno(ano, uid);
-      if (uid) await saveCachedData(uid, cacheKey, dados);
-      return dados;
-    })();
+    const request = obterSincronismosDoAno(ano);
     sincronismosAnoRequestsRef.current.set(chave, request);
     try {
       const dados = await request;
@@ -48,17 +43,10 @@ export function useCalendarData(uid) {
     }
   };
   const guiasDoSincronismo = async (id) => {
-    const cacheKey = `${uid || "public"}:${id}`;
+    const cacheKey = `public:${id}`;
     if (guiasCacheRef.current.has(cacheKey)) return guiasCacheRef.current.get(cacheKey);
     if (guiasRequestsRef.current.has(cacheKey)) return guiasRequestsRef.current.get(cacheKey);
-    const request = (async () => {
-      const persistentKey = `calplan:guias:${id}`;
-      const salvo = uid ? await getCachedData(uid, persistentKey) : null;
-      if (salvo) return salvo.data;
-      const dados = await obterGuiasSincronismo(id);
-      if (uid) await saveCachedData(uid, persistentKey, dados);
-      return dados;
-    })();
+    const request = obterGuiasSincronismo(id);
     guiasRequestsRef.current.set(cacheKey, request);
     try {
       const dados = await request;
@@ -85,7 +73,7 @@ export function useCalendarData(uid) {
   };
 
   const fetchAbas = useCallback(async (disc, ano, key, unidadesUsuario = [], porGuia = false, sincronismoId = null) => {
-    const cacheKey = `${uid || "public"}:${ano}:${key}:${unidadesUsuario.join(",")}:unit-aware-v6:${porGuia ? "guide" : "segment"}:${sincronismoId || "all"}`;
+    const cacheKey = `${uid || "public"}:${ano}:${key}:${unidadesUsuario.join(",")}:unit-aware-v9:${porGuia ? "guide" : "segment"}:${sincronismoId || "all"}`;
     if (abasCacheRef.current.has(cacheKey)) return abasCacheRef.current.get(cacheKey);
     if (abasRequestsRef.current.has(cacheKey)) return abasRequestsRef.current.get(cacheKey);
     const request = (async () => {
@@ -97,11 +85,18 @@ export function useCalendarData(uid) {
       let lista;
       if (sincronismos.length) {
         const guias = await Promise.all(sincronismos.map((sync) => guiasDoSincronismo(sync.id)));
-        lista = sincronismos.flatMap((sync, index) => guias[index].flatMap((guia) => {
-          const segmentos = [...new Set((Array.isArray(guia.segmentos) ? guia.segmentos : (guia.segmento ? [guia.segmento] : []))
+        lista = sincronismos.flatMap((sync, index) => guias[index]
+          .filter((guia) => !ehAbaAuxiliarSincronismo(guia.nome))
+          .flatMap((guia) => {
+          const segmentosConfigurados = Array.isArray(guia.segmentos) ? guia.segmentos : (guia.segmento ? [guia.segmento] : []);
+          const segmentosDaGuia = (Array.isArray(sync.segmentos) ? sync.segmentos : []).filter((segmento) =>
+            normalizarMateria(segmento) === normalizarMateria(guia.nome)
+            || segmentoAbrangeTurma(segmento, guia.nome)
+          );
+          const segmentos = [...new Set([...segmentosConfigurados, ...segmentosDaGuia]
             .map((segmento) => String(segmento || "").trim())
             .filter(Boolean))];
-          if (!segmentos.length) return [];
+          if (!segmentos.length && !porGuia) return [];
           const dadosGuia = {
             syncId: sync.id,
             guiaId: guia.id,
@@ -130,7 +125,7 @@ export function useCalendarData(uid) {
         if (!disc.id) throw new Error("Não foi encontrado um sincronismo cadastrado para esta matéria e ano.");
         const json = await getAbas(disc.id);
         if (!json || json.status !== "success") throw new Error(json?.message || "Falha ao ler abas.");
-        lista = json.abas.filter((n) => norm(n).indexOf("orienta") === -1);
+        lista = json.abas.filter((nome) => !ehAbaAuxiliarSincronismo(nome));
       }
       abasCacheRef.current.set(cacheKey, lista);
       if (uid) await saveCachedData(uid, persistentKey, lista);
@@ -193,9 +188,11 @@ export function useCalendarData(uid) {
     const limite = Math.min(rows.length, 30);
     for (let i = 0; i < limite; i++) {
       const r = rows[i] || [];
-      for (let j = 0; j < r.length; j++) {
-        if (nh(r[j]).indexOf("divisao do conteudo") === 0) return "semana";
-      }
+      const cabecalho = r.map(nh);
+      const temDivisao = cabecalho.some((celula) => celula.startsWith("divisao do conteudo"));
+      const temPlanejamentoPorCapitulo = cabecalho.some((celula) => celula.startsWith("livro/capitulo"))
+        && cabecalho.some((celula) => celula.startsWith("titulo do capitulo"));
+      if (temDivisao || (temPlanejamentoPorCapitulo && cabecalho.some((celula) => celula.startsWith("segunda")))) return "semana";
     }
     return "aula";
   };
@@ -349,6 +346,9 @@ function processarModeloSemana(rows, setCurrentWeeks, setCurrentSemanas, setCurr
     if ((rows[i] || []).some((c) => nh(c).startsWith("segunda"))) { headerRow = i; break; }
   }
   const col = {}, rc = {};
+  const cabecalho = rows[headerRow] || [];
+  const layoutLivroCapitulo = cabecalho.some((celula) => nh(celula).startsWith("livro/capitulo"))
+    && cabecalho.some((celula) => nh(celula).startsWith("titulo do capitulo"));
   if (headerRow >= 0) {
     const r = rows[headerRow];
     r.forEach((c, j) => {
@@ -366,8 +366,8 @@ function processarModeloSemana(rows, setCurrentWeeks, setCurrentSemanas, setCurr
       const n = nh(c); if (!n) return;
       const set = (k, cond) => { if (cond && rc[k] === undefined) rc[k] = j; };
       set("sem", n.startsWith("semana") || n.startsWith("aula") || n === "sem" || n.startsWith("sem."));
-      set("tema", n.startsWith("tema"));
-      set("mod", n.startsWith("modulo")); set("div", n.startsWith("divisao"));
+      set("tema", n.startsWith("tema") || n.startsWith("titulo do capitulo"));
+      set("mod", n.startsWith("modulo") || n.startsWith("livro/capitulo")); set("div", n.startsWith("divisao"));
       set("obj", n.startsWith("objetivo"));
       set("sala", n.startsWith("exercicio") && n.includes("sala"));
       set("casa", n.startsWith("exercicio") && n.includes("casa"));
@@ -375,7 +375,9 @@ function processarModeloSemana(rows, setCurrentWeeks, setCurrentSemanas, setCurr
     });
   }
   const defEsq = { per: 0, seg: 1, ter: 2, qua: 3, qui: 4, sex: 5, sab: 6, ementas: 7, obs: 8 };
-  const defDir = { sem: 10, mod: 11, tema: 12, div: 13, obj: 14, sala: 15, casa: 16, prat: 17 };
+  const defDir = layoutLivroCapitulo
+    ? { sem: 10, mod: 11, tema: 12, div: -1, obj: 13, sala: 14, casa: 15, prat: -1 }
+    : { sem: 10, mod: 11, tema: 12, div: 13, obj: 14, sala: 15, casa: 16, prat: 17 };
   Object.keys(defEsq).forEach((k) => { if (col[k] === undefined) col[k] = defEsq[k]; });
   Object.keys(defDir).forEach((k) => { if (rc[k] === undefined) rc[k] = defDir[k]; });
 
@@ -385,6 +387,9 @@ function processarModeloSemana(rows, setCurrentWeeks, setCurrentSemanas, setCurr
   for (let i = headerRow + 1; i < rows.length; i++) {
     const r = rows[i]; if (!r) continue;
     const periodo = cel(r, col.per);
+    const celSem = cel(r, rc.sem);
+    let nums = resolverReferencia(celSem).nums;
+    if (!nums.length) { const m = celSem.match(/\d+/); if (m) nums = [parseInt(m[0], 10)]; }
     if (reData.test(norm(periodo))) {
       semanas.push({
         key: uniqueKey(usadas, periodo), periodo,
@@ -395,12 +400,9 @@ function processarModeloSemana(rows, setCurrentWeeks, setCurrentSemanas, setCurr
         },
       });
     }
-    const celSem = cel(r, rc.sem);
-    let nums = resolverReferencia(celSem).nums;
-    if (!nums.length) { const m = celSem.match(/\d+/); if (m) nums = [parseInt(m[0], 10)]; }
     if (nums.length) {
       const d = {
-        num: nums[0], modulo: cel(r, rc.mod), tema: cel(r, rc.tema),
+        num: nums[0], modulo: cel(r, rc.mod), rotuloModulo: layoutLivroCapitulo ? "Livro/Capítulo" : "Módulo", tema: cel(r, rc.tema),
         divisao: cel(r, rc.div), objetivos: cel(r, rc.obj),
         sala: cel(r, rc.sala), casa: cel(r, rc.casa), prat: cel(r, rc.prat),
       };
@@ -410,7 +412,7 @@ function processarModeloSemana(rows, setCurrentWeeks, setCurrentSemanas, setCurr
         nums.forEach((num) => {
           if (semanasMap[num]) return;
           semanasMap[num] = d;
-          (aulaIdx[num] = aulaIdx[num] || []).push(num);
+          if (!layoutLivroCapitulo) (aulaIdx[num] = aulaIdx[num] || []).push(num);
           d.aulas.forEach((a) => { (aulaIdx[a.num] = aulaIdx[a.num] || []).push(num); });
         });
       }

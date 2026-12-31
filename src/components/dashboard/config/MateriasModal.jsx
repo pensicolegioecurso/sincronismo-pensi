@@ -3,7 +3,8 @@ import { BookOpen } from "lucide-react";
 import Modal from "./Modal";
 import Field from "./Field";
 import { cadastrarMateria, popularBaseMaterias } from "../../../services/materias";
-import { obterAnoLetivoAtual, obterAnosDisponiveis } from "../../../utils/anoLetivo";
+import { obterAnoLetivoAtual } from "../../../utils/anoLetivo";
+import { useAnosLetivos } from "../../../hooks/useAnosLetivos";
 
 export default function MateriasModal({
   onClose,
@@ -15,17 +16,23 @@ export default function MateriasModal({
   const [nome, setNome] = useState("");
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
+  const { anosLetivos, carregandoAnos, erroAnos } = useAnosLetivos();
 
   useEffect(() => {
+    if (carregandoAnos || !anosLetivos.includes(anoLetivo)) return;
     popularBaseMaterias(anoLetivo).catch((error) => {
       console.error("Erro ao preparar catálogo de matérias:", error);
       setErro("Não foi possível carregar o catálogo de matérias.");
     });
-  }, [anoLetivo]);
+  }, [anoLetivo, anosLetivos, carregandoAnos]);
 
   async function salvar(event) {
     event.preventDefault();
     setErro("");
+    if (!anosLetivos.includes(anoLetivo)) {
+      setErro(erroAnos || "Selecione um ano com calendário cadastrado.");
+      return;
+    }
     setSalvando(true);
     try {
       await cadastrarMateria(nome, anoLetivo);
@@ -50,9 +57,11 @@ export default function MateriasModal({
             <select
               value={anoLetivo}
               onChange={(event) => onAnoLetivoChange(event.target.value)}
+              disabled={carregandoAnos || anosLetivos.length === 0}
               className="min-h-12 w-full rounded-xl border border-gray-200 bg-[#f7f7f7] px-4 py-3 text-sm text-gray-900 outline-none"
             >
-              {obterAnosDisponiveis().map((ano) =>
+              {anosLetivos.length === 0 && <option value="">{carregandoAnos ? "Carregando anos…" : erroAnos || "Nenhum calendário cadastrado"}</option>}
+              {anosLetivos.map((ano) =>
                 <option key={ano} value={ano}>{ano}</option>
               )}
             </select>

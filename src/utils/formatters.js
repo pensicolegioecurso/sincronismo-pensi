@@ -40,21 +40,15 @@ export function resolverReferencia(texto) {
   const n = nh(texto).replace(/[ªº°]/g, "");
   if (!n) return { tipo: null, nums: [] };
   const SEP = "(?:;|,|\\/|&|\\+|-|–|—|\\be\\b|\\ba\\b|\\bate\\b)";
-  const RE_SEMANA = new RegExp("\\b(?:semanas?|sem\\.?)\\s*(\\d+(?:\\s*" + SEP + "\\s*(?:aulas?\\s*|semanas?\\s*|sem\\.?\\s*)?\\d+)*)");
-  const semana = n.match(RE_SEMANA);
-  if (semana) {
-    return { tipo: "semana", nums: extrairNumerosReferencia(semana[1]) };
-  }
-
-  const RE = new RegExp("^(aulas?|semanas?|sem\\.?)?\\s*(\\d+(?:\\s*" + SEP + "\\s*(?:aulas?\\s*|semanas?\\s*|sem\\.?\\s*)?\\d+)*)");
+  const ROTULO = "(?:aulas?|semanas?|sem\\.?)";
+  const RE = new RegExp("^((" + ROTULO + ")\\s*)?(" + ROTULO + "\\s*)?(\\d+(?:\\s*" + SEP + "\\s*" + ROTULO + "?\\s*\\d+)*)");
   const m = n.match(RE);
   if (!m) return { tipo: null, nums: [] };
   let tipo = "numero";
-  if (m[1]) tipo = m[1].startsWith("aula") ? "aula" : "semana";
-  else if (/\bsemanas?\b|\bsem\b/.test(n)) tipo = "semana";
-  else if (/\baulas?\b/.test(n)) tipo = "aula";
+  const rotulo = (m[2] || m[3] || "").trim();
+  if (rotulo) tipo = rotulo.startsWith("aula") ? "aula" : "semana";
 
-  return { tipo, nums: extrairNumerosReferencia(m[2]) };
+  return { tipo, nums: extrairNumerosReferencia(m[4]) };
 }
 
 export function ehMarcadorProva(texto) {

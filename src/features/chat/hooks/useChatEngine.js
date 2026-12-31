@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useLayoutEffect, useMemo } from "react";
 import { HANDLERS, fallback } from "../engine/handlers";
 import { getMenuTree } from "../data/menuTree";
 
@@ -23,10 +23,20 @@ function mensagemInicial(tree) {
 }
 
 export function useChatEngine(ctx) {
-  const tree = getMenuTree(ctx.user);
+  const cargos = [
+    ...(Array.isArray(ctx.user?.cargos) ? ctx.user.cargos : []),
+    ctx.user?.cargo,
+  ].filter(Boolean).map((cargo) => String(cargo).trim().toLowerCase()).sort();
+  const userKey = `${ctx.user?.uid || ""}:${cargos.join(",")}`;
+  const tree = useMemo(() => getMenuTree(ctx.user), [ctx.user, userKey]);
   const [messages, setMessages] = useState(() => [mensagemInicial(tree)]);
   const [typing, setTyping] = useState(false);
   const [menuAtual, setMenuAtual] = useState("root");
+
+  useLayoutEffect(() => {
+    setMessages([mensagemInicial(tree)]);
+    setMenuAtual("root");
+  }, [tree, userKey]);
 
   const send = useCallback(
     async (textoBruto) => {
@@ -80,6 +90,8 @@ export function useChatEngine(ctx) {
       } catch (e) {
         console.error("Chat handler error:", e);
         resposta = fallback({ texto, ctx });
+        resposta.data = menuData(tree.root);
+        setMenuAtual("root");
       }
 
       setTyping(false);

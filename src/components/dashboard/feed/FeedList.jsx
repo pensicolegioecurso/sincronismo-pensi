@@ -191,22 +191,27 @@ function ComentariosPost({ post, aberto, user, onComentarioEnviado }) {
   );
 }
 
-function FeedPost({ post, comentariosAbertos, toggleComentarios, user, perfil, favorito, onToggleFavorito, onProfileOpen, podeDecidirJustificativa, onDecidirJustificativa, onToggleCurtida }) {
+function FeedPost({ post, comentariosAbertos, toggleComentarios, user, favorito, onToggleFavorito, onProfileOpen, podeDecidirJustificativa, onDecidirJustificativa, onToggleCurtida }) {
   const aberto = !!comentariosAbertos[post.id];
   const curtido = Array.isArray(post.curtidoPor) && post.curtidoPor.includes(user?.uid);
   const [quantidadeComentarios, setQuantidadeComentarios] = useState(post.quantidadeComentarios || 0);
+  const [contagemCarregada, setContagemCarregada] = useState(false);
   const inicialProf = post.professor ? post.professor.charAt(0).toUpperCase() : "P";
   const handle = `@${post.professor?.toLowerCase().replace(/\s/g, '') || 'user'}`;
 
   useEffect(() => {
+    if (!aberto || contagemCarregada) return undefined;
     let ativo = true;
     getCountFromServer(collection(db, "checks", post.id, "comentarios"))
       .then((snapshot) => {
-        if (ativo) setQuantidadeComentarios(snapshot.data().count);
+        if (ativo) {
+          setQuantidadeComentarios(snapshot.data().count);
+          setContagemCarregada(true);
+        }
       })
       .catch((error) => console.error("Erro ao contar comentários:", error));
     return () => { ativo = false; };
-  }, [post.id]);
+  }, [aberto, contagemCarregada, post.id]);
 
   if (post.tipo?.startsWith("affiliation_")) {
     const aprovada = post.tipo === "affiliation_approved";
@@ -231,12 +236,12 @@ function FeedPost({ post, comentariosAbertos, toggleComentarios, user, perfil, f
       {/* Topo */}
       <div className="mb-4 flex items-start justify-between gap-4">
         <div className="flex items-center gap-3">
-          <button type="button" onClick={() => perfil && onProfileOpen?.(perfil)} disabled={!perfil} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#111] text-base font-bold text-white">
+          <button type="button" onClick={() => onProfileOpen?.(post.professorUid)} disabled={!post.professorUid} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#111] text-base font-bold text-white">
             {inicialProf}
           </button>
           <div className="flex min-w-0 flex-col gap-0.5">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <button type="button" onClick={() => perfil && onProfileOpen?.(perfil)} disabled={!perfil} className="truncate text-sm font-semibold text-gray-800 hover:underline">
+              <button type="button" onClick={() => onProfileOpen?.(post.professorUid)} disabled={!post.professorUid} className="truncate text-sm font-semibold text-gray-800 hover:underline">
                 {post.professor}
               </button>
               <span className="truncate text-xs font-medium text-gray-400">{handle}</span>
@@ -256,7 +261,7 @@ function FeedPost({ post, comentariosAbertos, toggleComentarios, user, perfil, f
             }`}
           >
             <Heart size={15} className={favorito ? "fill-rose-500 text-rose-500" : ""} />
-            <span className="hidden sm:inline">{favorito ? "Remover favorito" : "Favoritar professor"}</span>
+            <span className="hidden sm:inline">{favorito ? "Remover favorito" : "Favoritar"}</span>
           </button>
         )}
       </div>
@@ -315,13 +320,16 @@ function FeedPost({ post, comentariosAbertos, toggleComentarios, user, perfil, f
         post={post}
         aberto={aberto}
         user={user}
-        onComentarioEnviado={() => setQuantidadeComentarios((atual) => atual + 1)}
+        onComentarioEnviado={() => {
+          setQuantidadeComentarios((atual) => atual + 1);
+          setContagemCarregada(true);
+        }}
       />
     </article>
   );
 }
 
-export default function FeedList({ carregando, posts, comentariosAbertos, toggleComentarios, user, perfis = {}, favoritos = [], onToggleFavorito, onProfileOpen, podeDecidirJustificativa, onDecidirJustificativa, onToggleCurtida }) {
+export default function FeedList({ carregando, posts, comentariosAbertos, toggleComentarios, user, favoritos = [], onToggleFavorito, onProfileOpen, podeDecidirJustificativa, onDecidirJustificativa, onToggleCurtida }) {
   return (
     <div className="w-full space-y-3">
       {carregando && (
@@ -346,7 +354,6 @@ export default function FeedList({ carregando, posts, comentariosAbertos, toggle
           comentariosAbertos={comentariosAbertos} 
           toggleComentarios={toggleComentarios} 
           user={user} 
-          perfil={perfis[post.professorUid]}
           favorito={favoritos.includes(post.professorUid)}
           onToggleFavorito={onToggleFavorito}
           onProfileOpen={onProfileOpen}

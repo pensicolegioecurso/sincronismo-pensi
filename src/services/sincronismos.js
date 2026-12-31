@@ -5,15 +5,28 @@ import {
   getDocs,
   query,
   setDoc,
+  updateDoc,
   where,
   writeBatch,
 } from "firebase/firestore";
 import { db } from "./firebase";
-import { getCachedData, invalidarCachePorPrefixo, saveCachedData } from "./cache/cacheService";
+import { getCachedData, invalidarCachePorPrefixo, loadCachedData, saveCachedData } from "./cache/cacheService";
 
 const MAX_TEXTO_POR_DOCUMENTO = 500_000;
 const MAX_OPERACOES_POR_LOTE = 450;
+const CACHE_CONTEUDO_DIA_TTL_MS = 60_000;
 const CACHE_CATALOGO_SINCRONISMOS = "calplan:sincronismos:catalogo:v1";
+const CACHE_PUBLICO = "public";
+
+export function ehAbaAuxiliarSincronismo(nome) {
+  const nomeNormalizado = String(nome || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+  return nomeNormalizado === "orientacoes gerais" || nomeNormalizado === "modelo efaf";
+}
 
 function dividirTexto(texto) {
   const partes = [];
@@ -82,6 +95,19 @@ export async function salvarSincronismo(meta, guias) {
 
     if (operacoes > 0) await batch.commit();
     await invalidarCachePorPrefixo("calplan:");
+    await saveCachedData(CACHE_PUBLICO, `calplan:guias:${sincronismoRef.id}`, guias.map((guia, index) => ({
+      id: `guia-${index}`,
+      nome: guia.nome,
+      segmento: (guia.segmentos || (guia.segmento ? [guia.segmento] : []))[0] || "",
+      segmentos: [...new Set(guia.segmentos || (guia.segmento ? [guia.segmento] : []))],
+      ordem: index,
+      quantidadePartes: dividirTexto(JSON.stringify(guia.rows || [])).length,
+    })));
+    await Promise.all(guias.map((guia, index) => saveCachedData(
+      CACHE_PUBLICO,
+      `calplan:linhas-guia:${sincronismoRef.id}:guia-${index}`,
+      guia.rows || []
+    )));
     return sincronismoRef.id;
   } catch (error) {
     if (operacoes > 0) {
@@ -123,16 +149,24 @@ export async function atualizarSincronismo(sincronismoId, meta, guias) {
 
 export async function carregarLinhasGuia(sincronismoId, guia) {
   if (Array.isArray(guia.rows)) return guia.rows;
-  const partesSnap = await getDocs(collection(db, "sincronismos", sincronismoId, "guias", guia.id, "partes"));
-  const texto = partesSnap.docs
-    .map((parte) => parte.data())
-    .sort((a, b) => a.ordem - b.ordem)
-    .map((parte) => parte.texto || "")
-    .join("");
-  return texto ? JSON.parse(texto) : [];
+  const cacheKey = `calplan:linhas-guia:${sincronismoId}:${guia.id}`;
+  const { data } = await loadCachedData(CACHE_PUBLICO, cacheKey, async () => {
+    const partesSnap = await getDocs(collection(db, "sincronismos", sincronismoId, "guias", guia.id, "partes"));
+    const texto = partesSnap.docs
+      .map((parte) => parte.data())
+      .sort((a, b) => a.ordem - b.ordem)
+      .map((parte) => parte.texto || "")
+      .join("");
+    return texto ? JSON.parse(texto) : [];
+  });
+  return data;
 }
 
-export async function carregarConteudoDiaSincronismo(sincronismoId, guiaId, data) {
+function chaveConteudoDia(sincronismoId, guiaId, data) {
+  return `calplan:conteudo-dia:${sincronismoId}:${guiaId}:${data}`;
+}
+
+async function buscarConteudoDiaSincronismo(sincronismoId, guiaId, data) {
   const referencia = doc(db, "sincronismos", sincronismoId, "guias", guiaId, "conteudos_dias", data);
   const snapshot = await getDoc(referencia);
   if (!snapshot.exists()) return null;
@@ -144,6 +178,22 @@ export async function carregarConteudoDiaSincronismo(sincronismoId, guiaId, data
     campos: conteudo.campos && typeof conteudo.campos === "object" ? conteudo.campos : {},
     caixinhas: Array.isArray(conteudo.caixinhas) ? conteudo.caixinhas : [],
   };
+}
+
+export async function carregarConteudoDiaSincronismo(sincronismoId, guiaId, data, uid) {
+  if (!uid) return buscarConteudoDiaSincronismo(sincronismoId, guiaId, data);
+
+  const cacheKey = chaveConteudoDia(sincronismoId, guiaId, data);
+  const cached = await getCachedData(uid, cacheKey);
+  const syncedAt = cached ? Date.parse(cached.syncedAt) : NaN;
+  const refresh = !Number.isFinite(syncedAt) || Date.now() - syncedAt >= CACHE_CONTEUDO_DIA_TTL_MS;
+  const result = await loadCachedData(
+    uid,
+    cacheKey,
+    () => buscarConteudoDiaSincronismo(sincronismoId, guiaId, data),
+    { refresh }
+  );
+  return result.refresh ? result.refresh : result.data;
 }
 
 function montarConteudoDia(conteudo) {
@@ -166,13 +216,20 @@ function montarConteudoDia(conteudo) {
   return payload;
 }
 
-export async function salvarConteudoDiaSincronismo(sincronismoId, guiaId, data, conteudo) {
+export async function salvarConteudoDiaSincronismo(sincronismoId, guiaId, data, conteudo, uid) {
   const payload = montarConteudoDia(conteudo);
-  await setDoc(doc(db, "sincronismos", sincronismoId, "guias", guiaId, "conteudos_dias", data), payload);
+  const referencia = doc(db, "sincronismos", sincronismoId, "guias", guiaId, "conteudos_dias", data);
+  try {
+    await updateDoc(referencia, payload);
+  } catch (error) {
+    if (error?.code !== "not-found") throw error;
+    await setDoc(referencia, payload);
+  }
+  if (uid) await saveCachedData(uid, chaveConteudoDia(sincronismoId, guiaId, data), payload);
   return payload;
 }
 
-export async function salvarConteudoSemanaSincronismo(sincronismoId, guiaId, datas, conteudo) {
+export async function salvarConteudoSemanaSincronismo(sincronismoId, guiaId, datas, conteudo, uid) {
   const payload = montarConteudoDia(conteudo);
   const datasValidas = [...new Set((datas || []).map((data) => String(data || "").trim()).filter(Boolean))];
   if (!datasValidas.length) throw new Error("Não foi possível identificar os dias desta semana.");
@@ -182,17 +239,45 @@ export async function salvarConteudoSemanaSincronismo(sincronismoId, guiaId, dat
     batch.set(doc(db, "sincronismos", sincronismoId, "guias", guiaId, "conteudos_dias", data), payload);
   });
   await batch.commit();
+  if (uid) {
+    await Promise.all(datasValidas.map((data) => saveCachedData(
+      uid,
+      chaveConteudoDia(sincronismoId, guiaId, data),
+      payload
+    )));
+  }
   return payload;
 }
 
-export async function obterCatalogoSincronismos(uid) {
-  const cached = uid ? await getCachedData(uid, CACHE_CATALOGO_SINCRONISMOS) : null;
-  if (cached) return cached.data;
+export async function obterCatalogoSincronismos() {
+  const { data } = await loadCachedData(CACHE_PUBLICO, CACHE_CATALOGO_SINCRONISMOS, async () => {
+    const snapshot = await getDocs(collection(db, "sincronismos"));
+    return snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+  });
+  return data;
+}
 
-  const snapshot = await getDocs(collection(db, "sincronismos"));
-  const sincronismos = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-  if (uid) await saveCachedData(uid, CACHE_CATALOGO_SINCRONISMOS, sincronismos);
-  return sincronismos;
+export async function obterSincronismosDasMaterias(materias) {
+  const chaves = [...new Set((materias || []).map((materia) => String(materia || "").trim()).filter(Boolean))].sort();
+  if (!chaves.length) return [];
+
+  const cacheKey = `calplan:sincronismos:professor:${chaves.join("|")}`;
+  const { data } = await loadCachedData(CACHE_PUBLICO, cacheKey, async () => {
+    const grupos = [];
+    for (let inicio = 0; inicio < chaves.length; inicio += 30) {
+      grupos.push(chaves.slice(inicio, inicio + 30));
+    }
+    const snapshots = await Promise.all(grupos.map((grupo) => getDocs(query(
+      collection(db, "sincronismos"),
+      where("materia", "in", grupo)
+    ))));
+    const unicos = new Map();
+    snapshots.forEach((snapshot) => snapshot.docs.forEach((item) => {
+      unicos.set(item.id, { id: item.id, ...item.data() });
+    }));
+    return [...unicos.values()];
+  });
+  return data.filter((item) => item.ativo !== false);
 }
 
 export async function removerSincronismo(sincronismoId) {
@@ -220,28 +305,40 @@ export async function removerSincronismo(sincronismoId) {
 }
 
 export async function obterSincronismosDaMateria(ano, materia) {
-  const snapshot = await getDocs(query(collection(db, "sincronismos"), where("materia", "==", materia)));
-  return snapshot.docs
-    .map((item) => ({ id: item.id, ...item.data() }))
-    .filter((item) => item.ativo !== false && String(item.ano) === String(ano));
+  const sincronismos = await obterSincronismosDoAno(ano);
+  return sincronismos
+    .filter((item) => item.materia === materia)
+    .filter((item) => item.ativo !== false);
 }
 
-export async function obterSincronismosDoAno(ano, uid = null) {
-  const sincronismos = uid
-    ? await obterCatalogoSincronismos(uid)
-    : (await getDocs(query(
+export async function obterSincronismosDoAno(ano) {
+  const catalogo = await getCachedData(CACHE_PUBLICO, CACHE_CATALOGO_SINCRONISMOS);
+  if (catalogo) {
+    return catalogo.data
+      .filter((item) => item.ativo !== false && String(item.ano) === String(ano));
+  }
+
+  const cacheKey = `calplan:sincronismos:ano:${String(ano)}`;
+  const { data } = await loadCachedData(CACHE_PUBLICO, cacheKey, async () => {
+    const snapshot = await getDocs(query(
       collection(db, "sincronismos"),
       where("ano", "in", [String(ano), Number(ano)])
-    ))).docs.map((item) => ({ id: item.id, ...item.data() }));
-  return sincronismos
+    ));
+    return snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+  });
+  return data
     .filter((item) => item.ativo !== false && String(item.ano) === String(ano));
 }
 
 export async function obterGuiasSincronismo(sincronismoId) {
-  const snapshot = await getDocs(collection(db, "sincronismos", sincronismoId, "guias"));
-  return snapshot.docs
-    .map((item) => ({ id: item.id, ...item.data() }))
-    .sort((a, b) => a.ordem - b.ordem);
+  const cacheKey = `calplan:guias:${sincronismoId}`;
+  const { data } = await loadCachedData(CACHE_PUBLICO, cacheKey, async () => {
+    const snapshot = await getDocs(collection(db, "sincronismos", sincronismoId, "guias"));
+    return snapshot.docs
+      .map((item) => ({ id: item.id, ...item.data() }))
+      .sort((a, b) => a.ordem - b.ordem);
+  });
+  return data;
 }
 
 export async function obterGuiasPorSegmento(sincronismoId, segmento) {

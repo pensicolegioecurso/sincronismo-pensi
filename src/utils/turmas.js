@@ -33,6 +33,10 @@ export function normalizarUnidade(unidade) {
   return normalizarTexto(unidade);
 }
 
+export function normalizarUnidadeParaBusca(unidade) {
+  return normalizarUnidade(unidade).replace(/[^a-z0-9]/g, "");
+}
+
 /**
  * Converte:
  * "Copacabana: 7º anoA - M, 6º anoB - M"
@@ -210,12 +214,33 @@ export function segmentoAbrangeTurma(segmento, turma) {
   const segmentoNormalizado = normalizarTurma(segmento);
   const serieSegmento = extrairSerieTurma(segmento);
   const serieTurma = extrairSerieTurma(turma);
+  const qualificacaoSegmento = serieSegmento
+    ? segmentoNormalizado.replace(normalizarTurma(serieSegmento), "").trim()
+    : "";
+  const qualificacaoTurma = serieTurma
+    ? normalizarTurma(turma)
+      .replace(normalizarTurma(serieTurma), "")
+      .replace(/\s+[a-z]\s+(?=[mt]$)/, " ")
+      .replace(/^\s*[a-z](?:\s+|$)/, "")
+      .replace(/\s*[mt]$/, "")
+      .replace(/\s+/g, " ")
+      .trim()
+    : "";
 
   if (
     serieSegmento &&
     serieTurma &&
     segmentoNormalizado === normalizarTurma(serieSegmento) &&
     normalizarTurma(serieSegmento) === normalizarTurma(serieTurma)
+  ) return true;
+
+  if (
+    serieSegmento &&
+    serieTurma &&
+    normalizarTurma(serieSegmento) === normalizarTurma(serieTurma) &&
+    normalizarTurma(serieSegmento).endsWith(" serie") &&
+    ["em", "ensino medio"].includes(qualificacaoSegmento) &&
+    !qualificacaoTurma
   ) return true;
 
   if (!segmentoNormalizado.startsWith("em")) return false;

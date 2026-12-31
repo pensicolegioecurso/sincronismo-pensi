@@ -26,11 +26,7 @@ export function ChatMessage({ msg, onSugestao }) {
 
         {msg.data?.tipo === "sugestoes" && onSugestao && (
           <div className="chat-sugestoes-inline">
-            {[
-              "Qual a melhor unidade?",
-              "Checks hoje",
-              "Ranking de professores",
-            ].map((s) => (
+            {(msg.data.itens || []).map((s) => (
               <button
                 key={s}
                 onClick={() => onSugestao(s)}

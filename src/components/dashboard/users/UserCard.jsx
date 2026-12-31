@@ -1,22 +1,6 @@
 import {
-  GraduationCap, Building2, ClipboardList, Users, Globe, UserRound, BookOpen, Lock, LockOpen,
-  SlidersHorizontal, Eye, Pencil, ShieldCheck, Trash2,
+  UserRound, BookOpen, Lock, LockOpen, SlidersHorizontal, Eye, Pencil, ShieldCheck, Trash2,
 } from "lucide-react";
-import { CARGOS } from "./ui";
-
-const ICONE_CARGO = {
-  professor: GraduationCap,
-  diretor: Building2,
-  coordenador: ClipboardList,
-  nucleo: Users,
-  regional: Globe,
-};
-
-const COR_STATUS = {
-  Ativo: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  Parcial: "bg-amber-50 text-amber-700 border-amber-200",
-  Inativo: "bg-gray-100 text-gray-500 border-gray-200",
-};
 
 const acao =
   "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 transition hover:bg-gray-100 hover:text-black active:scale-95 shadow-sm";
@@ -36,18 +20,13 @@ export default function UserCard({
   onToggleAccess,
 }) {
   const unidades = (user.unidade || "").split(",").map((i) => i.trim()).filter(Boolean);
-  const inativas = user.unidadesInativas || [];
   const cargos = user.cargos || [];
 
-  const temAtiva = unidades.some((u) => !inativas.includes(u));
-  const status = !inativas.length ? "Ativo" : temAtiva ? "Parcial" : "Inativo";
   const bloqueadoPorTentativas = user.loginBloqueado === true || Number(user.tentativasSenha || 0) >= 3;
   const acessoBloqueadoManualmente = user.acessoBloqueado === true;
   const acessoBloqueado = acessoBloqueadoManualmente || bloqueadoPorTentativas;
   const acaoBloqueio = bloqueadoPorTentativas && onUnlockLogin ? onUnlockLogin : onToggleAccess;
   
-  const Icone = ICONE_CARGO[cargos[0]] || UserRound;
-  const cargosTexto = cargos.map((c) => CARGOS[c]?.[0] || c).join(", ");
   const unidadesTexto = unidades.length ? unidades.join(", ") : "Sem unidade";
 
   return (
@@ -56,19 +35,12 @@ export default function UserCard({
       {/* Info Principal */}
       <div className="flex items-start gap-3 min-w-0">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gray-50 text-gray-500">
-          <Icone size={20} strokeWidth={2} />
+          <UserRound size={20} strokeWidth={2} />
         </div>
         
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h3 className="truncate text-sm font-semibold text-gray-900">{user.nome}</h3>
-            <span className={`inline-flex shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${COR_STATUS[status]}`}>
-              {status}
-            </span>
-          </div>
-          <p className="truncate text-[13px] font-medium text-gray-500 mt-1">
-            {cargosTexto} · {unidadesTexto}
-          </p>
+          <h3 className="truncate text-sm font-semibold text-gray-900">{user.nome}</h3>
+          {!ehDirecao && <p className="truncate text-[13px] font-medium text-gray-500 mt-1">{unidadesTexto}</p>}
           <p className="truncate text-xs text-gray-400 mt-0.5">{user.email}</p>
           {acessoBloqueado && <p className="mt-1 text-[11px] font-semibold text-rose-600">{bloqueadoPorTentativas ? "Login bloqueado após tentativas" : "Acesso bloqueado pela gestão"}</p>}
         </div>
@@ -86,8 +58,8 @@ export default function UserCard({
           <button type="button" onClick={onOpenStatus} className={acao} title="Acessos"><SlidersHorizontal size={14} /></button>
         )}
 
-        {cargos.includes("professor") && onOpenHistory && (
-          <button type="button" onClick={onOpenHistory} className={acao} title="Histórico do professor"><Eye size={14} /></button>
+        {onOpenHistory && (
+          <button type="button" onClick={onOpenHistory} className={acao} title="Histórico de atividades"><Eye size={14} /></button>
         )}
 
         {cargos.includes("professor") && (

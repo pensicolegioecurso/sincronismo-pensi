@@ -17,7 +17,7 @@ export default function CalendarGrid({
   hoje.setHours(0, 0, 0, 0);
 
   const visiveis = weeks.filter((sem) => {
-    if (mesSelecionado.m < 0) return true;
+    if (!mesSelecionado || mesSelecionado.m < 0) return true;
     return (
       !sem.datas ||
       sem.datas.slice(0, 5).some(
@@ -55,9 +55,10 @@ export default function CalendarGrid({
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 p-2.5 flex-1">
               {COLUNAS_DIAS.map(([nomeDia, abrev], k) => {
                 const d = sem.datas ? sem.datas[k] : null;
+                const conteudoDia = sem.dias?.[nomeDia] || "";
 
                 const fora =
-                  d && mesSelecionado.m >= 0 &&
+                  d && mesSelecionado && mesSelecionado.m >= 0 &&
                   !(d.getFullYear() === mesSelecionado.y && d.getMonth() === mesSelecionado.m);
 
                 const ehHoje = d && d.getTime() === hoje.getTime();
@@ -88,7 +89,7 @@ export default function CalendarGrid({
                     }}
                     disabled={!letivo}
                     aria-disabled={!letivo}
-                    title={!letivo ? "Dia bloqueado ou não letivo" : nomeDia}
+                    title={!d ? "Esta semana não tem uma data válida" : !letivo ? "Dia bloqueado ou não letivo" : nomeDia}
                     className={`
                       relative flex flex-col justify-between min-h-[85px] p-2.5 rounded-[16px] text-left transition-all duration-200
                       ${isSelected 
@@ -111,7 +112,7 @@ export default function CalendarGrid({
                     </div>
 
                     <div className={`text-[11px] font-bold leading-tight break-words ${isSelected ? "text-white" : letivo ? "text-gray-700" : "text-gray-400"}`}>
-                      {letivo ? (isSelected && tituloDiaEditado !== null ? tituloDiaEditado || "—" : sem.dias[nomeDia] || "—") : "Exceção"}
+                      {!d ? conteudoDia || "—" : letivo ? (isSelected && tituloDiaEditado !== null ? tituloDiaEditado || "—" : conteudoDia || "—") : "Exceção"}
                     </div>
 
                     {isSelected && (

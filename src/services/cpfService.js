@@ -8,6 +8,7 @@ import {
 } from "firebase/firestore";
 
 import { db } from "./firebase";
+import { sincronizarIndiceAtribuicoes } from "./unitAssignmentIndex";
 
 export function normalizarCPF(valor) {
   return String(valor || "").replace(/\D/g, "");
@@ -282,6 +283,7 @@ export async function salvarUsuarioComCPF(
     transaction.set(referenciaUsuario, {
       ...payload,
       cpf,
+      cpfVinculado: true,
     });
 
     transaction.set(
@@ -301,6 +303,7 @@ export async function salvarUsuarioComCPF(
     );
   });
 
+  await sincronizarIndiceAtribuicoes(uid, payload);
   return { ok: true, uid, cpf };
 }
 

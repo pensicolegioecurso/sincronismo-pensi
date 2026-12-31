@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { carregarChecksDoProfessor, normalizarCheckCache } from "../services/firestoreChecks";
 import { getCachedData, saveCachedData } from "../services/cache/cacheService";
+import { subscribeCacheCleared, subscribeCacheUpdated } from "../services/cache/cacheService";
 
 const CACHE_CHECKS_PROFESSOR = "checks:professor:historico-completo";
 
 function combinarChecks(cache, recebidos) {
-  const porId = new Map((cache?.checksDocumentos || []).map(normalizarCheckCache).filter(Boolean).map((check) => [check.id, check]));
-  recebidos.checksDocumentos.map(normalizarCheckCache).filter(Boolean).forEach((check) => porId.set(check.id, { ...porId.get(check.id), ...check }));
+  const cacheDocumentos = cache?.checksDocumentos || cache?.data?.checksDocumentos || [];
+  const recebidosDocumentos = recebidos?.checksDocumentos || recebidos?.data?.checksDocumentos || [];
+  const porId = new Map(cacheDocumentos.map(normalizarCheckCache).filter(Boolean).map((check) => [check.id, check]));
+  recebidosDocumentos.map(normalizarCheckCache).filter(Boolean).forEach((check) => porId.set(check.id, { ...porId.get(check.id), ...check }));
   const checksDocumentos = [...porId.values()];
   return {
     checksDocumentos,
@@ -35,7 +38,18 @@ export function useChecksDoProfessor(uid, periodo = null, enabled = true) {
   const [checksOverrides, setChecksOverrides] = useState({});
   const [cacheUid, setCacheUid] = useState(uid);
   const [carregando, setCarregando] = useState(Boolean(uid && enabled));
+  const [cacheRevision, setCacheRevision] = useState(0);
   const chavePeriodo = typeof periodo === "object" ? JSON.stringify(periodo) : String(periodo ?? "todos");
+
+  useEffect(() => subscribeCacheCleared(({ uid: uidLimpo }) => {
+    if (!uidLimpo || uidLimpo === uid) setCacheRevision((valor) => valor + 1);
+  }), [uid]);
+
+  useEffect(() => subscribeCacheUpdated(({ uid: uidAtualizado, collectionKey, data }) => {
+    if (uidAtualizado !== uid || collectionKey !== CACHE_CHECKS_PROFESSOR || !data) return;
+    setTodosChecks(criarEstadoChecks((data.checksDocumentos || []).map(normalizarCheckCache).filter(Boolean)));
+    setCarregando(false);
+  }), [uid]);
 
   useEffect(() => {
     if (!uid || !enabled) {
@@ -56,13 +70,25 @@ export function useChecksDoProfessor(uid, periodo = null, enabled = true) {
       if (record) {
         setTodosChecks(criarEstadoChecks((record.data?.checksDocumentos || []).map(normalizarCheckCache).filter(Boolean)));
         setCarregando(false);
+        const latestUpdatedAt = record.metadata?.latestUpdatedAt;
+        const recebidos = await carregarChecksDoProfessor(uid, latestUpdatedAt);
+        const dados = combinarChecks(record.data, recebidos);
+        const metadata = {
+          ...(record.metadata || {}),
+          latestUpdatedAt: recebidos.latestUpdatedAt || latestUpdatedAt || new Date().toISOString(),
+        };
+        await saveCachedData(uid, CACHE_CHECKS_PROFESSOR, dados, metadata);
+        if (ativo) setTodosChecks(dados);
         return;
       }
 
       const recebidos = await carregarChecksDoProfessor(uid);
       const cacheDuranteLeitura = await getCachedData(uid, CACHE_CHECKS_PROFESSOR);
-      const dados = combinarChecks(recebidos, cacheDuranteLeitura?.data);
-      await saveCachedData(uid, CACHE_CHECKS_PROFESSOR, dados, cacheDuranteLeitura?.metadata || {});
+      const dados = combinarChecks(cacheDuranteLeitura?.data, recebidos);
+      await saveCachedData(uid, CACHE_CHECKS_PROFESSOR, dados, {
+        ...(cacheDuranteLeitura?.metadata || {}),
+        latestUpdatedAt: recebidos.latestUpdatedAt || new Date().toISOString(),
+      });
       if (ativo) {
         setTodosChecks(dados);
         setCarregando(false);
@@ -75,7 +101,7 @@ export function useChecksDoProfessor(uid, periodo = null, enabled = true) {
     });
 
     return () => { ativo = false; };
-  }, [uid, enabled]);
+  }, [uid, enabled, cacheRevision]);
 
   const filtrados = useMemo(() => {
     const checksDocumentos = todosChecks.checksDocumentos.filter((check) => dentroDoPeriodo(check, periodo));

@@ -1,10 +1,8 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { salvarUsuarioComCPF, verificarCPFDisponivel } from "../../../services/cpfService";
 import { criarUsuarioSecundario } from "../../../services/criarUsuarioSecundario";
 import { useMaterias } from "../../../hooks/useMaterias";
-import { useTurmas } from "../../../hooks/useTurmas";
-import { useUnidades } from "../../../hooks/useUnidades";
-import { useSegmentos } from "../../../hooks/useSegmentos";
+import { useDadosCadastroPublicos } from "../../../hooks/useDadosCadastroPublicos";
 import { Mail, Lock, User, MapPin, CreditCard, CheckCircle2 } from "lucide-react";
 import TurnstileChallenge from "../../auth/TurnstileChallenge";
 import { validarTurnstile } from "../../../services/turnstile";
@@ -52,18 +50,8 @@ function formatarCPF(valor) {
     .replace(/(\d{3})(\d{1,2})$/, "$1-$2");
 }
 
-function normalizarLista(valor) {
-  if (Array.isArray(valor)) return valor.map((item) => String(item).trim()).filter(Boolean);
-  if (typeof valor === "string") return valor.split(",").map((item) => item.trim()).filter(Boolean);
-  return [];
-}
-
 export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEscopo, setErro }) {
   const anoLetivo = obterAnoLetivoAtual();
-  const { materias } = useMaterias();
-  const { todasUnidades } = useUnidades();
-  const { getSeriesPorUnidades, getTurmasPorUnidadesESeries } = useTurmas({ somenteAtivas: true });
-  const { segmentos } = useSegmentos();
 
   const [step, setStep] = useState(1);
   const [nome, setNome] = useState("");
@@ -71,12 +59,36 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
   const [senha, setSenha] = useState("");
   const [cpf, setCpf] = useState("");
   const [cargos, setCargos] = useState(["professor"]);
-  const [disciplinas, setDisciplinas] = useState([]);
+  const [disciplinasPorUnidade, setDisciplinasPorUnidade] = useState({});
   const [unidades, setUnidades] = useState([]);
   const [selecoesPorPar, setSelecoesPorPar] = useState({});
   const [loading, setLoading] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const { materias, carregandoMaterias } = useMaterias({ enabled: step === 4 || step === 5, anoLetivo });
+  const {
+    unidades: todasUnidades,
+    carregarUnidades,
+    carregarSegmentos,
+    carregarMateriasSegmentos,
+    carregarTurmas,
+    getMateriasSegmentosPorUnidade,
+    getSegmentosPorMateriaEUnidade,
+    getTurmasPorUnidadesESeries,
+    carregandoUnidades,
+    unidadesCarregadas,
+    carregandoSegmentosDaUnidade,
+    carregandoMateriasSegmentosDaUnidade,
+    temSegmentosCarregadosDaUnidade,
+    temMateriasSegmentosCarregadasDaUnidade,
+    carregandoTurmasDaUnidade,
+    temTurmasCarregadasDaUnidade,
+    obterErro: obterErroDadosCadastro,
+  } = useDadosCadastroPublicos({ anoLetivo, turmasDiretoDoFirestore: true });
+
+  useEffect(() => {
+    if (step === 3) void carregarUnidades();
+  }, [step, carregarUnidades]);
 
   const cargosLogado = [
     ...(Array.isArray(perfilAtivo?.cargos) ? perfilAtivo.cargos : []),
@@ -105,6 +117,10 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
       : CARGOS_ATRIBUIVEIS;
 
   const disciplinasLista = useMemo(() => materias.map((item) => [item.key, item.nome]), [materias]);
+  const nomesMaterias = useMemo(
+    () => new Map(materias.map((item) => [String(item.key), item.nome])),
+    [materias]
+  );
 
   const precisaDisciplinas = cargos.includes("professor");
   const senhaEfetiva = precisaDisciplinas
@@ -118,15 +134,21 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
 
   // Núcleo não precisa atribuir unidade ao usuário cadastrado.
   const precisaSelecionarUnidade = !ehDiretorOuCoordenadorLogado && !ehNucleo;
+  const unidadesParaDisciplinas = unidadesEfetivas.length ? unidadesEfetivas : [""];
+  const disciplinas = useMemo(() => [...new Set(
+    unidadesParaDisciplinas.flatMap((unidade) => disciplinasPorUnidade[unidade] || [])
+  )], [disciplinasPorUnidade, unidadesParaDisciplinas]);
 
   const pares = useMemo(() => {
     if (!precisaDisciplinas) return [];
     const lista = [];
-    disciplinas.forEach((disciplina) => {
-      unidadesEfetivas.forEach((unidade) => lista.push({ disciplina, unidade }));
+    unidadesEfetivas.forEach((unidade) => {
+      (disciplinasPorUnidade[unidade] || []).forEach((disciplina) => {
+        lista.push({ disciplina, unidade });
+      });
     });
     return lista;
-  }, [disciplinas, unidadesEfetivas, precisaDisciplinas]);
+  }, [disciplinasPorUnidade, unidadesEfetivas, precisaDisciplinas]);
 
   // Ordem real das etapas conforme o perfil (corrige "Etapa 4 de 3" e o botão Voltar)
   const ordem = ehDiretorOuCoordenadorLogado
@@ -207,6 +229,7 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
         turmasInativas: [],
         origem: "cadastro-manual",
         primeiroAcessoConcluido: false,
+        tourInicialPendente: true,
         criadoEm: new Date(),
         status: "Ativo",
       };
@@ -277,7 +300,14 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
     }
 
     if (step === 4) {
-      if (disciplinas.length === 0) return setErro("Selecione ao menos uma disciplina.");
+      const unidadeSemMateria = unidadesParaDisciplinas.find((unidade) =>
+        !(disciplinasPorUnidade[unidade] || []).length
+      );
+      if (unidadeSemMateria !== undefined) {
+        return setErro(unidadeSemMateria
+          ? `Selecione ao menos uma matéria aplicável em ${unidade}.`
+          : "Selecione ao menos uma disciplina.");
+      }
 
       if (pares.length === 0) {
         handleSubmitManual();
@@ -302,12 +332,12 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
     }
   };
 
-  const titulos = { 1: "Dados pessoais", 2: "Cargos e acessos", 3: "Unidade(s) de atuação", 4: "Disciplinas lecionadas", 5: "Séries e turmas" };
+  const titulos = { 1: "Dados pessoais", 2: "Cargos e acessos", 3: "Unidade(s) de atuação", 4: "Matérias por unidade", 5: "Séries e turmas" };
   const descricoes = {
     1: "Informe os dados de identificação e acesso do usuário.",
     2: "Selecione os cargos que serão atribuídos ao usuário.",
     3: "Selecione ao menos uma unidade para vincular ao usuário.",
-    4: "Selecione as disciplinas vinculadas ao professor.",
+    4: "Selecione as matérias que possuem segmento disponível em cada unidade.",
     5: "Configure as séries e turmas de cada disciplina e unidade.",
   };
 
@@ -448,22 +478,33 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
 
       {step === 3 && precisaSelecionarUnidade && (
         <div className="animate-fade-in space-y-3">
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {unidadesDisponiveis.map((unidade) => (
-              <label key={unidade} className={optionClass(unidades.includes(unidade))}>
-                <input
-                  type="checkbox"
-                  checked={unidades.includes(unidade)}
-                  onChange={() => toggleItem(setUnidades, unidade)}
-                  className="h-4 w-4 accent-black"
-                />
-                <MapPin className="h-3.5 w-3.5 shrink-0 text-gray-400" />
-                <span className="text-sm font-medium text-gray-900">{unidade}</span>
-              </label>
-            ))}
-          </div>
+          {obterErroDadosCadastro("unidades") ? (
+            <p role="alert" className="text-sm text-rose-700">
+              {obterErroDadosCadastro("unidades")}{" "}
+              <button type="button" onClick={() => void carregarUnidades()} className="font-semibold underline">Tentar novamente</button>
+            </p>
+          ) : carregandoUnidades || !unidadesCarregadas ? (
+            <p className="text-sm text-gray-500">Carregando unidades...</p>
+          ) : (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {unidadesDisponiveis.map((unidade) => (
+                <label key={unidade} className={optionClass(unidades.includes(unidade))}>
+                  <input
+                    type="checkbox"
+                    checked={unidades.includes(unidade)}
+                    onChange={() => toggleItem(setUnidades, unidade)}
+                    className="h-4 w-4 accent-black"
+                  />
+                  <MapPin className="h-3.5 w-3.5 shrink-0 text-gray-400" />
+                  <span className="text-sm font-medium text-gray-900">{unidade}</span>
+                </label>
+              ))}
+            </div>
+          )}
 
-          {unidadesDisponiveis.length === 0 && (
+          {unidadesCarregadas && !carregandoUnidades
+            && !obterErroDadosCadastro("unidades")
+            && unidadesDisponiveis.length === 0 && (
             <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-700">
               Nenhuma unidade disponível para seleção.
             </p>
@@ -474,18 +515,72 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
       )}
 
       {step === 4 && (
-        <div className="animate-fade-in grid max-h-[320px] grid-cols-2 gap-2 overflow-y-auto p-1 sm:grid-cols-3">
-          {disciplinasLista.map(([key, nomeDisciplina]) => (
-            <label key={key} className={optionClass(disciplinas.includes(key))}>
-              <input
-                type="checkbox"
-                checked={disciplinas.includes(key)}
-                onChange={() => toggleItem(setDisciplinas, key)}
-                className="h-3.5 w-3.5 accent-black"
-              />
-              <span className="truncate text-sm font-medium text-gray-900">{nomeDisciplina}</span>
-            </label>
-          ))}
+        <div className="animate-fade-in space-y-4">
+          {carregandoMaterias ? (
+            <p className="text-sm text-gray-500">Carregando matérias...</p>
+          ) : unidadesParaDisciplinas.map((unidade) => {
+            const materiaKeys = unidade
+              ? getMateriasSegmentosPorUnidade(unidade).map((item) => item.materia)
+              : disciplinasLista.map(([key]) => key);
+            const materiasDaUnidade = disciplinasLista.filter(([key]) => materiaKeys.includes(key));
+            const carregandoOpcoes = Boolean(unidade) && carregandoMateriasSegmentosDaUnidade(unidade);
+            const erroOpcoes = unidade ? obterErroDadosCadastro("materias", unidade) : "";
+
+            return (
+              <section key={unidade || "sem-unidade"} className={panelClass}>
+                {unidade && <p className="mb-3 text-sm font-semibold text-gray-900">{unidade}</p>}
+                {erroOpcoes ? (
+                  <p role="alert" className="text-sm text-rose-700">
+                    {erroOpcoes}{" "}
+                    <button type="button" onClick={() => void carregarMateriasSegmentos(unidade)} className="font-semibold underline">
+                      Tentar novamente
+                    </button>
+                  </p>
+                ) : carregandoOpcoes ? (
+                  <p className="text-sm text-gray-500">Carregando matérias aplicáveis...</p>
+                ) : unidade && !temMateriasSegmentosCarregadasDaUnidade(unidade) ? (
+                  <button
+                    type="button"
+                    onClick={() => void carregarMateriasSegmentos(unidade)}
+                    className="min-h-11 w-full rounded-xl border border-gray-300 px-4 py-3 text-sm font-semibold text-gray-800 hover:bg-gray-50"
+                  >
+                    Carregar matérias desta unidade
+                  </button>
+                ) : materiasDaUnidade.length ? (
+                  <div className="grid max-h-[320px] grid-cols-2 gap-2 overflow-y-auto p-1 sm:grid-cols-3">
+                    {materiasDaUnidade.map(([key, nomeDisciplina]) => {
+                      const selecionadas = disciplinasPorUnidade[unidade] || [];
+                      return (
+                        <label key={key} className={optionClass(selecionadas.includes(key))}>
+                          <input
+                            type="checkbox"
+                            checked={selecionadas.includes(key)}
+                            onChange={() => setDisciplinasPorUnidade((atual) => {
+                              const atuais = atual[unidade] || [];
+                              return {
+                                ...atual,
+                                [unidade]: atuais.includes(key)
+                                  ? atuais.filter((item) => item !== key)
+                                  : [...atuais, key],
+                              };
+                            })}
+                            className="h-3.5 w-3.5 accent-black"
+                          />
+                          <span className="truncate text-sm font-medium text-gray-900">{nomeDisciplina}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-sm text-gray-500">
+                    {unidade
+                      ? "Nenhuma matéria possui sincronismo com segmento disponível nesta unidade."
+                      : "Nenhuma matéria cadastrada."}
+                  </p>
+                )}
+              </section>
+            );
+          })}
         </div>
       )}
 
@@ -494,23 +589,18 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
           {pares.map(({ disciplina, unidade }) => {
             const chave = `${disciplina}|${unidade}`;
             const selecao = selecoesPorPar[chave] || { series: [], turmas: [] };
-            const seriesDisponiveis = [...new Set([
-              ...getSeriesPorUnidades([unidade]),
-              ...segmentos
-                .filter((segmento) => {
-                  const unidadesSegmento = normalizarLista(segmento.unidades);
-                  return !unidadesSegmento.length || unidadesSegmento.includes(unidade);
-                })
-                .map((segmento) => String(segmento.nome || "").trim())
-                .filter(Boolean),
-            ])].sort((a, b) => a.localeCompare(b, "pt-BR"));
+            const seriesDisponiveis = getSegmentosPorMateriaEUnidade(disciplina, unidade);
             const turmasDisponiveis = getTurmasPorUnidadesESeries([unidade], selecao.series);
+            const carregandoSeries = carregandoSegmentosDaUnidade(unidade)
+              || !temSegmentosCarregadosDaUnidade(unidade);
+            const carregandoTurmas = carregandoTurmasDaUnidade(unidade, selecao.series)
+              || (selecao.series.length > 0 && !temTurmasCarregadasDaUnidade(unidade, selecao.series));
 
             return (
               <div key={chave} className={panelClass}>
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-gray-900">{disciplina}</p>
+                    <p className="truncate text-sm font-semibold text-gray-900">{nomesMaterias.get(disciplina) || disciplina}</p>
                     <p className="truncate text-xs text-gray-500">{unidade}</p>
                   </div>
                   <MapPin className="h-4 w-4 shrink-0 text-gray-300" />
@@ -518,7 +608,22 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
 
                 <p className="mb-2 text-sm font-medium text-gray-700">Séries</p>
                 <div className="mb-4 flex flex-wrap gap-1.5">
-                  {seriesDisponiveis.map((serie) => (
+                  {obterErroDadosCadastro("segmentos", unidade) ? (
+                    <span role="alert" className="text-sm text-rose-700">
+                      {obterErroDadosCadastro("segmentos", unidade)}{" "}
+                      <button type="button" onClick={() => void carregarSegmentos(unidade)} className="font-semibold underline">Tentar novamente</button>
+                    </span>
+                  ) : !temSegmentosCarregadosDaUnidade(unidade) && !carregandoSegmentosDaUnidade(unidade) ? (
+                    <button
+                      type="button"
+                      onClick={() => void carregarSegmentos(unidade)}
+                      className="min-h-10 rounded-xl border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50"
+                    >
+                      Carregar séries desta unidade
+                    </button>
+                  ) : carregandoSeries ? (
+                    <span className="text-sm text-gray-500">Carregando segmentos desta unidade...</span>
+                  ) : seriesDisponiveis.length ? seriesDisponiveis.map((serie) => (
                     <button
                       key={serie}
                       type="button"
@@ -527,22 +632,35 @@ export default function ManualForm({ onClose, onSuccess, perfilAtivo, unidadesEs
                           ? selecao.series.filter((i) => i !== serie)
                           : [...selecao.series, serie];
 
-                        const turmasValidas = getTurmasPorUnidadesESeries([unidade], novasSeries).map((t) => t.turma);
+                        const seriesMantidas = novasSeries.filter((item) => selecao.series.includes(item));
+                        const turmasValidas = getTurmasPorUnidadesESeries([unidade], seriesMantidas).map((t) => t.turma);
                         const novasTurmas = selecao.turmas.filter((t) => turmasValidas.includes(t));
 
                         setSelecao(chave, { series: novasSeries, turmas: novasTurmas });
+                        if (novasSeries.length) void carregarTurmas(unidade, novasSeries);
                       }}
                       className={chipClass(selecao.series.includes(serie))}
                     >
                       {serie}
                     </button>
-                  ))}
+                  )) : <span className="text-sm text-gray-500">Nenhum segmento está vinculado a esta matéria nesta unidade.</span>}
                 </div>
 
                 <p className="mb-2 text-sm font-medium text-gray-700">Turmas</p>
                 <div className="flex flex-wrap gap-1.5">
-                  {turmasDisponiveis.length === 0 ? (
-                    <span className="text-sm text-gray-500">Selecione as séries primeiro.</span>
+                  {obterErroDadosCadastro("turmas", unidade, selecao.series) ? (
+                    <span role="alert" className="text-sm text-rose-700">
+                      {obterErroDadosCadastro("turmas", unidade, selecao.series)}{" "}
+                      <button type="button" onClick={() => void carregarTurmas(unidade, selecao.series)} className="font-semibold underline">Tentar novamente</button>
+                    </span>
+                  ) : carregandoTurmas ? (
+                    <span className="text-sm text-gray-500">Carregando turmas dos segmentos selecionados...</span>
+                  ) : turmasDisponiveis.length === 0 ? (
+                    <span className="text-sm text-gray-500">
+                      {selecao.series.length
+                        ? "Nenhuma turma cadastrada para as séries selecionadas nesta unidade."
+                        : "Selecione as séries primeiro."}
+                    </span>
                   ) : (
                     turmasDisponiveis.map((turma) => (
                       <button

@@ -1,15 +1,17 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { serverTimestamp } from "firebase/firestore";
 import { BookOpen, FileSpreadsheet, MapPin, Upload } from "lucide-react";
-import { salvarSincronismo } from "../../../services/sincronismos";
+import { ehAbaAuxiliarSincronismo, salvarSincronismo } from "../../../services/sincronismos";
 import { useMaterias } from "../../../hooks/useMaterias";
 import { useSegmentos } from "../../../hooks/useSegmentos";
 import { useUnidades } from "../../../hooks/useUnidades";
 import { useBottomSheet } from "../../../hooks/useBottomSheet";
 import { permitirAcaoLocal } from "../../../utils/actionRateLimit";
+import { segmentoAbrangeTurma } from "../../../utils/turmas";
 import BottomSheetHandle from "../BottomSheetHandle";
 import { obterDataAtual } from "../../../config/dataAtual";
+import { useAnosLetivos } from "../../../hooks/useAnosLetivos";
 
 const normalizar = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 const field = "min-h-12 w-full rounded-xl border border-gray-200 bg-[#f7f7f7] px-4 py-3 text-sm font-medium text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-gray-400 focus:bg-white focus:ring-2 focus:ring-gray-100";
@@ -17,7 +19,19 @@ const field = "min-h-12 w-full rounded-xl border border-gray-200 bg-[#f7f7f7] px
 export default function SyncModal({ onClose, unidades = [], inline = false, embedded = false }) {
   const { closing, close } = useBottomSheet(onClose, 280, !inline);
   const [nome, setNome] = useState("");
-  const [ano, setAno] = useState(() => String(obterDataAtual().getFullYear()));
+  const { anosLetivos, carregandoAnos } = useAnosLetivos();
+  const anoAtualSistema = String(obterDataAtual().getFullYear());
+  const anoPadrao = anosLetivos.includes(anoAtualSistema)
+    ? anoAtualSistema
+    : [...anosLetivos]
+      .sort((a, b) => Number(b) - Number(a))
+      .find((anoLetivo) => Number(anoLetivo) <= Number(anoAtualSistema))
+      || [...anosLetivos].sort((a, b) => Number(b) - Number(a))[0]
+      || "";
+  const [ano, setAno] = useState("");
+  useEffect(() => {
+    if (!carregandoAnos && !ano && anoPadrao) setAno(anoPadrao);
+  }, [ano, anoPadrao, carregandoAnos]);
   const [materia, setMateria] = useState("");
   const [guias, setGuias] = useState([]);
   const [modoUnidades, setModoUnidades] = useState("todas");
@@ -43,11 +57,20 @@ export default function SyncModal({ onClose, unidades = [], inline = false, embe
     setErro("");
     try {
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: false });
-      const novasGuias = workbook.SheetNames.map((sheetName) => ({
-        nome: sheetName,
-        segmentos: opcoesSegmento.filter((serie) => normalizar(serie) === normalizar(sheetName)),
-        rows: XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: "", raw: false }),
-      }));
+      const novasGuias = workbook.SheetNames
+        .filter((sheetName) => !ehAbaAuxiliarSincronismo(sheetName))
+        .map((sheetName) => ({
+          nome: sheetName,
+          segmentos: opcoesSegmento.filter((serie) =>
+            normalizar(serie) === normalizar(sheetName) || segmentoAbrangeTurma(serie, sheetName)
+          ),
+          rows: XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: "", raw: false }),
+        }));
+      if (!novasGuias.length) {
+        setErro("Não foi encontrada nenhuma aba de série para importar.");
+        event.target.value = "";
+        return;
+      }
       if (novasGuias.reduce((total, guia) => total + guia.rows.length, 0) > 20000) throw new Error("A planilha excede o limite de 20 mil linhas.");
       setGuias(novasGuias);
       setNome((atual) => atual || file.name.replace(/\.[^.]+$/, ""));
@@ -60,8 +83,8 @@ export default function SyncModal({ onClose, unidades = [], inline = false, embe
   async function salvar(event) {
     event.preventDefault();
     setErro("");
-    if (!nome.trim() || !materia || !guias.length || !Number.isInteger(Number(ano)) || Number(ano) < 2026) {
-      setErro("Informe o nome, a matéria e o ano do sincronismo.");
+    if (!nome.trim() || !materia || !guias.length || !anosLetivos.includes(String(ano))) {
+      setErro("Informe o nome, a matéria e um ano cadastrado em calendário.");
       return;
     }
     if (modoUnidades === "uma" && !unidadeUnica) { setErro("Escolha a unidade deste sincronismo."); return; }
@@ -94,7 +117,21 @@ export default function SyncModal({ onClose, unidades = [], inline = false, embe
         <section className="space-y-5 border-b border-gray-200 pb-6">
           <h3 className="text-base font-semibold text-gray-900">Identificação</h3>
           <div className="grid gap-5 sm:grid-cols-2">
-            <label className="block space-y-2 text-sm font-medium text-gray-700">Ano<input type="number" min="2026" step="1" required value={ano} onChange={(e) => setAno(e.target.value)} className={field} /></label>
+            <label className="block space-y-2 text-sm font-medium text-gray-700">
+              Ano
+              <select
+                required
+                value={ano}
+                onChange={(e) => setAno(e.target.value)}
+                disabled={carregandoAnos || anosLetivos.length === 0}
+                className={field}
+              >
+                <option value="">Selecione o ano do calendário</option>
+                {[...anosLetivos].sort((a, b) => Number(b) - Number(a)).map((anoLetivo) => (
+                  <option key={anoLetivo} value={anoLetivo}>{anoLetivo}</option>
+                ))}
+              </select>
+            </label>
             <label className="block space-y-2 text-sm font-medium text-gray-700">Matéria<select required value={materia} onChange={(e) => setMateria(e.target.value)} disabled={carregandoMaterias} className={field}><option value="">{carregandoMaterias ? "Carregando…" : "Selecione"}</option>{materias.map((item) => <option key={item.key} value={item.key}>{item.nome}</option>)}</select></label>
           </div>
           <label className="block space-y-2 text-sm font-medium text-gray-700">Nome do sincronismo<input required value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Química 2027" className={field} /></label>

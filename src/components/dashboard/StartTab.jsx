@@ -56,8 +56,32 @@ function pertenceAoPeriodo(data, filtroPeriodo, dataReferencia, dataInicioCustom
   return false;
 }
 
-export default function StartTab() {
-  const { user } = useAuth();
+const DADOS_TOUR = {
+  user: {
+    uid: "tour-demo",
+    nome: "Professora Exemplo",
+    cargo: "professor",
+    cargos: ["professor"],
+    unidade: ["Unidade Aurora", "Unidade Horizonte"],
+    turmas: {
+      "Unidade Aurora": ["7º ano A"],
+      "Unidade Horizonte": ["8º ano B"],
+    },
+  },
+  stats: { concluidas: 8, pendentes: 3, justificadas: 1 },
+  porTurma: [
+    { nome: "7º ano A", unidade: "Unidade Aurora", c: 8, p: 3, j: 1 },
+    { nome: "8º ano B", unidade: "Unidade Horizonte", c: 6, p: 2, j: 1 },
+  ],
+  porUnidade: [
+    { nome: "Unidade Aurora", c: 8, p: 3, j: 1 },
+    { nome: "Unidade Horizonte", c: 6, p: 2, j: 1 },
+  ],
+};
+
+function StartTabLive({ tourDemo = false, onTourInteraction }) {
+  const { user: authenticatedUser } = useAuth();
+  const user = tourDemo ? DADOS_TOUR.user : authenticatedUser;
   const [filtroPeriodo, setFiltroPeriodo] = useState("mes");
   const [dataReferencia, setDataReferencia] = useState(obterDataAtual);
   const [dataInicioCustom, setDataInicioCustom] = useState("");
@@ -107,33 +131,40 @@ export default function StartTab() {
     : filtroPeriodo === "ano"
       ? String(dataReferencia.getFullYear())
       : `${dataReferencia.toLocaleDateString("pt-BR", { month: "long" })} ${dataReferencia.getFullYear()}`;
-  const [secoesVisiveis, setSecoesVisiveis] = useState({ resumo: true, turmas: true, unidades: true });
+  const [secoesVisiveis, setSecoesVisiveis] = useState(() => tourDemo
+    ? { resumo: false, turmas: false, unidades: false }
+    : { resumo: true, turmas: false, unidades: false });
   const algumaSecaoVisivel = Object.values(secoesVisiveis).some(Boolean);
-  const { checksDocumentos, carregandoChecks } = useChecksDoProfessor(user?.uid, periodoChecks, algumaSecaoVisivel);
-  const { isDiaLetivo, calendarios, carregandoCalendarios } = useCalendario(algumaSecaoVisivel);
+  const { checksDocumentos, carregandoChecks } = useChecksDoProfessor(user?.uid, periodoChecks, algumaSecaoVisivel && !tourDemo);
+  const { isDiaLetivo, calendarios, carregandoCalendarios } = useCalendario(algumaSecaoVisivel && !tourDemo);
 
-  const [statsReais, setStatsReais] = useState({
+  const [statsReais, setStatsReais] = useState(tourDemo ? DADOS_TOUR.stats : {
     concluidas: 0,
     pendentes: 0,
     justificadas: 0,
   });
-  const [carregandoStats, setCarregandoStats] = useState(true);
-  const [statsPorTurma, setStatsPorTurma] = useState([]);
-  const [statsPorUnidade, setStatsPorUnidade] = useState([]);
-  const alternarSecao = (secao) => setSecoesVisiveis((atuais) => ({ ...atuais, [secao]: !atuais[secao] }));
+  const [carregandoStats, setCarregandoStats] = useState(!tourDemo);
+  const [statsPorTurma, setStatsPorTurma] = useState(tourDemo ? DADOS_TOUR.porTurma : []);
+  const [statsPorUnidade, setStatsPorUnidade] = useState(tourDemo ? DADOS_TOUR.porUnidade : []);
+  const alternarSecao = (secao) => {
+    const visivel = !secoesVisiveis[secao];
+    setSecoesVisiveis((atuais) => ({ ...atuais, [secao]: !atuais[secao] }));
+    if (tourDemo && visivel) onTourInteraction?.(secao === "resumo" ? "overview" : secao);
+  };
 
   // Turmas ativas, respeitando as unidades e turmas inativas.
   const turmasAtivasPorUnidade = useMemo(() => obterTurmasAtivas(user), [user]);
   const userTurmas = useMemo(() => Object.values(turmasAtivasPorUnidade).flat(), [turmasAtivasPorUnidade]);
 
   useEffect(() => {
+    if (tourDemo) return undefined;
     if (!algumaSecaoVisivel) return undefined;
     if (carregandoChecks || carregandoCalendarios) {
       if (secoesVisiveis.resumo) setCarregandoStats(true);
       return undefined;
     }
 
-    if (!user || !userTurmas.length || !calendarios.length) {
+    if (!user || !userTurmas.length) {
       setStatsReais({ concluidas: 0, pendentes: 0, justificadas: 0 });
       setStatsPorTurma([]);
       setStatsPorUnidade([]);
@@ -183,6 +214,7 @@ export default function StartTab() {
         isDiaLetivo: (data, turma, _serie, unidade) =>
           isDiaLetivo(data, turma, extrairSerieTurma(turma) || turma, unidade),
         inicioVinculoTurma: (unidade, turma) => obterInicioVinculoTurma(user, unidade, turma),
+        incluirSemDados: true,
       });
 
       if (!cancelado) {
@@ -204,6 +236,7 @@ export default function StartTab() {
     return () => { cancelado = true; };
   }, [
     algumaSecaoVisivel,
+    tourDemo,
     user,
     userTurmas.length,
     turmasAtivasPorUnidade,
@@ -337,9 +370,14 @@ export default function StartTab() {
           porUnidade={statsPorUnidade}
           secoesVisiveis={secoesVisiveis}
           onAlternarSecao={alternarSecao}
+          tourDemo={tourDemo}
         />
 
       </div>
     </div>
   );
+}
+
+export default function StartTab({ tourDemo = false, onTourInteraction }) {
+  return <StartTabLive tourDemo={tourDemo} onTourInteraction={onTourInteraction} />;
 }

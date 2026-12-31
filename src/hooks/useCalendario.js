@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback } from "react";
 import { collection, query, where } from "firebase/firestore";
 import { db } from "../services/firebase";
 import { useAuth } from "./useAuth";
-import { getCachedData } from "../services/cache/cacheService";
+import { getCachedData, subscribeCacheCleared, subscribeCacheInvalidation } from "../services/cache/cacheService";
 import { subscribeCachedQuery } from "../services/cache/cacheSync";
 
 import {
@@ -45,6 +45,31 @@ function normalizarSerie(valor) {
   );
 }
 
+function assinarConsultaComCache(uid, chave, referencia, aoReceber, aoFalhar) {
+  let ativo = true;
+  let pararAssinatura;
+
+  getCachedData(uid, chave).then((cache) => {
+    if (!ativo) return;
+    if (cache) aoReceber(cache.data);
+    pararAssinatura = subscribeCachedQuery(
+      uid,
+      chave,
+      referencia,
+      (snapshot) => snapshot.docs.map((item) => ({ id: item.id, ...item.data() })),
+      (dados) => { if (ativo) aoReceber(dados); },
+      (erro) => { if (ativo) aoFalhar(erro); }
+    );
+  }).catch((erro) => {
+    if (ativo) aoFalhar(erro);
+  });
+
+  return () => {
+    ativo = false;
+    pararAssinatura?.();
+  };
+}
+
 export function useCalendario(enabled = true, unidadeAdicional = "") {
   const { user } = useAuth();
   const [calendarios, setCalendarios] = useState([]);
@@ -53,6 +78,22 @@ export function useCalendario(enabled = true, unidadeAdicional = "") {
   const [carregando, setCarregando] = useState(false);
   const [excecoesCompartilhadas, setExcecoesCompartilhadas] = useState([]);
   const [excecoesOwner, setExcecoesOwner] = useState("");
+  const [refreshVersion, setRefreshVersion] = useState(0);
+
+  useEffect(() => {
+    const pararInvalidacao = subscribeCacheInvalidation(({ prefix }) => {
+      if (prefix === "calendarios" || prefix === "excecoes_calendario:") {
+        setRefreshVersion((value) => value + 1);
+      }
+    });
+    const pararLimpeza = subscribeCacheCleared(({ uid }) => {
+      if (!uid || uid === user?.uid) setRefreshVersion((value) => value + 1);
+    });
+    return () => {
+      pararInvalidacao();
+      pararLimpeza();
+    };
+  }, [user?.uid]);
 
   const escopoExcecoes = JSON.stringify([...new Set([
     ...String(user?.unidade || "").split(","),
@@ -75,25 +116,19 @@ export function useCalendario(enabled = true, unidadeAdicional = "") {
     let ativo = true;
     setCalendariosUid(user.uid);
     setCarregando(true);
-    let recebeuSnapshot = false;
-    const cancelarEntrega = subscribeCachedQuery(
-      user.uid,
+    const parar = assinarConsultaComCache(
+      "public",
       "calendarios",
       collection(db, "calendarios"),
-      (snapshot) => snapshot.docs.map((item) => ({ id: item.id, ...item.data() })),
       (data) => {
-        recebeuSnapshot = true;
         if (ativo) { setCalendarios(data); setErroCarregamento(false); setCarregando(false); }
       },
       (error) => {
         if (ativo) { console.error("Erro ao sincronizar calendários:", error); setErroCarregamento(true); setCarregando(false); }
       }
     );
-    getCachedData(user.uid, "calendarios").then((record) => {
-      if (ativo && !recebeuSnapshot && record) { setCalendarios(record.data); setCarregando(false); }
-    }).catch((error) => console.warn("Erro ao abrir o cache de calendários:", error));
-    return () => { ativo = false; cancelarEntrega(); };
-  }, [user?.uid, enabled]);
+    return () => { ativo = false; parar(); };
+  }, [user?.uid, enabled, refreshVersion]);
 
   useEffect(() => {
     if (!enabled || !user?.uid) { setExcecoesCompartilhadas([]); return undefined; }
@@ -108,17 +143,11 @@ export function useCalendario(enabled = true, unidadeAdicional = "") {
       const stops = partesCache.map((grupo, index) => {
         const chaveParte = `${chaveExcecoes}:parte:${index}`;
         const consultaParte = query(collection(db, "excecoes_calendario"), where("unidade", "in", grupo));
-        const stop = subscribeCachedQuery(user.uid, chaveParte, consultaParte, (snapshot) => snapshot.docs.map((item) => ({ id: item.id, ...item.data() })), (data) => {
+        const parar = assinarConsultaComCache(user.uid, chaveParte, consultaParte, (data) => {
           partes[index] = data;
           if (active) { setExcecoesCompartilhadas(partes.flat()); setExcecoesOwner(ownerExcecoesAtual); }
         }, (error) => console.error("Erro ao sincronizar exceções de unidades:", error));
-        getCachedData(user.uid, chaveParte).then((record) => {
-          if (!active || !record || partes[index]) return;
-          partes[index] = record.data;
-          setExcecoesCompartilhadas(partes.flat());
-          setExcecoesOwner(ownerExcecoesAtual);
-        }).catch(() => {});
-        return stop;
+        return parar;
       });
       return () => { active = false; stops.forEach((stop) => stop()); };
     }
@@ -126,16 +155,11 @@ export function useCalendario(enabled = true, unidadeAdicional = "") {
       ? collection(db, "excecoes_calendario")
       : query(collection(db, "excecoes_calendario"), where("unidade", unidadesExcecoes.length === 1 ? "==" : "in", unidadesExcecoes.length === 1 ? unidadesExcecoes[0] : unidadesExcecoes.slice(0, 30)));
     let active = true;
-    let gotSnapshot = false;
-    const stop = subscribeCachedQuery(user.uid, chaveExcecoes, consulta, (snapshot) => snapshot.docs.map((item) => ({ id: item.id, ...item.data() })), (data) => {
-      gotSnapshot = true;
+    const parar = assinarConsultaComCache(user.uid, chaveExcecoes, consulta, (data) => {
       if (active) { setExcecoesCompartilhadas(data); setExcecoesOwner(ownerExcecoesAtual); }
     }, (error) => console.error("Erro ao sincronizar exceções compartilhadas:", error));
-    getCachedData(user.uid, chaveExcecoes).then((record) => {
-      if (active && !gotSnapshot && record) { setExcecoesCompartilhadas(record.data); setExcecoesOwner(ownerExcecoesAtual); }
-    }).catch(() => {});
-    return () => { active = false; stop(); };
-  }, [user?.uid, escopoExcecoes, enabled, podeVerTodasExcecoes, ownerExcecoesAtual, chaveExcecoes]);
+    return () => { active = false; parar(); };
+  }, [user?.uid, escopoExcecoes, enabled, podeVerTodasExcecoes, ownerExcecoesAtual, chaveExcecoes, refreshVersion]);
 
   const isDiaLetivo = useCallback(
     (dataObj, turmaNome, serieNome, unidadeNome) => {

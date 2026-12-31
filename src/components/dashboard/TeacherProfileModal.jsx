@@ -1,14 +1,13 @@
 
 // src/components/dashboard/TeacherProfileModal.jsx
 import { useState, useEffect, useMemo } from "react";
-import { collection, query, where, getDocs } from "firebase/firestore";
-import { db } from "../../services/firebase";
 import { useCalendario } from "../../hooks/useCalendario";
+import { useChecksDoProfessor } from "../../hooks/useChecksDoProfessor";
 import { parseTurmasPorUnidade, chaveTurma } from "../../utils/turmas";
 import { obterInicioVinculoTurma } from "../../utils/vinculosTurmaMateria";
 import { obterDataAtual, obterLimiteDePendencias } from "../../config/dataAtual";
 import { CalendarDays, Loader2, MessageCircle, Star, UserRound } from "lucide-react";
-import { agruparUnidades, extrairUnidades, unidadeDentroDoEscopo } from "../../utils/unidades";
+import { extrairUnidades, unidadeDentroDoEscopo } from "../../utils/unidades";
 import ModalShell from "./users/ModalShell";
 import ProfileTabs from "./profile/ProfileTabs";
 import ProfileCheckList from "./profile/ProfileCheckList";
@@ -49,6 +48,8 @@ function gerarDiasUteis(dataInicio, dataFim) {
 
 export default function TeacherProfileModal({ user, perfilAtivo, unidadesEscopo, onClose, onDirectMessage, onAddShortcut, podeAlterarCPF = false, podeEditarIdentidade = false, onCPFChanged, onIdentityChanged, modo = "historico" }) {
   const { isDiaLetivo, calendarios } = useCalendario();
+  const targetUid = user?.uid || user?.id;
+  const { checksDocumentos, carregandoChecks } = useChecksDoProfessor(targetUid, null, Boolean(targetUid));
 
   const [abaAtiva, setAbaAtiva] = useState("pendente");
   const [checksReais, setChecksReais] = useState([]);
@@ -137,52 +138,24 @@ export default function TeacherProfileModal({ user, perfilAtivo, unidadesEscopo,
       setErroCarregamento("");
 
       try {
-        const gruposUnidades = escopoRestrito ? agruparUnidades(unidadesPermitidas) : [null];
-        if (escopoRestrito && gruposUnidades.length === 0) {
+        if (carregandoChecks) return;
+        if (escopoRestrito && unidadesPermitidas.length === 0) {
           setChecksReais([]);
           setPendentesGerados([]);
           setCarregando(false);
           return;
         }
-
-        const camposUid = ["professorUid", "uid"];
-        const consultas = gruposUnidades.flatMap((grupo) => camposUid.map(async (campoUid) => {
-          const filtros = [where(campoUid, "==", user.uid || user.id)];
-          if (grupo?.length === 1) filtros.push(where("unidade", "==", grupo[0]));
-          else if (grupo?.length) filtros.push(where("unidade", "in", grupo));
-          try {
-            return await getDocs(query(collection(db, "checks"), ...filtros));
-          } catch (error) {
-            if (error.code !== "failed-precondition" || !grupo?.length) throw error;
-            const filtrosCompatibilidade = grupo.length === 1
-              ? [where("unidade", "==", grupo[0])]
-              : [where("unidade", "in", grupo)];
-            const snapshot = await getDocs(query(collection(db, "checks"), ...filtrosCompatibilidade));
-            const uidAlvo = user.uid || user.id;
-            const documentos = snapshot.docs.filter((documento) => {
-              const dado = documento.data();
-              return (dado.professorUid || dado.uid) === uidAlvo;
-            });
-            return { docs: documentos };
-          }
-        }));
-        const snapshots = await Promise.all(consultas);
-
-        if (cancelado) return;
-
-        const checksUnicos = new Map();
-        snapshots.forEach((snapshot) => snapshot.docs.forEach((d) => checksUnicos.set(d.id, d)));
         const listaChecks = [];
-
-        checksUnicos.forEach((d) => {
-          const data = d.data();
+        checksDocumentos.forEach((data) => {
           if (escopoRestrito && !unidadeDentroDoEscopo(data.unidade, unidadesPermitidas)) return;
-          const dataHora = data.dataHora
-            ? new Date(data.dataHora)
-            : null;
+          const dataHora = data.dataHora?.toDate?.()
+            ? data.dataHora.toDate()
+            : data.dataHora
+              ? new Date(data.dataHora)
+              : null;
 
           listaChecks.push({
-            id: d.id,
+            id: data.id,
             tipo: data.tipo || "aula",
             status: data.status || "pendente",
             disciplina: data.disciplina || "",
@@ -302,7 +275,7 @@ export default function TeacherProfileModal({ user, perfilAtivo, unidadesEscopo,
     return () => {
       cancelado = true;
     };
-  }, [user, perfilAtivo, escopoRestrito, unidadesPermitidas, calendarios, isDiaLetivo, turmasAtivasPorUnidade]);
+  }, [user, perfilAtivo, escopoRestrito, unidadesPermitidas, calendarios, isDiaLetivo, turmasAtivasPorUnidade, checksDocumentos, carregandoChecks]);
 
   const pendentesFiltrados = useMemo(
     () => pendentesGerados.filter((item) => !mesFiltro || String(item.dataReal || "").startsWith(mesFiltro)),
@@ -387,7 +360,7 @@ export default function TeacherProfileModal({ user, perfilAtivo, unidadesEscopo,
   
   return (
     <ModalShell
-      title="Perfil do professor"
+      title={modo === "historico" ? "Histórico de atividades" : "Perfil do usuário"}
       subtitle={user?.nome || "Usuário"}
       icon={UserRound}
       maxWidth="max-w-xl"

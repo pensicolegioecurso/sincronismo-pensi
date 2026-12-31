@@ -1,9 +1,19 @@
 import { doc, writeBatch, collection, query, where, getDocs, serverTimestamp, Timestamp, updateDoc, deleteDoc } from "firebase/firestore";
 import { db } from "./firebase";
 import { obterDataAtual, dataLocalString } from "../config/dataAtual";
-import { getCachedData, saveCachedData } from "./cache/cacheService";
+import { emitCacheUpdated, getCachedData, saveCachedData } from "./cache/cacheService";
 
 const CACHE_CHECKS_PROFESSOR = "checks:professor:historico-completo";
+
+function obterUltimaAtualizacao(checks) {
+  let ultima = null;
+  checks.forEach((check) => {
+    const valor = check?.atualizadoEm;
+    const millis = valor?.toMillis?.() ?? (typeof valor === "string" ? Date.parse(valor) : valor instanceof Date ? valor.getTime() : 0);
+    if (millis && (!ultima || millis > ultima)) ultima = millis;
+  });
+  return ultima ? new Date(ultima).toISOString() : null;
+}
 
 function limpar(s) {
   return String(s || "").trim().toLowerCase();
@@ -41,6 +51,7 @@ export async function salvarCheck({
   if (String(semanaIdx || "") > dataLocalString(obterDataAtual())) {
     throw new Error("Não é possível registrar check ou justificativa em uma data futura.");
   }
+
   const batch = writeBatch(db);
   const checksParaCache = [];
 
@@ -89,7 +100,7 @@ export async function salvarCheck({
 }
 
 export async function editarCheck(uid, check, texto) {
-  if (!uid || check?.professorUid !== uid) throw new Error("Não foi possível validar a propriedade deste registro.");
+  if (!uid || (check?.professorUid || check?.uid) !== uid) throw new Error("Não foi possível validar a propriedade deste registro.");
   const campo = check.tipo === "justificativa" ? "justificativa" : "observacao";
   const valor = String(texto ?? "").trim();
   if (campo === "justificativa" && !valor) throw new Error("A justificativa não pode ficar vazia.");
@@ -104,25 +115,39 @@ export async function editarCheck(uid, check, texto) {
 }
 
 export async function excluirCheck(uid, check) {
-  if (!uid || check?.professorUid !== uid) throw new Error("Não foi possível validar a propriedade deste registro.");
+  if (!uid || (check?.professorUid || check?.uid) !== uid) throw new Error("Não foi possível validar a propriedade deste registro.");
   await deleteDoc(doc(db, "checks", check.id));
   await atualizarCacheChecks(uid, (checksDocumentos) => checksDocumentos.delete(check.id));
 }
 
 async function atualizarCacheChecks(uid, atualizar) {
   const cached = await getCachedData(uid, CACHE_CHECKS_PROFESSOR);
+  if (!cached) return;
   const checksDocumentos = new Map((cached?.data?.checksDocumentos || [])
     .map(normalizarCheckCache)
     .filter(Boolean)
     .map((check) => [check.id, check]));
   atualizar(checksDocumentos);
   const documentos = [...checksDocumentos.values()];
-  await saveCachedData(uid, CACHE_CHECKS_PROFESSOR, {
+  const dados = {
     checksDocumentos: documentos,
     checksSet: new Set(documentos
       .filter((check) => check.tipo !== "justificativa" || check.decisaoJustificativa === "aprovada")
       .map((check) => check.id)),
-  }, cached?.metadata || {});
+  };
+  const metadata = {
+    ...(cached?.metadata || {}),
+    latestUpdatedAt: obterUltimaAtualizacao(documentos) || cached?.metadata?.latestUpdatedAt || null,
+  };
+  await saveCachedData(uid, CACHE_CHECKS_PROFESSOR, dados, metadata);
+  emitCacheUpdated(uid, CACHE_CHECKS_PROFESSOR, dados, metadata);
+}
+
+export async function atualizarCheckDoCacheProfessor(uid, check) {
+  if (!uid || !check?.id) return;
+  await atualizarCacheChecks(uid, (checksDocumentos) => {
+    checksDocumentos.set(check.id, { ...checksDocumentos.get(check.id), ...check });
+  });
 }
 
 export function transformarChecksSnapshot(snap) {
@@ -133,7 +158,11 @@ export function transformarChecksSnapshot(snap) {
     documentos.push({ id: documento.id, ...dados });
     if (dados.tipo !== "justificativa" || dados.decisaoJustificativa === "aprovada") checks.add(documento.id);
   });
-  return { checksSet: checks, checksDocumentos: documentos };
+  return {
+    checksSet: checks,
+    checksDocumentos: documentos,
+    latestUpdatedAt: obterUltimaAtualizacao(documentos),
+  };
 }
 
 export function criarConsultaChecksDoProfessor(uid, atualizadoDesde = null) {
@@ -142,10 +171,47 @@ export function criarConsultaChecksDoProfessor(uid, atualizadoDesde = null) {
   return query(collection(db, "checks"), ...filtros);
 }
 
+export function criarConsultasChecksDoProfessor(uid, atualizadoDesde = null) {
+  const atualizacao = atualizadoDesde ? Timestamp.fromDate(new Date(atualizadoDesde)) : null;
+  const professorUid = query(
+    collection(db, "checks"),
+    where("professorUid", "==", uid),
+    ...(atualizacao ? [where("atualizadoEm", ">=", atualizacao)] : [])
+  );
+  const legadoUid = query(
+    collection(db, "checks"),
+    where("uid", "==", uid)
+  );
+  return { professorUid, legadoUid };
+}
+
 export function criarConsultaJustificativasDoProfessor(uid) {
   return query(collection(db, "checks"), where("professorUid", "==", uid), where("tipo", "==", "justificativa"));
 }
 
-export async function carregarChecksDoProfessor(uid) {
-  return transformarChecksSnapshot(await getDocs(criarConsultaChecksDoProfessor(uid)));
+export async function carregarChecksDoProfessor(uid, atualizadoDesde = null) {
+  const consultas = criarConsultasChecksDoProfessor(uid, atualizadoDesde);
+  const [professorUidSnap, legadoUidSnap] = await Promise.all([
+    getDocs(consultas.professorUid),
+    getDocs(consultas.legadoUid),
+  ]);
+  const limite = atualizadoDesde ? Date.parse(atualizadoDesde) : null;
+  const porId = new Map();
+  for (const snapshot of [professorUidSnap, legadoUidSnap]) {
+    snapshot.docs.forEach((documento) => {
+      const dados = documento.data();
+      const atualizadoEm = dados.atualizadoEm?.toMillis?.()
+        ?? (typeof dados.atualizadoEm === "string" ? Date.parse(dados.atualizadoEm) : dados.atualizadoEm instanceof Date ? dados.atualizadoEm.getTime() : 0);
+      if (limite && (!atualizadoEm || atualizadoEm < limite)) return;
+      porId.set(documento.id, { id: documento.id, ...dados });
+    });
+  }
+  const documentos = [...porId.values()];
+  return {
+    checksSet: new Set(documentos
+      .filter((dados) => dados.tipo !== "justificativa" || dados.decisaoJustificativa === "aprovada")
+      .map((dados) => dados.id)),
+    checksDocumentos: documentos,
+    latestUpdatedAt: obterUltimaAtualizacao(documentos),
+  };
 }

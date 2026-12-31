@@ -10,7 +10,7 @@ import BottomSheetHandle from "../dashboard/BottomSheetHandle";
 
 export default function CalendarDetailPanel({
   semData, diaIdx, currentModelo, currentAulas, currentCaps, currentSemanas,
-  currentAulaIdx, checksSet, onCheck, disciplinaAtualKey, currentSheetName,
+  checksSet, onCheck, disciplinaAtualKey, currentSheetName,
   weekIdx, unidadeSelecionada,
   isDiaLetivo, turmaSelecionada, serie, podeRegistrarChecks = true, alvosCheck = [],
   checksDocumentos = [], onEditarCheck, onExcluirCheck,
@@ -227,8 +227,8 @@ export default function CalendarDetailPanel({
           onClick={() => abrirModal("aula", aulaKey)} 
           className="group inline-flex items-center gap-2 px-4 py-2.5 bg-[#111] text-white rounded-xl text-[12px] font-bold hover:bg-black transition-all shadow-sm"
         >
-          <CheckCircle2 className="w-4 h-4 text-green-400" strokeWidth={2.5} /> 
-          Dar Aula
+          <CheckCircle2 className="w-4 h-4 text-green-400" strokeWidth={2.5} />
+          Dar check
         </button>
         
         <button 
@@ -236,8 +236,8 @@ export default function CalendarDetailPanel({
           onClick={() => abrirModal("justificativa", aulaKey)} 
           className="inline-flex items-center gap-2 px-4 py-2.5 bg-white text-gray-800 border border-gray-200 rounded-xl text-[12px] font-bold hover:bg-gray-50 transition-all shadow-sm"
         >
-          <MessageSquare className="w-4 h-4 text-amber-500" strokeWidth={2.5} /> 
-          Justificar
+          <MessageSquare className="w-4 h-4 text-amber-500" strokeWidth={2.5} />
+          Justificativa
         </button>
         </div>
       </div>
@@ -297,12 +297,12 @@ export default function CalendarDetailPanel({
 
           {currentModelo === "semana" && (
             <section className="space-y-4">
-              <h4 className="text-sm font-bold text-gray-900">Campos do módulo</h4>
+              <h4 className="text-sm font-bold text-gray-900">Campos do planejamento semanal</h4>
               {Object.entries(camposRascunho.semanas || {}).map(([numero, campos]) => (
                 <div key={numero} className="space-y-3 rounded-xl border border-gray-200 p-4">
-                  <p className="text-sm font-bold text-gray-900">Módulo {numero}</p>
+                  <p className="text-sm font-bold text-gray-900">{campos.rotuloModulo || "Módulo"} {numero}</p>
                   {[
-                    ["modulo", "Nome do módulo"],
+                    ["modulo", campos.rotuloModulo === "Livro/Capítulo" ? "Livro/Capítulo" : "Nome do módulo"],
                     ["tema", "Tema"],
                     ["divisao", "Divisão do conteúdo"],
                     ["objetivos", "Objetivos de aprendizagem"],
@@ -525,7 +525,6 @@ export default function CalendarDetailPanel({
                     tagDia,
                     currentModelo,
                     currentSemanas,
-                    currentAulaIdx,
                     currentAulas,
                     camposConteudo
                   ));
@@ -578,7 +577,7 @@ export default function CalendarDetailPanel({
 
         <div className="p-6 sm:p-8 flex-1 overflow-y-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:'none'] [scrollbar-width:'none']">
           {currentModelo === "semana"
-            ? renderDetalheSemana(tagDia, currentSemanas, currentAulaIdx, semData, renderizarAcoes, itensVisiveis, () => setItensVisiveis((n) => n + 12), camposConteudo)
+            ? renderDetalheSemana(tagDia, currentSemanas, semData, renderizarAcoes, itensVisiveis, () => setItensVisiveis((n) => n + 12), camposConteudo)
             : renderDetalheAula(tagDia, currentAulas, currentCaps, renderizarAcoes, semData, itensVisiveis, () => setItensVisiveis((n) => n + 12), camposConteudo)}
           {caixinhasConteudo.length > 0 && (
             <section className="mt-8 space-y-3">
@@ -682,7 +681,7 @@ function renderDetalheAula(tagDia, currentAulas, currentCaps, renderizarAcoes, s
   return <div>{blocos}</div>;
 }
 
-function renderDetalheSemana(tagDia, currentSemanas, currentAulaIdx, semData, renderizarAcoes, limite, carregarMais, camposConteudo = {}) {
+function renderDetalheSemana(tagDia, currentSemanas, semData, renderizarAcoes, limite, carregarMais, camposConteudo = {}) {
   const ref = resolverReferencia(tagDia);
   if (!ref.nums.length && ehMarcadorProva(tagDia)) {
     const ementaDaLinha = semData?.ementas || tagDia;
@@ -699,18 +698,9 @@ function renderDetalheSemana(tagDia, currentSemanas, currentAulaIdx, semData, re
     return <div className="text-center text-gray-500 font-medium text-[14px] py-8 bg-gray-50 border border-dashed border-gray-200 rounded-xl">Este dia refere-se a evento/recesso/feriado/avaliação/revisão.</div>;
   }
 
-  let tipo = ref.tipo;
-  if (tipo === "numero") { tipo = ref.nums.some((n) => currentAulaIdx[n]) ? "aula" : "semana"; }
-
   const alvos = new Map();
-  ref.nums.forEach((n) => {
-    if (tipo === "semana") { if (currentSemanas[n]) alvos.set(n, null); }
-    else {
-      const s = (currentAulaIdx[n] || [])[0];
-      if (s === undefined) return;
-      if (!alvos.has(s)) alvos.set(s, new Set());
-      alvos.get(s).add(n);
-    }
+  ref.nums.forEach((numero) => {
+    if (currentSemanas[numero]) alvos.set(numero, null);
   });
 
   const blocos = [];
@@ -727,16 +717,21 @@ function renderDetalheSemana(tagDia, currentSemanas, currentAulaIdx, semData, re
     if (!d) return;
 
     const modulo = String(d.modulo || "").trim();
+    const rotuloModulo = d.rotuloModulo || "Módulo";
     const tituloModulo = modulo
-      ? (/^m[oó]dulo\b/i.test(modulo) ? modulo : `Módulo ${modulo}`)
-      : `Módulo ${s}`;
-    let aulas = d.aulas.length ? d.aulas : [{ num: null, key: "S" + s, texto: d.divisao || "Conteúdo da semana" }];
+      ? (rotuloModulo === "Módulo" && /^m[oó]dulo\b/i.test(modulo) ? modulo : `${rotuloModulo} ${modulo}`)
+      : `${rotuloModulo} ${s}`;
+    let aulas = d.aulas.length
+      ? d.aulas
+      : d.divisao
+        ? [{ num: null, key: "S" + s, texto: d.divisao }]
+        : rotuloModulo === "Livro/Capítulo" ? [] : [{ num: null, key: "S" + s, texto: "Conteúdo da semana" }];
     if (foco && d.aulas.length) { aulas = aulas.filter((a) => foco.has(a.num)); }
 
     blocos.push(
       <div key={s} className="mb-8 last:mb-0">
         <h3 className="text-[15px] font-bold text-[#111] mb-4">{tituloModulo}</h3>
-        {d.tema && <p className="text-[14px] mb-4 font-medium text-gray-600"><strong className="text-gray-400 text-[11px] uppercase tracking-wider block mb-1">Tema</strong>{d.tema}</p>}
+        {d.tema && <p className="text-[14px] mb-4 font-medium text-gray-600"><strong className="text-gray-400 text-[11px] uppercase tracking-wider block mb-1">{rotuloModulo === "Livro/Capítulo" ? "Título do capítulo" : "Tema"}</strong>{d.tema}</p>}
         <div className="space-y-4 mb-6">
         {aulas.slice(0, limite).map((a, i) => (
             <div key={i} className="flex flex-col gap-3 pb-4 border-b border-gray-100 last:border-0 last:pb-0">
@@ -765,18 +760,15 @@ function renderDetalheSemana(tagDia, currentSemanas, currentAulaIdx, semData, re
   return <div>{blocos}</div>;
 }
 
-function criarCamposRascunho(tagDia, modelo, currentSemanas, currentAulaIdx, currentAulas, camposConteudo = {}) {
+function criarCamposRascunho(tagDia, modelo, currentSemanas, currentAulas, camposConteudo = {}) {
   const resultado = { semanas: {}, aulas: {} };
   if (modelo === "semana") {
     const ref = resolverReferencia(tagDia);
     const numeros = ref.nums || [];
-    numeros.forEach((numero) => {
-      let semana = numero;
-      if (ref.tipo === "aula" || (ref.tipo === "numero" && currentAulaIdx?.[numero])) {
-        semana = currentAulaIdx?.[numero]?.[0];
-      }
-      if (!semana || !currentSemanas?.[semana]) return;
+    numeros.forEach((semana) => {
+      if (!currentSemanas?.[semana]) return;
       resultado.semanas[semana] = {
+        rotuloModulo: String(currentSemanas[semana].rotuloModulo || "Módulo"),
         modulo: String(currentSemanas[semana].modulo || ""),
         tema: String(currentSemanas[semana].tema || ""),
         divisao: String(currentSemanas[semana].divisao || ""),

@@ -1,12 +1,31 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  Building2, Users, CheckCircle2, Clock3, FileCheck2, Search,
+  Building2, CheckCircle2, Clock3, FileCheck2, Search,
   RotateCcw, SlidersHorizontal, ChevronDown, CalendarDays, UserRound, Activity,
-  ArrowLeft, MessageSquareText,
+  ArrowLeft, MessageSquareText, Eye, EyeOff,
 } from "lucide-react";
+import { where } from "firebase/firestore";
+import { useAuth } from "../../../hooks/useAuth";
+import { useFirestorePagination } from "../../../hooks/useFirestorePagination";
+import { filtrarRegistrosPorAno, obterAnoLetivoAtual } from "../../../utils/anoLetivo";
+import { normalizarTurma, normalizarUnidadeParaBusca } from "../../../utils/turmas";
 
 function normalizarTexto(valor) {
   return String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+}
+
+function nomeCompletoTurma(turma) {
+  const nome = String(turma.turma || "").trim();
+  if (!nome) return "";
+
+  const serie = String(turma.serie || "").trim();
+  const turno = String(turma.turno || "").trim();
+  const nomeComSerie = serie && !normalizarTurma(nome).startsWith(normalizarTurma(serie))
+    ? `${serie} ${nome}`
+    : nome;
+  return turno && !normalizarTurma(nomeComSerie).endsWith(normalizarTurma(turno))
+    ? `${nomeComSerie} - ${turno}`
+    : nomeComSerie;
 }
 
 function obterObservacao(item) {
@@ -29,10 +48,10 @@ const STATUS = [
 const inputClass = "min-w-0 w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-gray-800 outline-none transition focus:border-black cursor-pointer";
 const HISTORICO_VAZIO = [];
 
-function CircularProgress({ percent, size = 96, stroke = 10 }) {
+function CircularProgress({ percent, visible = false, size = 96, stroke = 10 }) {
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (Math.min(percent, 100) / 100) * circumference;
+  const offset = circumference - (Math.min(visible ? percent : 0, 100) / 100) * circumference;
   const color = "#000000";
 
   return (
@@ -42,15 +61,17 @@ function CircularProgress({ percent, size = 96, stroke = 10 }) {
         <circle cx={size / 2} cy={size / 2} r={radius} stroke={color} strokeWidth={stroke} fill="none" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={offset} className="transition-all duration-700" />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-base font-medium tabular-nums text-gray-700">{percent}%</span>
+        <span className="text-base font-medium tabular-nums text-gray-700">{visible ? `${percent}%` : "•••"}</span>
       </div>
     </div>
   );
 }
 
-export default function UnitDetailsModal({ unidade, onClose }) {
+export default function UnitDetailsModal({ unidade, onClose, visivel = false, onAlternarVisibilidade, carregando = false, erro = "" }) {
+  const { user } = useAuth();
   const [aba, setAba] = useState("unidade");
   const [turmaAberta, setTurmaAberta] = useState(null);
+  const [limitePorUnidade, setLimitePorUnidade] = useState({ unidade: "", valor: 10 });
   const [filtroTurma, setFiltroTurma] = useState("Todas");
   const [filtroStatus, setFiltroStatus] = useState("Todos");
   const [filtroProfessor, setFiltroProfessor] = useState("");
@@ -60,17 +81,65 @@ export default function UnitDetailsModal({ unidade, onClose }) {
   const [dataFim, setDataFim] = useState("");
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
 
+  const unidadeKey = unidade?.nome || "";
+  const anoLetivo = obterAnoLetivoAtual();
+  const restricoesTurmas = useMemo(
+    () => unidadeKey ? [where("unidade", "==", unidadeKey)] : [],
+    [unidadeKey]
+  );
+  const {
+    items: itensTurmas,
+    loading: carregandoTurmas,
+    error: erroTurmas,
+    hasMore: temMaisTurmas,
+    loadMore: carregarMaisTurmas,
+    reload: recarregarTurmas,
+  } = useFirestorePagination({
+    uid: user?.uid,
+    enabled: aba === "turmas" && Boolean(unidadeKey && user?.uid),
+    collectionName: "turmas_escolares",
+    cachePrefix: "turmas_escolares:",
+    cacheKey: `catalogo:${normalizarUnidadeParaBusca(unidadeKey)}`,
+    constraints: restricoesTurmas,
+  });
+
   const historico = unidade?.historico || HISTORICO_VAZIO;
 
-  const turmas = useMemo(() => [...new Set(unidade?.turmas || [])].sort((a, b) => a.localeCompare(b, "pt-BR")), [unidade]);
+  const turmasDoCatalogo = useMemo(
+    () => filtrarRegistrosPorAno(itensTurmas, anoLetivo)
+      .filter((turma) => normalizarUnidadeParaBusca(turma.unidade) === normalizarUnidadeParaBusca(unidadeKey))
+      .map(nomeCompletoTurma)
+      .filter(Boolean),
+    [itensTurmas, anoLetivo, unidadeKey]
+  );
+  const turmas = useMemo(() => {
+    const turmasComDados = new Map();
+    historico.forEach((registro) => {
+      const nome = String(registro.turma || "").trim();
+      const chave = normalizarTurma(nome);
+      if (chave && !turmasComDados.has(chave)) turmasComDados.set(chave, nome);
+    });
+    const nomesCatalogados = new Map(turmasDoCatalogo.map((turma) => [normalizarTurma(turma), turma]));
+    return [...turmasComDados].map(([chave, nome]) => nomesCatalogados.get(chave) || nome)
+      .sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [historico, turmasDoCatalogo]);
+
+  const limiteTurmas = limitePorUnidade.unidade === unidadeKey ? limitePorUnidade.valor : 10;
+  const turmasVisiveis = turmas.slice(0, limiteTurmas);
   const professores = useMemo(() => [...new Set(historico.map((item) => item.responsavel).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR")), [historico]);
   const atividades = useMemo(() => [...new Set(historico.map((item) => item.tipo).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR")), [historico]);
+
+  useEffect(() => {
+    if (aba === "turmas" && !carregandoTurmas && temMaisTurmas && turmas.length < limiteTurmas && itensTurmas.length > 0) {
+      carregarMaisTurmas();
+    }
+  }, [aba, carregandoTurmas, temMaisTurmas, turmas.length, limiteTurmas, itensTurmas.length, carregarMaisTurmas]);
 
   const historicoBase = useMemo(() => {
     const termoProfessor = normalizarTexto(filtroProfessor);
     const termoBusca = normalizarTexto(busca);
     return historico.filter((item) => {
-      if (filtroTurma !== "Todas" && normalizarTexto(item.turma) !== normalizarTexto(filtroTurma)) return false;
+      if (filtroTurma !== "Todas" && normalizarTurma(item.turma) !== normalizarTurma(filtroTurma)) return false;
       if (termoProfessor && !normalizarTexto(item.responsavel).includes(termoProfessor)) return false;
       if (filtroAtividade !== "Todas" && item.tipo !== filtroAtividade) return false;
       if (dataInicio && item.data < dataInicio) return false;
@@ -119,11 +188,6 @@ export default function UnitDetailsModal({ unidade, onClose }) {
   function selecionarDataInicio(valor) { setDataInicio(valor); if (dataFim && valor && valor > dataFim) setDataFim(valor); }
   function selecionarDataFim(valor) { setDataFim(valor); if (dataInicio && valor && valor < dataInicio) setDataInicio(valor); }
 
-  const abas = [
-    { id: "unidade", label: "Geral" },
-    { id: "turmas", label: "Turmas" },
-  ];
-
   if (!unidade) return null;
 
   return (
@@ -133,12 +197,26 @@ export default function UnitDetailsModal({ unidade, onClose }) {
           <h1 className="truncate text-2xl font-bold tracking-tight text-gray-950">{unidade.nome}</h1>
           <p className="mt-1 text-sm text-gray-500">Regional: {unidade.regional || "Não atribuído"}</p>
         </div>
-        <button type="button" onClick={onClose} className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50" aria-label="Voltar para a Visão Geral">
-          <ArrowLeft size={16} /> Voltar
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={onAlternarVisibilidade}
+            aria-label={visivel ? "Ocultar estatísticas da unidade" : "Exibir estatísticas da unidade"}
+            aria-pressed={visivel}
+            className="rounded-lg p-2 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900"
+          >
+            {visivel ? <EyeOff size={16} /> : <Eye size={16} />}
+          </button>
+          <button type="button" onClick={onClose} className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50" aria-label="Voltar para a Visão Geral">
+            <ArrowLeft size={16} /> Voltar
+          </button>
+        </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto hide-scrollbar">
+      {carregando ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-gray-500" role="status">Carregando os dados desta unidade...</div>
+      ) : <div className="min-h-0 flex-1 overflow-y-auto hide-scrollbar">
+        {erro && <p role="alert" className="mb-4 rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-700">{erro}</p>}
         <div className="pb-5">
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             {turmaAberta ? (
@@ -151,15 +229,7 @@ export default function UnitDetailsModal({ unidade, onClose }) {
                   <p className="truncate text-xs text-gray-500">{turmaAberta}</p>
                 </div>
               </div>
-            ) : (
-              <div className="flex rounded-xl bg-gray-100 p-1">
-                {abas.map((item) => (
-                  <button key={item.id} onClick={() => setAba(item.id)} className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${aba === item.id ? "bg-white text-gray-950" : "text-gray-500 hover:text-gray-800"}`}>
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            )}
+            ) : null}
             <button type="button" onClick={() => setFiltrosAbertos(!filtrosAbertos)} className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${filtrosAbertos || temFiltros ? "bg-gray-100 text-gray-900" : "bg-transparent text-gray-500 hover:bg-gray-100"}`}>
               <SlidersHorizontal size={14} /> Filtros
               {temFiltros && <span className="h-1.5 w-1.5 rounded-full bg-black" />}
@@ -170,10 +240,12 @@ export default function UnitDetailsModal({ unidade, onClose }) {
           {!turmaAberta && <div className="mb-6 rounded-2xl border border-gray-100 bg-white p-5">
             <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
               <div className="flex flex-col items-center sm:items-start">
-                <span className="mb-1 text-xs font-medium text-gray-500">Total de registros</span>
-                <span className="text-3xl font-semibold tabular-nums text-gray-900">{total}</span>
+                <div className="mb-1 flex items-center gap-2">
+                  <span className="text-xs font-medium text-gray-500">Total de registros</span>
+                </div>
+                <span className="text-3xl font-semibold tabular-nums text-gray-900">{visivel ? total : "•••"}</span>
               </div>
-              <CircularProgress percent={percentual} />
+              <CircularProgress percent={percentual} visible={visivel} />
             </div>
             <div className="mt-6 grid grid-cols-3 gap-3 border-t border-gray-100 pt-6">
               {STATUS.map((item) => {
@@ -183,7 +255,7 @@ export default function UnitDetailsModal({ unidade, onClose }) {
                     <div className={`mb-2 flex items-center gap-1.5 text-[11px] font-medium ${item.color}`}>
                       <Icon size={14} /> {item.label}
                     </div>
-                    <span className="text-lg font-medium tabular-nums text-gray-800">{estatisticas[item.id]}</span>
+                    <span className="text-lg font-medium tabular-nums text-gray-800">{visivel ? estatisticas[item.id] : "•••"}</span>
                   </div>
                 );
               })}
@@ -254,10 +326,22 @@ export default function UnitDetailsModal({ unidade, onClose }) {
             <div className="space-y-2">
               <div className="mb-4 flex items-center justify-between px-1">
                 <h3 className="text-sm font-semibold text-gray-900">Desempenho por turma</h3>
-                <span className="text-xs text-gray-400">{turmas.length} turmas</span>
               </div>
-              {turmas.map((turma) => {
-                const registros = historicoBase.filter((i) => normalizarTexto(i.turma) === normalizarTexto(turma));
+          {carregandoTurmas && turmas.length === 0 && (
+            <p className="rounded-2xl border border-gray-100 bg-white p-6 text-center text-sm text-gray-500" role="status">
+              Carregando turmas…
+            </p>
+          )}
+          {erroTurmas && turmas.length === 0 && (
+            <div className="rounded-2xl border border-rose-100 bg-rose-50 p-5 text-center">
+              <p className="mb-3 text-sm text-rose-700">Não foi possível carregar as turmas desta unidade.</p>
+              <button type="button" onClick={recarregarTurmas} className="text-xs font-semibold text-rose-700 underline">
+                Tentar novamente
+              </button>
+            </div>
+          )}
+              {turmasVisiveis.map((turma) => {
+            const registros = historicoBase.filter((i) => normalizarTurma(i.turma) === normalizarTurma(turma));
                 const qtd = {
                   realizado: registros.filter((i) => i.status === "realizado").length,
                   pendente: registros.filter((i) => i.status === "pendente").length,
@@ -268,27 +352,50 @@ export default function UnitDetailsModal({ unidade, onClose }) {
                 return (
                   <div key={turma} className="rounded-xl border border-gray-100 bg-white px-4 py-3">
                     <div className="mb-2 flex items-center justify-between">
-                      <div>
+                      <div className="min-w-0">
                         <button type="button" onClick={() => abrirTurma(turma)} className="text-left text-sm font-medium text-gray-900 transition hover:text-gray-600">{turma}</button>
-                        <p className="mt-0.5 text-[11px] text-gray-400">{soma} registros</p>
+                        <p className="mt-0.5 text-[11px] text-gray-400">{visivel ? soma : "•••"} registros</p>
                       </div>
-                      <span className="text-sm font-medium tabular-nums text-gray-600">{pct}%</span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium tabular-nums text-gray-600">{visivel ? `${pct}%` : "•••"}</span>
+                      </div>
                     </div>
                     <div className="mb-3 h-1 w-full overflow-hidden rounded-full bg-gray-100">
-                      <div className="h-full rounded-full bg-black transition-all" style={{ width: `${pct}%` }} />
+                      <div className="h-full rounded-full bg-black transition-all" style={{ width: `${visivel ? pct : 0}%` }} />
                     </div>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                       {STATUS.map((item) => (
-                        <button key={item.id} onClick={() => selecionarStatusTurma(turma, item.id)} aria-label={`${item.label}: ${qtd[item.id]} registros em ${turma}`} className="flex items-center gap-1 rounded-md py-1 text-left transition hover:text-gray-950">
+                        <button key={item.id} onClick={() => selecionarStatusTurma(turma, item.id)} aria-label={visivel ? `${item.label}: ${qtd[item.id]} registros em ${turma}` : `${item.label} em ${turma}`} className="flex items-center gap-1 rounded-md py-1 text-left transition hover:text-gray-950">
                           <span className="text-[11px] font-medium text-gray-500">{item.label}</span>
-                          <span className="text-[11px] tabular-nums text-gray-700">{qtd[item.id]}</span>
+                          <span className="text-[11px] tabular-nums text-gray-700">{visivel ? qtd[item.id] : "•••"}</span>
                         </button>
                       ))}
                     </div>
                   </div>
                 );
               })}
-              {!turmas.length && <p className="rounded-2xl border border-dashed border-gray-200 bg-white p-6 text-center text-sm text-gray-400">Nenhuma turma cadastrada.</p>}
+              {!carregandoTurmas && !erroTurmas && !turmas.length && <p className="rounded-2xl border border-dashed border-gray-200 bg-white p-6 text-center text-sm text-gray-400">Nenhuma turma com dados nesta unidade.</p>}
+              {(turmasVisiveis.length < turmas.length || temMaisTurmas) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLimitePorUnidade((atual) => ({
+                      unidade: unidadeKey,
+                      valor: (atual.unidade === unidadeKey ? atual.valor : 10) + 10,
+                    }));
+                    if (limiteTurmas >= turmas.length && temMaisTurmas) carregarMaisTurmas();
+                  }}
+                  disabled={carregandoTurmas}
+                  className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-xs font-semibold text-gray-600 transition hover:bg-gray-50"
+                >
+                  {carregandoTurmas ? "Carregando…" : "Carregar mais turmas"}
+                </button>
+              )}
+              {erroTurmas && turmas.length > 0 && (
+                <button type="button" onClick={recarregarTurmas} className="w-full py-2 text-xs font-semibold text-rose-700">
+                  Falha ao carregar mais turmas. Tentar novamente
+                </button>
+              )}
             </div>
           )}
 
@@ -305,23 +412,17 @@ export default function UnitDetailsModal({ unidade, onClose }) {
                 <p className="mt-1 text-xs text-gray-400">Regional: {unidade.regional || "Não atribuído"}</p>
               </div>
               <div className="rounded-2xl border border-gray-100 bg-white p-4">
-                <div className="mb-2 flex items-center gap-2 text-xs font-medium text-gray-500">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gray-100 text-gray-600">
-                    <Users size={14} />
-                  </span>
-                  Estrutura
+                <div className="mb-1 flex items-center justify-between text-xs font-medium text-gray-500">
+                  Registros no período
                 </div>
-                <p className="text-xl font-medium tabular-nums text-gray-800">{turmas.length}</p>
-                <p className="text-xs text-gray-500">Turmas cadastradas</p>
-              </div>
-              <div className="rounded-2xl border border-gray-100 bg-white p-4">
-                <p className="mb-1 text-xs font-medium text-gray-500">Registros no período</p>
-                <p className="text-xl font-medium tabular-nums text-gray-800">{total}</p>
+                <p className="text-xl font-medium tabular-nums text-gray-800">{visivel ? total : "•••"}</p>
                 <p className="text-xs text-gray-500">Considerando os filtros selecionados</p>
               </div>
               <div className="rounded-2xl border border-gray-100 bg-white p-4">
-                <p className="mb-1 text-xs font-medium text-gray-500">Professores encontrados</p>
-                <p className="text-xl font-medium tabular-nums text-gray-800">{new Set(historicoBase.map((item) => item.responsavel).filter(Boolean)).size}</p>
+                <div className="mb-1 flex items-center justify-between text-xs font-medium text-gray-500">
+                  Professores encontrados
+                </div>
+                <p className="text-xl font-medium tabular-nums text-gray-800">{visivel ? new Set(historicoBase.map((item) => item.responsavel).filter(Boolean)).size : "•••"}</p>
                 <p className="text-xs text-gray-500">Com registros no período</p>
               </div>
               <button onClick={() => setAba("turmas")} className="flex items-center justify-between rounded-2xl border border-gray-100 bg-white p-4 text-left transition hover:bg-gray-50 sm:col-span-2">
@@ -339,7 +440,9 @@ export default function UnitDetailsModal({ unidade, onClose }) {
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
                 <div>
                   <h3 className="text-sm font-semibold text-gray-900">Registros encontrados</h3>
-                  <p className="text-[11px] text-gray-400">{historicoFiltrado.length} resultados</p>
+                  <div className="flex items-center gap-1">
+                    <p className="text-[11px] text-gray-400">{visivel ? historicoFiltrado.length : "•••"} resultados</p>
+                  </div>
                 </div>
                 {filtroStatus !== "Todos" && (
                   <button onClick={() => setFiltroStatus("Todos")} className="rounded-full border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-medium text-gray-500 transition hover:bg-gray-50 hover:text-gray-900">Limpar status</button>
@@ -382,7 +485,7 @@ export default function UnitDetailsModal({ unidade, onClose }) {
             </div>
           )}
         </div>
-      </div>
+      </div>}
     </section>
   );
 }

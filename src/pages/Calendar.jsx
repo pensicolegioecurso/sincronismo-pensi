@@ -3,6 +3,7 @@ import { useAuth } from "../hooks/useAuth";
 import { useChecksDoProfessor } from "../hooks/useChecksDoProfessor";
 import { useCalendarData } from "../hooks/useCalendarData";
 import { useCalendario } from "../hooks/useCalendario";
+import { useMaterias } from "../hooks/useMaterias";
 import { DISCIPLINAS_POR_ANO } from "../utils/disciplinas";
 import { obterDataAtual } from "../config/dataAtual";
 import { NOMES_MES } from "../utils/formatters";
@@ -15,10 +16,10 @@ import {
 import { obterCatalogoSincronismos } from "../services/sincronismos";
 import Loading from "../components/Loading";
 import CalendarHeader from "../components/calendar/CalendarHeader";
-import CalendarAlert from "../components/calendar/CalendarAlert";
 import CalendarError from "../components/calendar/CalendarError";
 import CalendarGrid from "../components/calendar/CalendarGrid";
 import CalendarDetailPanel from "../components/calendar/CalendarDetailPanel";
+import CalendarTourDemo from "../components/calendar/CalendarTourDemo";
 import { extrairSerieTurma, normalizarTurma, normalizarUnidade, segmentoAbrangeTurma } from "../utils/turmas";
 import { obterAcessoMateriaNaTurma, professorPodeLecionarMateriaNaTurma } from "../utils/vinculosTurmaMateria";
 import { segmentosIguais, useTurmasDoProfessor } from "../hooks/useTurmasDoProfessor";
@@ -87,18 +88,27 @@ function dataLocalString(data) {
 const chaveMateriaAno = (materia, ano) => JSON.stringify([String(ano), String(materia)]);
 const ABAS_VAZIAS = [];
 
-export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSelecionada, turmaPreSelecionada, perfilAtivo, sincronismoId }) {
+function CalendarLivePage({ disciplinaKey, ano, onBack, unidadePreSelecionada, turmaPreSelecionada, perfilAtivo, sincronismoId }) {
   const { user } = useAuth();
   const cargos = [...(Array.isArray(user?.cargos) ? user.cargos : []), user?.cargo].filter(Boolean).map((cargo) => String(cargo).toLowerCase());
   const perfilNormalizado = normalizar(perfilAtivo);
-  const podeEditarConteudo = cargos.some((cargo) => ["admin", "administrador", "nucleo"].includes(normalizar(cargo)));
-  const modoConferencia = perfilNormalizado
-    ? ["admin", "administrador", "nucleo", "regional"].includes(perfilNormalizado)
-    : cargos.some((cargo) => normalizar(cargo) && ["admin", "administrador", "nucleo", "regional"].includes(normalizar(cargo)));
+  const perfilProfessorAtivo = perfilNormalizado === "professor"
+    || (!perfilNormalizado && cargos.includes("professor"));
+  const podeEditarConteudo = !perfilProfessorAtivo
+    && cargos.some((cargo) => ["admin", "administrador", "nucleo"].includes(normalizar(cargo)));
+  const modoConferencia = perfilProfessorAtivo
+    ? false
+    : perfilNormalizado
+      ? ["admin", "administrador", "nucleo", "regional"].includes(perfilNormalizado)
+      : cargos.some((cargo) => ["admin", "administrador", "nucleo", "regional"].includes(normalizar(cargo)));
   const unidadesUsuario = useMemo(() => obterUnidadesUsuario(user?.unidade), [user?.unidade]);
   const turmasProfessorPorUnidade = useTurmasDoProfessor(user);
   const [disciplinaAtualKey, setDisciplinaAtualKey] = useState(disciplinaKey);
   const [anoAtual, setAnoAtual] = useState(String(ano));
+  const { materias: materiasCadastradas = [] } = useMaterias({
+    enabled: Boolean(user?.uid),
+    anoLetivo: anoAtual,
+  });
   const [unidadeSelecionada, setUnidadeSelecionada] = useState(unidadePreSelecionada || "");
   const [abasPorMateriaAno, setAbasPorMateriaAno] = useState({});
   const [abasCarregadas, setAbasCarregadas] = useState(false);
@@ -172,7 +182,7 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
     async function carregarAbasDoProfessor() {
       if (user?.uid && !modoConferencia) {
         try {
-          const sincronismos = await obterCatalogoSincronismos(user.uid);
+          const sincronismos = await obterCatalogoSincronismos();
           sincronismos.forEach((sincronismo) => {
             if (sincronismo.ativo !== false && materiasDoUsuario.has(String(sincronismo.materia || ""))) {
               adicionarPar(sincronismo.materia, sincronismo.ano);
@@ -189,18 +199,22 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
           || { nome: par.materia };
         try {
           const lista = await fetchAbas(materiaDisc, par.ano, par.materia, modoConferencia ? [] : unidadesUsuario, modoConferencia, sincronismoId);
-          return [chave, lista || []];
+          return [chave, lista || [], null];
         } catch (erro) {
           console.error(`Erro ao buscar guias de ${par.materia} (${par.ano}):`, erro);
-          return [chave, []];
+          return [chave, [], erro];
         }
       }));
 
       if (!ativo) return;
-      const mapaAbas = Object.fromEntries(resultados);
+      const mapaAbas = Object.fromEntries(resultados.map(([chave, lista]) => [chave, lista]));
       setAbasPorMateriaAno(mapaAbas);
       setAbasCarregadas(true);
-      if (!(mapaAbas[chaveMateriaAno(disciplinaKey, ano)] || []).length) {
+      const erroMateriaAtual = resultados.find(([chave]) => chave === chaveMateriaAno(disciplinaKey, ano))?.[2];
+      if (erroMateriaAtual) {
+        setError(true);
+        setLoading(false);
+      } else if (!(mapaAbas[chaveMateriaAno(disciplinaKey, ano)] || []).length) {
         setLoading(false);
       } else {
         setError(false);
@@ -226,7 +240,7 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
     setConteudoDia(null);
     setCarregandoConteudoDia(true);
     setErroConteudoDia("");
-    carregarConteudoDiaSincronismo(sincronismoIdGuia, guiaIdSelecionada, dataSelecionada)
+    carregarConteudoDiaSincronismo(sincronismoIdGuia, guiaIdSelecionada, dataSelecionada, user?.uid)
       .then((conteudo) => { if (ativo) setConteudoDia(conteudo); })
       .catch((erro) => {
         if (!ativo) return;
@@ -236,7 +250,7 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
       .finally(() => { if (ativo) setCarregandoConteudoDia(false); });
 
     return () => { ativo = false; };
-  }, [sincronismoIdGuia, guiaIdSelecionada, dataSelecionada]);
+  }, [sincronismoIdGuia, guiaIdSelecionada, dataSelecionada, user?.uid]);
 
   const opcoesProfessor = useMemo(() => {
     if (!user || !Object.keys(abasPorMateriaAno).length) return [];
@@ -268,17 +282,71 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
         });
       });
     });
-    return [...grupos.values()].map((candidatos) =>
-      candidatos.find((opcao) => opcao.disciplinaKey === disciplinaAtualKey && opcao.ano === anoAtual)
-      || candidatos[0]
-    );
-  }, [user, abasPorMateriaAno, disciplinaAtualKey, anoAtual, turmasProfessorPorUnidade, modoConferencia]);
+    return [...grupos.values()].flat();
+  }, [user, abasPorMateriaAno, turmasProfessorPorUnidade, modoConferencia]);
 
-  const unidadesProfessor = useMemo(() => Object.keys(turmasProfessorPorUnidade), [turmasProfessorPorUnidade]);
-  const opcoesDaUnidade = useMemo(() => opcoesProfessor.filter((opcao) => !unidadeSelecionada || normalizarUnidade(opcao.unidade) === normalizarUnidade(unidadeSelecionada)), [opcoesProfessor, unidadeSelecionada]);
+  const materiasProfessor = useMemo(() => {
+    const nomesDoCatalogo = new Map();
+    materiasCadastradas.forEach((materia) => {
+      if (materia.nome) {
+        if (materia.key) nomesDoCatalogo.set(String(materia.key), materia.nome);
+        if (materia.id) nomesDoCatalogo.set(String(materia.id), materia.nome);
+      }
+    });
+    const materias = new Map();
+    opcoesProfessor.forEach((opcao) => {
+      const id = chaveMateriaAno(opcao.disciplinaKey, opcao.ano);
+      if (materias.has(id)) return;
+      const materia = DISCIPLINAS_POR_ANO[opcao.ano]?.[opcao.disciplinaKey];
+      materias.set(id, {
+        id,
+        key: opcao.disciplinaKey,
+        ano: opcao.ano,
+        nome: nomesDoCatalogo.get(opcao.disciplinaKey) || materia?.nome || opcao.disciplinaKey,
+      });
+    });
+    return [...materias.values()].sort((a, b) =>
+      a.nome.localeCompare(b.nome, "pt-BR") || Number(a.ano) - Number(b.ano)
+    );
+  }, [opcoesProfessor, materiasCadastradas]);
+  const materiaSelecionada = chaveMateriaAno(disciplinaAtualKey, anoAtual);
+  const opcoesDaMateria = useMemo(() => opcoesProfessor.filter((opcao) =>
+    opcao.disciplinaKey === disciplinaAtualKey && opcao.ano === anoAtual
+  ), [opcoesProfessor, disciplinaAtualKey, anoAtual]);
+  const unidadesProfessor = useMemo(() => [...new Map(opcoesDaMateria.map((opcao) => [
+    normalizarUnidade(opcao.unidade),
+    opcao.unidade,
+  ])).values()], [opcoesDaMateria]);
+  const opcoesDaUnidade = useMemo(() => opcoesDaMateria.filter((opcao) =>
+    !unidadeSelecionada || normalizarUnidade(opcao.unidade) === normalizarUnidade(unidadeSelecionada)
+  ), [opcoesDaMateria, unidadeSelecionada]);
+
+  const trocarMateria = (idMateria) => {
+    const materia = materiasProfessor.find((opcao) => opcao.id === idMateria);
+    if (!materia) return;
+    const opcoesNovaMateria = opcoesProfessor.filter((opcao) =>
+      opcao.disciplinaKey === materia.key && opcao.ano === materia.ano
+    );
+    const proximaOpcao = opcoesNovaMateria.find((opcao) =>
+      normalizarUnidade(opcao.unidade) === normalizarUnidade(unidadeSelecionada)
+      && normalizarTurma(opcao.turma) === normalizarTurma(turmaSelecionada)
+    ) || opcoesNovaMateria[0];
+    if (!proximaOpcao) return;
+
+    setDisciplinaAtualKey(materia.key);
+    setAnoAtual(materia.ano);
+    setUnidadeSelecionada(proximaOpcao.unidade);
+    setTurmaSelecionada(proximaOpcao.turma);
+    setSerie(proximaOpcao.aba || "");
+    setDiaSelecionado(null);
+    setMesIdx(0);
+    processar([]);
+    setLoading(Boolean(proximaOpcao.aba));
+    setError(false);
+  };
 
   const trocarUnidade = (novaUnidade) => {
-    const opcoesNovaUnidade = opcoesProfessor.filter((opcao) => normalizarUnidade(opcao.unidade) === normalizarUnidade(novaUnidade));
+    const opcoesNovaUnidade = opcoesDaMateria.filter((opcao) => normalizarUnidade(opcao.unidade) === normalizarUnidade(novaUnidade));
     const turmaAtual = opcoesNovaUnidade.find((opcao) =>
       normalizarTurma(opcao.turma) === normalizarTurma(turmaSelecionada) && opcao.aba
     );
@@ -286,10 +354,6 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
     setUnidadeSelecionada(novaUnidade);
     setTurmaSelecionada(proximaOpcao?.turma || "");
     setSerie(proximaOpcao?.aba || "");
-    if (proximaOpcao) {
-      setDisciplinaAtualKey(proximaOpcao.disciplinaKey);
-      setAnoAtual(proximaOpcao.ano);
-    }
     setDiaSelecionado(null);
     setMesIdx(0);
     processar([]);
@@ -327,13 +391,13 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
   useEffect(() => {
     if (!abasCarregadas) return;
     if (!user) {
-      if (!abas.length) { setError(true); setLoading(false); return; }
+      if (!abas.length) { setLoading(false); return; }
       setTurmaSelecionada("");
       setSerie((atual) => abas.some((aba) => (aba.id || aba) === atual) ? atual : (abas[0].id || abas[0]));
       return;
     }
     if (modoConferencia) {
-      if (!abas.length) { setError(true); setLoading(false); return; }
+      if (!abas.length) { setLoading(false); return; }
       setTurmaSelecionada("");
       const abaDaTurma = turmaPreSelecionada
         ? acharAba(abas, turmaPreSelecionada, unidadePreSelecionada)
@@ -341,8 +405,7 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
       setSerie((atual) => abaDaTurma || (abas.some((aba) => (aba.id || aba) === atual) ? atual : (abas[0].id || abas[0])));
       return;
     }
-    if (!abas.length && !opcoesDaUnidade.length) {
-      setError(true);
+    if (!abas.length && !opcoesDaMateria.length) {
       setLoading(false);
       return;
     }
@@ -354,10 +417,8 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
       return;
     }
     if (turmaPreSelecionada && !turmaSelecionada) {
-      const opcao = opcoesProfessor.find((o) => normalizarTurma(o.turma) === normalizarTurma(turmaPreSelecionada) && normalizarUnidade(o.unidade) === normalizarUnidade(unidadePreSelecionada));
+      const opcao = opcoesDaMateria.find((o) => normalizarTurma(o.turma) === normalizarTurma(turmaPreSelecionada) && normalizarUnidade(o.unidade) === normalizarUnidade(unidadePreSelecionada));
       if (opcao) {
-        setDisciplinaAtualKey(opcao.disciplinaKey);
-        setAnoAtual(opcao.ano);
         setTurmaSelecionada(opcao.turma);
         setSerie(opcao.aba || "");
         return;
@@ -372,7 +433,7 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
       return;
     }
     setTurmaSelecionada(""); setSerie(""); setLoading(false);
-  }, [abas, abasCarregadas, opcoesProfessor, opcoesDaUnidade, turmaSelecionada, serie, disciplinaAtualKey, anoAtual, turmaPreSelecionada, unidadePreSelecionada, modoConferencia, user]);
+  }, [abas, abasCarregadas, opcoesProfessor, opcoesDaMateria, opcoesDaUnidade, turmaSelecionada, serie, disciplinaAtualKey, anoAtual, turmaPreSelecionada, unidadePreSelecionada, modoConferencia, user]);
 
   useEffect(() => {
     if (error) return;
@@ -419,6 +480,7 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
         if (!set.has(k)) set.set(k, { y: d.getFullYear(), m: d.getMonth() });
       });
     });
+    if (!set.size) return [{ y: 0, m: -1, rotulo: "Todas" }];
     return [...set.values()].sort((a, b) => a.y * 12 + a.m - (b.y * 12 + b.m)).map((v) => ({ ...v, rotulo: NOMES_MES[v.m] }));
   }, [currentWeeks, anoAtual]);
 
@@ -426,7 +488,7 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
     if (currentWeeks.length > 0 && meses.length > 0) {
       const hoje = obterDataAtual();
       const idxHoje = meses.findIndex((m) => m.y === hoje.getFullYear() && m.m === hoje.getMonth());
-      if (idxHoje !== -1) setMesIdx(idxHoje);
+      setMesIdx((atual) => idxHoje !== -1 ? idxHoje : Math.min(atual, meses.length - 1));
     }
   }, [currentWeeks, meses]);
 
@@ -521,13 +583,15 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
           sincronismoIdGuia,
           guiaIdSelecionada,
           datasSemana,
-          conteudo
+          conteudo,
+          user?.uid
         )
         : await salvarConteudoDiaSincronismo(
           sincronismoIdGuia,
           guiaIdSelecionada,
           dataSelecionada,
-          conteudo
+          conteudo,
+          user?.uid
         );
       setConteudoDia(salvo);
       return true;
@@ -561,8 +625,8 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
 
   if (error) return <CalendarError onBack={onBack} />;
 
-  const semSegmentoDisponivel = Boolean(user && !modoConferencia && opcoesProfessor.length === 0 && abas.length > 0);
-  const isReady = !loading && (currentWeeks.length > 0 || semSegmentoDisponivel || modoConferencia || Boolean(user && opcoesProfessor.length > 0) || !user);
+  const semSegmentoDisponivel = Boolean(user && !modoConferencia && opcoesDaMateria.length === 0 && abas.length > 0);
+  const isReady = !loading && (currentWeeks.length > 0 || semSegmentoDisponivel || modoConferencia || Boolean(user && opcoesDaMateria.length > 0) || (abasCarregadas && !abas.length) || !user);
 
   const mostrarSeletor = (() => {
     if (modoConferencia) return abas.length > 0;
@@ -571,6 +635,7 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
   })();
 
   const unicaOpcao = opcoesDaUnidade.length === 1 ? opcoesDaUnidade[0] : null;
+  const mesSelecionado = meses[mesIdx] || meses[0];
 
   return (
     <div className="min-h-screen bg-[#F1F2F4] flex flex-col font-sans relative overflow-hidden">
@@ -584,9 +649,12 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
           meses={meses}
           user={user}
           abas={abas}
-          opcoesProfessor={opcoesProfessor}
+          opcoesProfessor={opcoesDaMateria}
           opcoesDaUnidade={opcoesDaUnidade}
           unidadesProfessor={unidadesProfessor}
+          materiasProfessor={materiasProfessor}
+          materiaSelecionada={materiaSelecionada}
+          onMateriaChange={trocarMateria}
           unidadeSelecionada={unidadeSelecionada}
           setUnidadeSelecionada={setUnidadeSelecionada}
           onUnidadeChange={trocarUnidade}
@@ -603,12 +671,13 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
 
         {erroCalendario && <div role="status" className="mx-6 mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900">Não foi possível carregar os calendários do Firestore. Verifique se as regras de calendários foram publicadas no Firebase.</div>}
 
-        {user && opcoesProfessor.length === 0 && !modoConferencia && (abas.length ? <div className="mx-auto mt-6 max-w-3xl rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-900">Nenhum segmento desta planilha corresponde às suas turmas ativas. O calendário não carregará outra guia por engano.</div> : <CalendarAlert />)}
-        {!currentWeeks.length && !loading && (modoConferencia
+        {user && opcoesDaMateria.length === 0 && !modoConferencia && abas.length > 0 && <div className="mx-auto mt-6 max-w-3xl rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-900">Nenhum segmento desta planilha corresponde às suas turmas ativas. O calendário não carregará outra guia por engano.</div>}
+        {abasCarregadas && !abas.length && !loading && <div role="status" className="mx-auto mt-6 max-w-3xl rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-900">Não foi encontrada uma guia de calendário para esta matéria e ano. Confira se o sincronismo está ativo e se a guia está vinculada ao segmento da turma.</div>}
+        {!currentWeeks.length && !loading && abas.length > 0 && (modoConferencia
           ? <div className="mx-auto mt-6 max-w-3xl rounded-2xl border border-gray-200 bg-white p-5 text-sm font-semibold text-gray-600">Selecione uma guia para conferir os dados do calendário.</div>
           : user && !opcaoSelecionada?.aba
             ? <div className="mx-auto mt-6 max-w-3xl rounded-2xl border border-gray-200 bg-white p-5 text-sm font-semibold text-gray-600">Sua turma está cadastrada, mas não há uma guia de calendário correspondente a ela nesta matéria.</div>
-            : user && opcoesProfessor.length > 0 && <div className="mx-auto mt-6 max-w-3xl rounded-2xl border border-gray-200 bg-white p-5 text-sm font-semibold text-gray-600">Esta guia não contém semanas de calendário reconhecidas.</div>)}
+            : user && opcoesDaMateria.length > 0 && <div className="mx-auto mt-6 max-w-3xl rounded-2xl border border-gray-200 bg-white p-5 text-sm font-semibold text-gray-600">Esta guia não contém semanas de calendário reconhecidas.</div>)}
 
         <div className="flex-1 grid lg:grid-cols-[1.3fr_1fr] gap-8 max-w-[1400px] mx-auto p-6 pt-15 w-full items-start relative z-10">
           
@@ -627,7 +696,7 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
             <div className="bg-white rounded-[32px] border border-gray-100 shadow-sm p-6">
               <CalendarGrid
                 weeks={currentWeeks}
-                mesSelecionado={meses[mesIdx]}
+                mesSelecionado={mesSelecionado}
                 diaSelecionado={diaSelecionado}
                 onDayClick={(weekIdx, diaIdx) => setDiaSelecionado({ weekIdx, diaIdx })}
                 isDiaLetivo={isDiaLetivo}
@@ -663,7 +732,7 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
               turmaSelecionada={turmaSelecionada || nomeParaOProperty}
               serie={serie}
               alvosCheck={alvosCheckSelecionados}
-              podeRegistrarChecks={Boolean(user && !modoConferencia && opcaoSelecionada?.aba)}
+              podeRegistrarChecks={Boolean(user && perfilProfessorAtivo && opcaoSelecionada?.aba)}
               podeEditarConteudoDia={podeEditarConteudoDia}
               conteudoDia={conteudoDia}
               carregandoConteudoDia={carregandoConteudoDia}
@@ -676,4 +745,16 @@ export default function CalendarPage({ disciplinaKey, ano, onBack, unidadePreSel
       </div>
     </div>
   );
+}
+
+export default function CalendarPage({ tourDemo = false, onTourInteraction, ...props }) {
+  if (tourDemo) {
+    return (
+      <CalendarTourDemo
+        onBack={props.onBack}
+        onTourInteraction={onTourInteraction}
+      />
+    );
+  }
+  return <CalendarLivePage {...props} />;
 }

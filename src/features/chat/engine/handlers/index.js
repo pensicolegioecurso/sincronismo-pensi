@@ -167,7 +167,7 @@ export function checksJustificados({ ctx }) {
         .slice(0, 20)
         .map(
           (c) =>
-            `${c.professorEmail} • ${c.serie} • ${c.justificativa || "sem motivo"}`
+            `${ctx.professorOnly ? "" : `${c.professorEmail} • `}${c.serie} • ${c.justificativa || "sem motivo"}`
         ),
     },
   };
@@ -244,6 +244,11 @@ export function resumoChecks({ ctx }) {
   const justificados = ctx.checks.filter(checkEhJustificado).length;
   const unidades = new Set(ctx.checks.map((c) => normalizar(c.unidade)).filter(Boolean)).size;
   const professores = new Set(ctx.checks.map((c) => normalizar(c.professorEmail)).filter(Boolean)).size;
+  if (ctx.professorOnly) {
+    return {
+      text: `Resumo dos seus dados:\n• **${total} checks** no total\n• **${concluidos} concluídos**, **${pendentes} pendentes** e **${justificados} justificados**\n• Registros em **${unidades} unidades**.`,
+    };
+  }
   return { text: `Resumo dos dados disponíveis:\n• **${total} checks** no total\n• **${concluidos} concluídos**, **${pendentes} pendentes** e **${justificados} justificados**\n• Registros em **${unidades} unidades** e de **${professores} professores**.` };
 }
 
@@ -315,30 +320,31 @@ export function listarSegmentos({ ctx }) {
   };
 }
 
-export function ajuda() {
+export function ajuda({ ctx } = {}) {
+  if (!ctx?.professorOnly) {
+    return {
+      text: "Posso orientar sobre as funções disponíveis no seu perfil e ajudar com as configurações e o acesso à sua conta.",
+    };
+  }
   return {
     text:
-      "Posso te ajudar com:\n" +
-      "• Unidades (melhor unidade, ranking, checks por unidade)\n" +
-      "• Professores (lista, checks, ranking, sem check)\n" +
-      "• Checks (hoje, ontem, semana, mês, pendentes, concluídos e justificados)\n" +
-      "• Consultas por unidade, professor, disciplina ou série\n" +
-      "• Resumo geral, rankings e cadastros\n" +
-      "• Segmentos\n\n" +
-      "Ex: *qual a melhor unidade?*, *checks do professor João*",
+      "Posso ajudar com seus checks pendentes ou justificados, mostrar o resumo dos seus checks e orientar sobre como registrar uma aula.",
   };
 }
 
-export function saudacao() {
+export function saudacao({ ctx } = {}) {
   return {
-    text: "Olá! 👋 Pergunte sobre unidades, professores, checks ou calendário. Ex: *qual a melhor unidade?*",
+    text: ctx?.professorOnly
+      ? "Olá! 👋 Posso ajudar com seus checks e com o seu acesso."
+      : "Olá! 👋 Posso orientar sobre o seu perfil e o acesso à sua conta.",
   };
 }
 
-export function fallback() {
+export function fallback({ ctx } = {}) {
   return {
-    text: "Não entendi 🤔. Tente reformular ou toque numa sugestão abaixo:",
-    data: { tipo: "sugestoes" },
+    text: ctx?.professorOnly
+      ? "Não entendi 🤔. Escolha uma opção sobre seus checks ou seu acesso."
+      : "Não entendi 🤔. Escolha uma opção sobre seu perfil ou seu acesso.",
   };
 }
 

@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as XLSX from "xlsx";
 import { collection, query, where } from "firebase/firestore";
 import {
   Building2, CalendarDays, ChartNoAxesCombined, ChevronLeft, ChevronRight,
-  Clock3, ClipboardList, Download, Printer, Settings2, Users, X,
+  Clock3, ClipboardList, Download, Eye, EyeOff, Printer, Settings2, Users, X,
 } from "lucide-react";
 import { obterDataAtual } from "../../config/dataAtual";
 import { db } from "../../services/firebase";
-import { getCachedData } from "../../services/cache/cacheService";
-import { subscribeCachedQuery } from "../../services/cache/cacheSync";
+import { loadCachedQueryOnce } from "../../services/cache/cacheSync";
 import { agruparUnidades, extrairUnidades, unidadeDentroDoEscopo } from "../../utils/unidades";
+import { classificarStatusCheck } from "../../utils/classDaySummary";
 import BottomSheetHandle from "./BottomSheetHandle";
 import { proximaImagemDashboard } from "./dashboardImages";
 
@@ -44,6 +44,8 @@ export default function DashboardReportsView({ dados, currentUser, perfilAtivo, 
   const [categoriaAtiva, setCategoriaAtiva] = useState("resumo");
   const [selecionadas, setSelecionadas] = useState(["resumo", "unidades", "pendencias", "registros"]);
   const [modalAberto, setModalAberto] = useState(false);
+  const [previewVisivel, setPreviewVisivel] = useState(false);
+  const [exportPendente, setExportPendente] = useState("");
   const [filtroPeriodo, setFiltroPeriodo] = useState("mes");
   const [filtroUnidades, setFiltroUnidades] = useState([]);
   const [mesFiltro, setMesFiltro] = useState(() => obterDataAtual());
@@ -51,6 +53,8 @@ export default function DashboardReportsView({ dados, currentUser, perfilAtivo, 
   const [dataFimCustom, setDataFimCustom] = useState("");
   const [respostaChecks, setRespostaChecks] = useState({ chave: "", registros: [], erro: "", carregado: false });
   const carrosselRef = useRef(null);
+  const janelaPdfPendenteRef = useRef(null);
+  const exportPendenteRef = useRef("");
 
   const dadosFiltrados = dados?.dadosFiltrados || DADOS_VAZIOS;
   const porUnidade = dadosFiltrados.porUnidade ?? DADOS_VAZIOS.porUnidade;
@@ -81,111 +85,12 @@ export default function DashboardReportsView({ dados, currentUser, perfilAtivo, 
     () => !escopoSemUnidades && respostaChecks.chave === chaveRelatorio ? respostaChecks.registros : CHECKS_VAZIOS,
     [respostaChecks, chaveRelatorio, escopoSemUnidades]
   );
-  const carregandoChecks = Boolean(chaveRelatorio && !escopoSemUnidades && (respostaChecks.chave !== chaveRelatorio || !respostaChecks.carregado));
-  const erroChecks = escopoSemUnidades
+  const exportIncluiChecks = exportPendente && selecionadas.some((id) => id !== "excecoes");
+  const precisaConsultarChecks = (previewVisivel && categoriaAtiva !== "excecoes") || exportIncluiChecks;
+  const carregandoChecks = Boolean(precisaConsultarChecks && chaveRelatorio && !escopoSemUnidades && (respostaChecks.chave !== chaveRelatorio || !respostaChecks.carregado));
+  const erroChecks = !precisaConsultarChecks ? "" : escopoSemUnidades
     ? "Nenhuma unidade está associada ao escopo deste perfil."
     : respostaChecks.chave === chaveRelatorio ? respostaChecks.erro : "";
-
-  useEffect(() => {
-    if (!currentUser?.uid || !intervaloRelatorio) return undefined;
-
-    let cancelado = false;
-    const { inicio, fim } = intervaloRelatorio;
-    const gruposUnidades = escopoRestrito ? agruparUnidades(unidadesPermitidas) : [null];
-    if (escopoRestrito && gruposUnidades.length === 0) return undefined;
-
-    const mapear = (snapshot) => snapshot.docs.map((documento) => {
-      const dado = documento.data();
-      const professorUid = dado.professorUid || dado.uid || "";
-      const professor = usuarios.find((usuario) => usuario.uid === professorUid);
-      return {
-        id: documento.id,
-        unidade: dado.unidade || "-",
-        professor: professor?.nome || dado.professorNome || dado.professorEmail || professorUid || "-",
-        professorUid,
-        dataISO: typeof dado.dataReal === "string" ? dado.dataReal.slice(0, 10) : "",
-        data: typeof dado.dataReal === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dado.dataReal)
-          ? `${dado.dataReal.slice(8, 10)}/${dado.dataReal.slice(5, 7)}/${dado.dataReal.slice(0, 4)}`
-          : dado.dataReal || "-",
-        turma: dado.turma || "-",
-        tipo: dado.tipo || "-",
-        status: normalizarTexto(dado.status),
-        observacao: dado.observacao || dado.observacaoAula || dado.descricao || dado.comentario || "",
-        justificativa: dado.justificativa || dado.motivo || dado.descricaoJustificativa || "",
-      };
-    }).filter((registro) => registro.dataISO >= inicio
-      && registro.dataISO <= fim
-      && (!escopoRestrito || unidadeDentroDoEscopo(registro.unidade, unidadesPermitidas)));
-
-    const resultados = gruposUnidades.map(() => null);
-    const pararConsultas = gruposUnidades.map(() => () => {});
-    let ocorreuErro = false;
-    const chaveBase = `reports:checks:${chaveEscopo}:${inicio}:${fim}`;
-
-    function publicarResultados() {
-      const porId = new Map();
-      resultados.filter(Boolean).flat().forEach((registro) => porId.set(registro.id, registro));
-      setRespostaChecks({
-        chave: chaveRelatorio,
-        registros: [...porId.values()],
-        erro: ocorreuErro ? "Não foi possível carregar os registros deste período e escopo." : "",
-        carregado: resultados.every((resultado) => resultado !== null),
-      });
-    }
-
-    function iniciarConsulta(indice, semFiltroDeData = false) {
-      const grupo = gruposUnidades[indice];
-      const filtros = [];
-      if (grupo?.length === 1) filtros.push(where("unidade", "==", grupo[0]));
-      else if (grupo?.length) filtros.push(where("unidade", "in", grupo));
-      if (!semFiltroDeData) filtros.push(where("dataReal", ">=", inicio), where("dataReal", "<=", fim));
-      const consulta = query(collection(db, "checks"), ...filtros);
-      const chave = `${chaveBase}:parte:${indice}${semFiltroDeData ? ":compat" : ""}`;
-      let recebeuSnapshot = false;
-      const parar = subscribeCachedQuery(
-        currentUser.uid,
-        chave,
-        consulta,
-        mapear,
-        (lista) => {
-          recebeuSnapshot = true;
-          if (cancelado) return;
-          resultados[indice] = lista;
-          publicarResultados();
-        },
-        (error) => {
-          if (!semFiltroDeData && grupo?.length && error.code === "failed-precondition") {
-            pararConsultas[indice]();
-            iniciarConsulta(indice, true);
-            return;
-          }
-          console.error("Erro ao carregar registros do relatório:", error);
-          if (!cancelado) {
-            ocorreuErro = true;
-            resultados[indice] = [];
-            publicarResultados();
-          }
-        },
-        { keepAlive: false }
-      );
-      pararConsultas[indice] = parar;
-      getCachedData(currentUser.uid, chave).then((record) => {
-        if (!cancelado && !recebeuSnapshot && record) {
-          resultados[indice] = record.data;
-          publicarResultados();
-        }
-      }).catch((error) => {
-        console.warn("Erro ao carregar registros salvos do relatório:", error);
-      });
-    }
-
-    gruposUnidades.forEach((_, indice) => iniciarConsulta(indice));
-
-    return () => {
-      cancelado = true;
-      pararConsultas.forEach((parar) => parar());
-    };
-  }, [currentUser?.uid, intervaloRelatorio, usuarios, perfilAtivo, chaveEscopo, escopoRestrito, unidadesPermitidas, chaveRelatorio]);
 
   const registros = useMemo(() => porUnidade.flatMap((unidade) =>
     (unidade.historico || []).map((registro) => ({
@@ -370,29 +275,158 @@ export default function DashboardReportsView({ dados, currentUser, perfilAtivo, 
     ref.current?.scrollBy({ left: direcao * 240, behavior: "smooth" });
   }
 
-  function baixarExcel() {
+  const baixarExcel = useCallback(() => {
     const workbook = XLSX.utils.book_new();
     CATEGORIAS.filter((item) => selecionadas.includes(item.id)).forEach((item) => {
       const secao = secoes[item.id];
       XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([secao.colunas, ...secao.linhas]), item.titulo.slice(0, 31));
     });
     XLSX.writeFile(workbook, "relatorio.xlsx");
-  }
+  }, [selecionadas, secoes]);
 
-  function baixarPdf() {
+  const baixarPdf = useCallback((janelaExistente = null) => {
     const linhasHtml = CATEGORIAS.filter((item) => selecionadas.includes(item.id)).map((item) => {
       const secao = secoes[item.id];
       const cabecalho = secao.colunas.map((coluna) => `<th>${escaparHTML(coluna)}</th>`).join("");
       const linhas = secao.linhas.map((linha) => `<tr>${linha.map((valor) => `<td>${escaparHTML(valor)}</td>`).join("")}</tr>`).join("");
       return `<h2>${escaparHTML(item.titulo)}</h2><table><thead><tr>${cabecalho}</tr></thead><tbody>${linhas}</tbody></table>`;
     }).join("");
-    const janela = window.open("", "_blank");
+    const janela = janelaExistente || window.open("", "_blank");
     if (!janela) return;
     janela.document.write(`<html><head><title>Relatório</title><style>body{font-family:Arial,sans-serif;padding:32px;color:#111}table{width:100%;border-collapse:collapse;margin:12px 0 28px}th,td{border:1px solid #ddd;padding:8px;font-size:12px;text-align:left}th{background:#f3f4f6}</style></head><body><h1>Relatórios</h1>${linhasHtml}</body></html>`);
     janela.document.close();
     janela.focus();
     janela.print();
+  }, [selecionadas, secoes]);
+
+  useEffect(() => {
+    if (!precisaConsultarChecks || !currentUser?.uid || !intervaloRelatorio) return undefined;
+
+    let cancelado = false;
+    const { inicio, fim } = intervaloRelatorio;
+    const gruposUnidades = escopoRestrito ? agruparUnidades(unidadesPermitidas) : [null];
+    if (escopoRestrito && gruposUnidades.length === 0) return undefined;
+
+    const mapear = (snapshot) => snapshot.docs.map((documento) => {
+      const dado = documento.data();
+      const professorUid = dado.professorUid || dado.uid || "";
+      const professor = usuarios.find((usuario) => usuario.uid === professorUid);
+      const classificacao = classificarStatusCheck(dado);
+      return {
+        id: documento.id,
+        unidade: dado.unidade || "-",
+        professor: professor?.nome || dado.professorNome || dado.professorEmail || professorUid || "-",
+        professorUid,
+        dataISO: typeof dado.dataReal === "string" ? dado.dataReal.slice(0, 10) : "",
+        data: typeof dado.dataReal === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dado.dataReal)
+          ? `${dado.dataReal.slice(8, 10)}/${dado.dataReal.slice(5, 7)}/${dado.dataReal.slice(0, 4)}`
+          : dado.dataReal || "-",
+        turma: dado.turma || "-",
+        tipo: dado.tipo || "-",
+        status: classificacao === "concluidas"
+          ? "concluido"
+          : classificacao === "justificadas"
+            ? "justificado"
+            : classificacao === "pendentes"
+              ? "pendente"
+              : "",
+        observacao: dado.observacao || dado.observacaoAula || dado.descricao || dado.comentario || "",
+        justificativa: dado.justificativa || dado.motivo || dado.descricaoJustificativa || "",
+      };
+    }).filter((registro) => registro.status
+      && registro.dataISO >= inicio
+      && registro.dataISO <= fim
+      && (!escopoRestrito || unidadeDentroDoEscopo(registro.unidade, unidadesPermitidas)));
+
+    const resultados = gruposUnidades.map(() => null);
+    let ocorreuErro = false;
+    const chaveBase = `reports:checks:${chaveEscopo}:${inicio}:${fim}`;
+
+    function publicarResultados() {
+      const porId = new Map();
+      resultados.filter(Boolean).flat().forEach((registro) => porId.set(registro.id, registro));
+      const resposta = {
+        chave: chaveRelatorio,
+        registros: [...porId.values()],
+        erro: ocorreuErro ? "Não foi possível carregar os registros deste período e escopo." : "",
+        carregado: resultados.every((resultado) => resultado !== null),
+      };
+      setRespostaChecks(resposta);
+      if (resposta.carregado && exportPendenteRef.current) {
+        const tipo = exportPendenteRef.current;
+        exportPendenteRef.current = "";
+        setExportPendente("");
+        if (resposta.erro) {
+          janelaPdfPendenteRef.current?.close();
+          janelaPdfPendenteRef.current = null;
+          setPreviewVisivel(true);
+        } else if (tipo === "pdf") {
+          const janela = janelaPdfPendenteRef.current;
+          janelaPdfPendenteRef.current = null;
+          baixarPdf(janela);
+        } else baixarExcel();
+      }
+    }
+
+    function iniciarConsulta(indice, semFiltroDeData = false) {
+      const grupo = gruposUnidades[indice];
+      const filtros = [];
+      if (grupo?.length === 1) filtros.push(where("unidade", "==", grupo[0]));
+      else if (grupo?.length) filtros.push(where("unidade", "in", grupo));
+      if (!semFiltroDeData) filtros.push(where("dataReal", ">=", inicio), where("dataReal", "<=", fim));
+      const consulta = query(collection(db, "checks"), ...filtros);
+      const chave = `${chaveBase}:parte:${indice}${semFiltroDeData ? ":compat" : ""}`;
+      loadCachedQueryOnce(
+        currentUser.uid,
+        chave,
+        consulta,
+        mapear,
+        (lista) => {
+          if (cancelado) return;
+          resultados[indice] = lista;
+          publicarResultados();
+        },
+        (error) => {
+          if (!semFiltroDeData && grupo?.length && error.code === "failed-precondition") {
+            iniciarConsulta(indice, true);
+            return;
+          }
+          console.error("Erro ao carregar registros do relatório:", error);
+          if (!cancelado) {
+            ocorreuErro = true;
+            resultados[indice] = [];
+            publicarResultados();
+          }
+        }
+      );
+    }
+
+    gruposUnidades.forEach((_, indice) => iniciarConsulta(indice));
+
+    return () => {
+      cancelado = true;
+    };
+  }, [currentUser?.uid, intervaloRelatorio, usuarios, perfilAtivo, chaveEscopo, escopoRestrito, unidadesPermitidas, chaveRelatorio, precisaConsultarChecks, baixarPdf, baixarExcel]);
+
+  function solicitarExportacao(tipo) {
+    const incluiChecks = selecionadas.some((id) => id !== "excecoes");
+    const checksCarregados = respostaChecks.chave === chaveRelatorio && respostaChecks.carregado;
+    if (!incluiChecks || escopoSemUnidades || !intervaloRelatorio || checksCarregados) {
+      if (tipo === "pdf") baixarPdf();
+      else baixarExcel();
+      return;
+    }
+    if (tipo === "pdf") {
+      const janela = window.open("", "_blank");
+      if (!janela) return;
+      janela.document.write("<p style=\"font-family:Arial,sans-serif;padding:24px\">Preparando o relatório...</p>");
+      janelaPdfPendenteRef.current = janela;
+    }
+    exportPendenteRef.current = tipo;
+    setExportPendente(tipo);
   }
+
+  useEffect(() => () => janelaPdfPendenteRef.current?.close(), []);
 
   return (
     <section className="w-full p-5">
@@ -491,7 +525,10 @@ export default function DashboardReportsView({ dados, currentUser, perfilAtivo, 
           const Icon = categoria.icon;
           const ativa = categoriaAtiva === categoria.id;
           return (
-            <button type="button" key={categoria.id} onClick={() => setCategoriaAtiva(categoria.id)} className={`relative h-[140px] w-[200px] shrink-0 snap-start overflow-hidden rounded-2xl border text-left ${ativa ? "border-gray-900" : "border-black/10"}`}>
+            <button type="button" key={categoria.id} onClick={() => {
+              setCategoriaAtiva(categoria.id);
+              setPreviewVisivel(false);
+            }} className={`relative h-[140px] w-[200px] shrink-0 snap-start overflow-hidden rounded-2xl border text-left ${ativa ? "border-gray-900" : "border-black/10"}`}>
               <img src={proximaImagemDashboard()} alt="" className="absolute inset-0 h-full w-full object-cover" />
               <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
               <div className="absolute bottom-2 left-2 right-2 rounded-xl border border-white/20 bg-black/40 px-3 py-2 text-white backdrop-blur-xl">
@@ -515,7 +552,12 @@ export default function DashboardReportsView({ dados, currentUser, perfilAtivo, 
       <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
         <div className="flex items-center justify-between border-b border-gray-100 px-4 py-2.5">
           <h2 className="text-base font-semibold text-gray-950">{categoriaInfo?.titulo}</h2>
-          <span className="text-xs font-medium text-gray-400">{categoriaAtual.linhas.length} registros</span>
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-medium text-gray-400">{previewVisivel ? `${categoriaAtual.linhas.length} registros` : "••• registros"}</span>
+            <button type="button" onClick={() => setPreviewVisivel((visivel) => !visivel)} aria-label={previewVisivel ? "Ocultar prévia do relatório" : "Mostrar prévia do relatório"} aria-expanded={previewVisivel} title={previewVisivel ? "Ocultar prévia" : "Mostrar prévia"} className="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 transition hover:bg-gray-100 hover:text-gray-900">
+              {previewVisivel ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+          </div>
         </div>
         <div className="max-h-[360px] overflow-auto">
           <table className="w-full min-w-[620px] border-collapse text-left">
@@ -525,7 +567,11 @@ export default function DashboardReportsView({ dados, currentUser, perfilAtivo, 
             <tbody>
               {categoriaAtual.linhas.length ? categoriaAtual.linhas.map((linha, indice) => (
                 <tr key={indice} className="border-b border-gray-50 last:border-0 even:bg-gray-50/40 hover:bg-amber-50/40">
-                  {linha.map((valor, coluna) => <td key={coluna} className="max-w-[280px] truncate px-3 py-2 text-xs text-gray-700" title={String(valor ?? "-")}>{String(valor ?? "-")}</td>)}
+                  {linha.map((valor, coluna) => (
+                    <td key={coluna} className={`max-w-[280px] truncate px-3 py-2 text-xs ${previewVisivel ? "text-gray-700" : "text-gray-400"}`} title={previewVisivel ? String(valor ?? "-") : undefined}>
+                      {previewVisivel ? String(valor ?? "-") : "•••"}
+                    </td>
+                  ))}
                 </tr>
               )) : (
                 <tr><td colSpan={categoriaAtual.colunas.length} className="px-4 py-8 text-center text-xs text-gray-500">Nenhum dado disponível para esta categoria.</td></tr>
@@ -536,10 +582,10 @@ export default function DashboardReportsView({ dados, currentUser, perfilAtivo, 
       </div>
 
       <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <button type="button" onClick={baixarPdf} disabled={!selecionadas.length} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-5 text-sm font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-40">
+        <button type="button" onClick={() => solicitarExportacao("pdf")} disabled={!selecionadas.length || Boolean(exportPendente)} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-5 text-sm font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-40">
           <Printer size={16} /> Baixar PDF
         </button>
-        <button type="button" onClick={baixarExcel} disabled={!selecionadas.length} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-black px-5 text-sm font-semibold text-white hover:bg-gray-800 disabled:opacity-40">
+        <button type="button" onClick={() => solicitarExportacao("excel")} disabled={!selecionadas.length || Boolean(exportPendente)} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-black px-5 text-sm font-semibold text-white hover:bg-gray-800 disabled:opacity-40">
           <Download size={16} /> Baixar Excel
         </button>
       </div>

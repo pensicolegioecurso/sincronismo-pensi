@@ -15,6 +15,8 @@ import { useAuth } from "../hooks/useAuth";
 import AuthBackButton from "../components/auth/AuthBackButton";
 import AuthCard from "../components/auth/AuthCard";
 import AuthError from "../components/auth/AuthError";
+import AuthFormField from "../components/auth/AuthFormField";
+import AuthSidePanel from "../components/auth/AuthSidePanel";
 import RegisterPasswordStrength from "../components/register/RegisterPasswordStrength";
 import { validarSenha } from "../utils/validators";
 import TurnstileChallenge from "../components/auth/TurnstileChallenge";
@@ -82,151 +84,116 @@ export default function PrimeiroAcesso() {
   };
 
   return (
-    <main className="relative isolate min-h-screen flex items-center justify-center bg-[#F1F2F4] px-4 sm:px-6 py-12">
+    <main className="relative min-h-screen flex items-center justify-center bg-white px-4 py-3 sm:bg-[#F1F2F4] sm:px-6 sm:py-4">
       <AuthBackButton onClick={handleLogout} label="Sair" />
-      <AuthCard maxWidth="max-w-[900px]">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-center mt-4">
-          <section className="order-2 lg:order-1 flex flex-col items-start text-left">
-            <KeyRound className="w-10 h-10 sm:w-12 sm:h-12 text-[#111111] mb-6" strokeWidth={2.5} />
-            <div className="mb-8">
-              <h1 className="text-[40px] sm:text-[48px] font-black tracking-[-0.04em] leading-[0.9] text-[#111111] uppercase -rotate-2">Primeiro</h1>
-              <h1 className="text-[40px] sm:text-[48px] font-black tracking-[-0.04em] leading-[0.9] uppercase rotate-2 mt-2 ml-2"><span className="bg-pensi-yellow px-3 py-1 inline-block text-[#111111]">acesso.</span></h1>
-            </div>
-            <p className="text-[15px] sm:text-[16px] font-medium leading-relaxed text-gray-500 max-w-[320px]">Vamos configurar sua senha pessoal para liberar o acesso à sua conta.</p>
-          </section>
-          <section className="order-1 lg:order-2 w-full max-w-md mx-auto lg:max-w-none lg:border-l border-gray-100 lg:pl-12">
-
-          <div className="flex items-start gap-3 p-3 bg-yellow-50 border-[2px] border-yellow-300 rounded-lg mb-6">
-            <ShieldCheck className="w-5 h-5 text-yellow-700 shrink-0 mt-0.5" />
-
-            <div>
-              <p className="text-[11px] font-black uppercase text-yellow-900">
-                Proteja sua conta
-              </p>
-
-              <p className="text-[11px] text-yellow-800 mt-1 leading-relaxed">
-                Como seu acesso foi criado pela administração,
-                você precisa substituir a senha inicial por uma
-                senha pessoal antes de continuar.
-              </p>
-            </div>
+      <AuthCard maxWidth="max-w-[900px]" compact>
+        <div className="grid grid-cols-1 mt-2 md:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] md:items-stretch md:gap-8">
+          <div className="hidden md:block md:border-r md:border-gray-200 md:pr-8">
+            <AuthSidePanel
+              icon={KeyRound}
+              title="Primeiro acesso"
+              lower
+              centerContent
+              description="Defina uma senha pessoal para proteger sua conta e continuar."
+            />
           </div>
 
-          <div className="mb-5">
-            <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400">
-              Conta conectada
-            </p>
-
-            <p className="text-sm font-semibold text-gray-800 mt-1 break-all">
-              {user?.email}
-            </p>
-          </div>
-
-          <AuthError>{erro}</AuthError>
-          <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} />
-
-          {sucesso && (
-            <div className="flex items-start gap-2 p-3 mb-4 bg-green-50 border-[2px] border-green-200 rounded-lg">
-              <CheckCircle2 className="w-4 h-4 text-green-600 shrink-0 mt-0.5" />
-              <p className="text-xs text-green-700 font-medium">
-                Senha atualizada com sucesso! Seu acesso está liberado.
-              </p>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-
-            <div>
-              <label className="block text-[11px] font-bold text-gray-800 mb-1.5">
-                Nova senha
-              </label>
-
-              <div className="relative">
-                <Lock className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-
-                <input
-                  type={mostrarSenha ? "text" : "password"}
-                  value={senha}
-                  onChange={(e) => setSenha(e.target.value)}
-                  placeholder="Digite sua nova senha"
-                  autoComplete="new-password"
-                  required
-                  disabled={loading || sucesso}
-                  className="w-full bg-white border border-gray-200 rounded-2xl pl-11 pr-12 py-4 text-[14px] text-[#111111] placeholder:text-gray-400 outline-none focus:border-pensi-yellow focus:ring-4 focus:ring-pensi-yellow/20 transition-all disabled:bg-gray-100"
-                />
-
-                <button
-                  type="button"
-                  onClick={() => setMostrarSenha((v) => !v)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#111111]"
-                >
-                  {mostrarSenha
-                    ? <EyeOff className="w-4 h-4" />
-                    : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-
-              <RegisterPasswordStrength senha={senha} />
+          <section className="w-full max-w-[360px] mx-auto">
+            <div className="mb-4 md:hidden">
+              <h1 className="mb-1 text-xl font-bold tracking-tight text-[#111111]">Primeiro acesso</h1>
+              <p className="text-xs leading-relaxed text-gray-500">Defina uma senha pessoal para proteger sua conta e continuar.</p>
             </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-gray-800 mb-1.5">
-                Confirmar nova senha
-              </label>
-
-              <div className="relative">
-                <Lock className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-
-                <input
-                  type={mostrarConfirmacao ? "text" : "password"}
-                  value={confirmarSenha}
-                  onChange={(e) => setConfirmarSenha(e.target.value)}
-                  placeholder="Digite novamente sua senha"
-                  autoComplete="new-password"
-                  required
-                  disabled={loading || sucesso}
-                  className="w-full bg-white border border-gray-200 rounded-2xl pl-11 pr-12 py-4 text-[14px] text-[#111111] placeholder:text-gray-400 outline-none focus:border-pensi-yellow focus:ring-4 focus:ring-pensi-yellow/20 transition-all disabled:bg-gray-100"
-                />
-
-                <button
-                  type="button"
-                  onClick={() => setMostrarConfirmacao((v) => !v)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#111111]"
-                >
-                  {mostrarConfirmacao
-                    ? <EyeOff className="w-4 h-4" />
-                    : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
+            <div className="mb-4 rounded-2xl border border-gray-200 bg-gray-50 px-3 py-2">
+              <p className="text-[11px] font-bold text-[#111111]">Conta conectada</p>
+              <p className="mt-0.5 break-all text-[11px] text-gray-600">{user?.email}</p>
             </div>
 
-            {!sucesso ? (
-              <button
-                type="submit"
-                disabled={loading || !senha || !confirmarSenha}
-                className="w-full flex items-center justify-center gap-2 bg-pensi-yellow text-[#111111] rounded-2xl px-5 py-4 text-[14px] font-bold hover:bg-pensi-yellow-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {loading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Atualizando senha...
-                  </>
-                ) : (
-                  <>
-                    <ShieldCheck className="w-4 h-4" />
-                    Salvar nova senha
-                  </>
-                )}
-              </button>
-            ) : (
-              <div className="flex items-center justify-center gap-2 bg-green-50 border-[2px] border-green-300 rounded-lg px-4 py-3 text-sm font-bold text-green-800">
-                <CheckCircle2 className="w-5 h-5" />
-                Acesso liberado!
+            <AuthError compact>{erro}</AuthError>
+
+            {sucesso && (
+              <div className="mb-4 flex items-start gap-2 rounded-xl border border-green-200 bg-green-50 px-3 py-2">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-green-600" />
+                <p className="text-xs font-medium text-green-700">Senha atualizada com sucesso! Seu acesso está liberado.</p>
               </div>
             )}
 
-          </form>
+            <TurnstileChallenge onToken={setTurnstileToken} resetKey={turnstileResetKey} compact />
 
+            <form onSubmit={handleSubmit} className="space-y-3">
+              <fieldset disabled={loading || sucesso} className="space-y-3">
+                <AuthFormField
+                  id="primeiro-acesso-senha"
+                  label="Nova senha"
+                  type={mostrarSenha ? "text" : "password"}
+                  value={senha}
+                  onChange={(event) => setSenha(event.target.value)}
+                  placeholder="Digite sua nova senha"
+                  icon={Lock}
+                  required
+                  compact
+                  rightElement={(
+                    <button
+                      type="button"
+                      onClick={() => setMostrarSenha((visivel) => !visivel)}
+                      aria-label={mostrarSenha ? "Ocultar senha" : "Mostrar senha"}
+                      className="text-gray-400 transition-colors hover:text-[#111111]"
+                    >
+                      {mostrarSenha ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  )}
+                />
+
+                <RegisterPasswordStrength senha={senha} />
+
+                <AuthFormField
+                  id="primeiro-acesso-confirmar-senha"
+                  label="Confirmar nova senha"
+                  type={mostrarConfirmacao ? "text" : "password"}
+                  value={confirmarSenha}
+                  onChange={(event) => setConfirmarSenha(event.target.value)}
+                  placeholder="Digite novamente sua senha"
+                  icon={ShieldCheck}
+                  required
+                  compact
+                  rightElement={(
+                    <button
+                      type="button"
+                      onClick={() => setMostrarConfirmacao((visivel) => !visivel)}
+                      aria-label={mostrarConfirmacao ? "Ocultar confirmação" : "Mostrar confirmação"}
+                      className="text-gray-400 transition-colors hover:text-[#111111]"
+                    >
+                      {mostrarConfirmacao ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  )}
+                />
+
+                {sucesso ? (
+                  <div className="flex w-full items-center justify-center gap-2 rounded-xl border border-green-200 bg-green-50 px-5 py-3 text-sm font-bold text-green-800">
+                    <CheckCircle2 className="h-4 w-4" />
+                    Acesso liberado!
+                  </div>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={!senha || !confirmarSenha}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-pensi-yellow px-5 py-3 text-sm font-bold text-[#111111] transition-colors hover:bg-pensi-yellow-hover disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {loading ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Atualizando senha...
+                      </>
+                    ) : (
+                      <>
+                        <ShieldCheck className="h-4 w-4" />
+                        Salvar nova senha
+                      </>
+                    )}
+                  </button>
+                )}
+              </fieldset>
+            </form>
           </section>
         </div>
       </AuthCard>

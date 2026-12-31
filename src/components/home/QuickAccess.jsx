@@ -1,7 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { DISCIPLINAS_POR_ANO } from "../../utils/disciplinas";
-import { collection, getDocs } from "firebase/firestore";
-import { db } from "../../services/firebase";
+import { obterCatalogoSincronismos } from "../../services/sincronismos";
 import { useMaterias } from "../../hooks/useMaterias";
 import SubjectCard from "../SubjectCard";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -34,10 +33,10 @@ export default function QuickAccess({ onNavigate }) {
   useEffect(() => {
     if (!visivel) return undefined;
     let ativo = true;
-    getDocs(collection(db, "sincronismos")).then((snapshot) => {
+    obterCatalogoSincronismos().then((catalogo) => {
       if (!ativo) return;
       setErroSincronismos(false);
-      setSincronismos(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })).filter((item) => item.ativo !== false));
+      setSincronismos(catalogo.filter((item) => item.ativo !== false));
     }).catch((error) => {
       if (!ativo) return;
       console.error("Erro ao carregar sincronismos:", error);

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { collection, doc, getDoc, getDocs, query, updateDoc, where } from "firebase/firestore";
-import { Check, ChevronRight, Download, LayoutGrid, PanelLeft, UserRound } from "lucide-react";
+import { Check, ChevronRight, Download, LayoutGrid, PanelLeft, Sparkles, UserRound } from "lucide-react";
 import { db } from "../../services/firebase";
 import BottomSheetShell from "./BottomSheetShell";
 
@@ -45,6 +45,7 @@ export default function DashboardSettingsModal({
   onClose,
   onSave,
   onOpenProfile,
+  onReplayTour,
 }) {
   const preferenciasDoPerfil = user?.navbarItensPorCargo?.[roleKey];
   const preferenciasLegadas = multipleRoles ? null : user?.navbarItens;
@@ -211,6 +212,12 @@ export default function DashboardSettingsModal({
           title="Atalhos na tela Início"
           description={`${quantidadeAtalhos} ${quantidadeAtalhos === 1 ? "atalho selecionado" : "atalhos selecionados"}`}
           onClick={() => { setErro(""); setFolhaAtiva("atalhos"); }}
+        />
+        <OpcaoConfiguracao
+          icon={Sparkles}
+          title="Revisitar o tour"
+          description="Veja novamente o passo a passo deste perfil, com dados simulados."
+          onClick={onReplayTour}
         />
         <div className="border-b border-gray-200 py-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
